@@ -76,7 +76,7 @@ docker compose exec netcarto netcarto sauvegarde
 docker compose exec netcarto netcarto sauvegardes
 ```
 
-Restaurer toute la base (comptes compris) : le serveur doit être arrêté.
+Restaurer toute la base (comptes compris) : le serveur doit être arrêté. La commande le vérifie et refuse sinon ; après un arrêt brutal, attendez 90 secondes (ou ajoutez `--forcer` si vous êtes certain que rien ne tourne).
 
 ```bash
 docker compose stop
@@ -171,7 +171,7 @@ sudo netcarto sauvegarde
 sudo netcarto sauvegardes
 ```
 
-Restaurer toute la base (comptes compris) : le serveur doit être arrêté.
+Restaurer toute la base (comptes compris) : le serveur doit être arrêté. La commande le vérifie et refuse sinon ; après un arrêt brutal, attendez 90 secondes (ou ajoutez `--forcer` si vous êtes certain que rien ne tourne).
 
 ```bash
 sudo systemctl stop netcarto

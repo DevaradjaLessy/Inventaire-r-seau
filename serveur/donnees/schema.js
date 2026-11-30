@@ -1,7 +1,7 @@
 /* Correspondance entre le modèle JSON de NetCarto (celui de l'interface et des exports) et les tables.
    Pour chaque collection : la table, la clé, et la liste des champs [propriété JSON, colonne, type].
    Types : id, ref (identifiant d'un autre objet), ref? (ou vide), txt, txt! (non vide), num, num?, int, int?,
-   bool, json, et trois textes à forme imposée parce qu'ils sont insérés dans la page : coul (couleur #rrggbb, ou vide),
+   bool, objet (objet JSON, pas une liste), textes (liste de textes), et trois textes à forme imposée parce qu'ils sont insérés dans la page : coul (couleur #rrggbb, ou vide),
    img (image intégrée « data:image/… », ou vide), date (AAAA-MM-JJ, ou vide). Un type suivi de « ~ » est facultatif : la propriété est absente du JSON quand la colonne est vide.
    Une propriété « a.b » désigne un objet imbriqué. */
 'use strict';
@@ -17,7 +17,7 @@ const COLLECTIONS = {
   floors:    { table: 'etages', cle: 'id', champs: [['id', 'id', 'id'], ['buildingId', 'batiment_id', 'ref'], ['level', 'niveau', 'int'], ['name', 'nom', 'txt!'], ['width', 'largeur', 'num'], ['height', 'profondeur', 'num'], ['planImage', 'image_plan', 'img']] },
   rooms:     { table: 'pieces', cle: 'id', champs: [['id', 'id', 'id'], ['floorId', 'etage_id', 'ref'], ['name', 'nom', 'txt!'], ['type', 'type', 'txt!'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['w', 'largeur', 'num'], ['h', 'profondeur', 'num']] },
   catalog:   { table: 'catalogue', cle: 'id', enfants: 'ports', champs: [['id', 'id', 'id'], ['category', 'categorie', 'txt!'], ['brand', 'marque', 'txt'], ['model', 'modele', 'txt!'], ['ref', 'reference', 'txt'], ['template', 'gabarit', 'txt!'], ['mount', 'montage', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['layer', 'niveau', 'txt?'],
-               ['poeBudgetW', 'budget_poe_w', 'num'], ['poeDrawW', 'conso_poe_w', 'num'], ['powerW', 'puissance_w', 'num'], ['firmware', 'firmware', 'txt'], ['specs', 'caracteristiques', 'json'],
+               ['poeBudgetW', 'budget_poe_w', 'num'], ['poeDrawW', 'conso_poe_w', 'num'], ['powerW', 'puissance_w', 'num'], ['firmware', 'firmware', 'txt'], ['specs', 'caracteristiques', 'objet'],
                ['visual.color', 'couleur', 'coul'], ['visual.accent', 'accent', 'coul'], ['visual.logo', 'logo', 'txt'], ['visual.frontImage', 'image_facade', 'img'], ['visual.width', 'largeur_m', 'num~'], ['visual.depth', 'profondeur_m', 'num~'], ['description', 'description', 'txt']] },
   stock:     { table: 'stock', cle: 'catalogId', champs: [['catalogId', 'catalogue_id', 'id'], ['available', 'disponible', 'int'], ['threshold', 'seuil', 'int'], ['location', 'lieu', 'txt']] },
   racks:     { table: 'baies', cle: 'id', champs: [['id', 'id', 'id'], ['roomId', 'piece_id', 'ref'], ['catalogId', 'catalogue_id', 'ref'], ['name', 'nom', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['serial', 'serie', 'txt'], ['installDate', 'date_installation', 'date'], ['status', 'statut', 'txt!']] },
@@ -35,7 +35,10 @@ const ORDRE = ['vlans', 'sites', 'buildings', 'floors', 'rooms', 'catalog', 'sto
 /* Sections ajoutées après la première version : un document plus ancien, qui ne les a pas, reste accepté */
 const FACULTATIVES = ['interventions'];
 /* Groupes de ports d'un modèle du catalogue (table fille) */
-const GROUPE = [['kind', 'type', 'txt!'], ['count', 'nombre', 'int'], ['speed', 'debit', 'num'], ['poe', 'poe', 'bool'], ['role', 'role', 'txt!'], ['prefix', 'prefixe', 'txt'], ['start', 'debut', 'int'], ['names', 'noms', 'json~']];
+const GROUPE = [['kind', 'type', 'txt!'], ['count', 'nombre', 'int'], ['speed', 'debit', 'num'], ['poe', 'poe', 'bool'], ['role', 'role', 'txt!'], ['prefix', 'prefixe', 'txt'], ['start', 'debut', 'int'], ['names', 'noms', 'textes~']];
+/* Préfixe de l'identifiant de chaque collection. L'interface reconnaît le genre d'un objet à son préfixe (« dev-… » est un équipement,
+   « p-… » un port) : un identifiant sans le bon préfixe ne s'afficherait pas, ou ferait échouer la page. Même table que js/forme.js. */
+const PREFIXES = { sites: 'site', buildings: 'bld', floors: 'flr', rooms: 'room', racks: 'rack', devices: 'dev', ports: 'p', outlets: 'o', cables: 'cab', catalog: 'cat', interventions: 'int' };
 /* Nom des ressources dans les adresses de l'API */
 const RESSOURCES = { sites: 'sites', batiments: 'buildings', etages: 'floors', pieces: 'rooms', baies: 'racks', equipements: 'devices', ports: 'ports', prises: 'outlets', cables: 'cables', catalogue: 'catalog', stock: 'stock', vlans: 'vlans', interventions: 'interventions', journal: 'history' };
 
@@ -66,7 +69,8 @@ function versColonne(v, type, prop, ou) {
     case 'int': if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
     case 'int?': if (vide) return null; if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
     case 'bool': if (typeof v !== 'boolean') throw refus(ou, prop, 'vrai ou faux attendu'); return v ? 1 : 0;
-    case 'json': if (vide || typeof v !== 'object') throw refus(ou, prop, 'objet attendu'); return JSON.stringify(v);
+    case 'objet': if (vide || typeof v !== 'object' || Array.isArray(v)) throw refus(ou, prop, 'objet attendu'); return JSON.stringify(v);
+    case 'textes': if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || x.length > 100)) throw refus(ou, prop, 'liste de textes attendue'); return JSON.stringify(v);
     default: throw new Error('type de champ inconnu : ' + type);
   }
 }
@@ -74,7 +78,7 @@ function versValeur(c, type) {
   const facultatif = type.endsWith('~'), t = facultatif ? type.slice(0, -1) : type;
   if (facultatif && c === null) return undefined;
   if (t === 'bool') return !!c;
-  if (t === 'json') return c === null ? null : JSON.parse(c);
+  if (t === 'objet' || t === 'textes') return c === null ? null : JSON.parse(c);
   return c;
 }
 /* Refuse toute propriété inconnue : sans cela, elle serait perdue en silence à l'enregistrement */
@@ -91,13 +95,17 @@ function extremite(v, prop, ou) {
   if (v.startsWith('o-')) return { port: null, prise: v };
   throw refus(ou, prop, 'extrémité qui n\'est ni un port ni une prise');
 }
-/* Objet JSON → ligne de table (et lignes filles éventuelles) */
-function versLigne(collection, o) {
+/* Objet JSON → ligne de table (et lignes filles éventuelles).
+   existant : l'objet décrit un élément déjà en base (la valeur « avant » d'un lot) ; son identifiant n'est alors pas rejugé,
+   pour qu'un élément créé par une version précédente reste modifiable et supprimable. */
+function versLigne(collection, o, existant = false) {
   const spec = COLLECTIONS[collection], ou = collection;
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new ErreurMetier('invalide', `${ou} : objet attendu.`);
   sansInconnues(o, spec.champs, ou, [...(spec.extremites ? ['a', 'b'] : []), ...(spec.enfants ? [spec.enfants] : [])]);
   const ligne = {};
   for (const [prop, col, type] of spec.champs) ligne[col] = versColonne(lire(o, prop), type, prop, ou);
+  const prefixe = PREFIXES[collection];
+  if (prefixe && !existant && !o.id.startsWith(prefixe + '-')) throw new ErreurMetier('invalide', `${ou} : l'identifiant « ${o.id} » doit commencer par « ${prefixe}- ».`);
   if (spec.extremites) { const a = extremite(o.a, 'a', ou), b = extremite(o.b, 'b', ou); Object.assign(ligne, { a_port_id: a.port, a_prise_id: a.prise, b_port_id: b.port, b_prise_id: b.prise }); }
   let filles = null;
   if (spec.enfants) {
@@ -117,4 +125,4 @@ function versObjet(collection, ligne, filles = null) {
 const colonnes = collection => { const s = COLLECTIONS[collection]; return [...s.champs.map(c => c[1]), ...(s.extremites ? ['a_port_id', 'a_prise_id', 'b_port_id', 'b_prise_id'] : [])]; };
 const colonneCle = collection => { const s = COLLECTIONS[collection]; return s.champs.find(c => c[0] === s.cle)[1]; };
 
-module.exports = { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, RESSOURCES, ID, versLigne, versObjet, colonnes, colonneCle };
+module.exports = { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, PREFIXES, RESSOURCES, ID, versLigne, versObjet, colonnes, colonneCle };

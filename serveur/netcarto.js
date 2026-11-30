@@ -30,6 +30,8 @@ Sauvegardes (mêmes options --config et --donnees que le serveur) :
   node netcarto.js restaurer <sauvegarde>   remplace toute la base par une sauvegarde, comptes et journal d'audit compris.
       Le serveur doit être arrêté. <sauvegarde> : un nom de la liste, ou le chemin d'un fichier.
       L'état d'avant est gardé dans le dossier des sauvegardes.
+      --forcer : passe outre le contrôle « serveur en marche », seulement si vous êtes certain qu'il est arrêté
+      (un témoin peut rester 90 secondes après l'arrêt brutal d'un conteneur).
 
 Surveillance :
   node netcarto.js sante                    code de retour 0 si le serveur répond, 1 sinon (Docker, systemd, supervision)`;
@@ -99,7 +101,7 @@ function commandeSauvegardes(args) {
   }
   const source = args[1];
   if (!source || source.startsWith('--')) throw new Error('indiquez la sauvegarde : node netcarto.js restaurer <sauvegarde>');
-  if (!args.includes('--forcer') && require('./app').serveurEnMarche(cfg.donnees.dossier)) throw new Error('le serveur NetCarto est en marche sur ce dossier de données. Arrêtez-le, puis relancez la commande.');
+  if (!args.includes('--forcer') && require('./app').serveurEnMarche(cfg.donnees.dossier)) throw new Error('le serveur NetCarto est en marche sur ce dossier de données, ou vient d\'être arrêté brutalement. Arrêtez-le, puis relancez la commande. Après un arrêt brutal, son témoin expire en 90 secondes ; si vous êtes certain que rien ne tourne, ajoutez --forcer.');
   const r = restaurerFichier({ fichier, source, sauvegardes: cfg.sauvegardes });
   console.log(`Base restaurée depuis ${r.source}\nSchéma niveau ${r.version}, révision ${r.revision}.${r.avant ? `\nL'état d'avant est gardé : ${path.join(dossier, r.avant)}` : ''}\nVous pouvez relancer le serveur.`);
 }
@@ -112,10 +114,15 @@ function commandeSauvegardes(args) {
   if (args[0] === 'sante') { try { console.log(`NetCarto est en marche (${await commandeSante(args)}).`); } catch (e) { console.error(`NetCarto ne répond pas : ${e.message}`); process.exit(1); } return; }
   if (['sauvegarde', 'sauvegardes', 'restaurer'].includes(args[0])) { try { commandeSauvegardes(args); } catch (e) { console.error(`Impossible : ${e.message}`); process.exit(1); } return; }
   if (args[0] === 'compte') { try { await commandeCompte(args); } catch (e) { console.error(`Impossible : ${e.message}`); process.exit(1); } return; }
+  // Un premier mot qui n'est ni une commande ni une option est une faute de frappe : on ne lance pas un serveur à sa place
+  if (args[0] && !args[0].startsWith('--')) { console.error(`Commande inconnue : « ${args[0]} ».\nCommandes : compte, sauvegarde, sauvegardes, restaurer, sante. Sans commande, le serveur démarre. Aide : node netcarto.js --aide`); process.exit(2); }
   let app;
+  // Erreur que rien n'a prévu : elle est écrite au journal, le témoin est rendu, et le processus s'arrête (le service le relance)
+  const fatal = e => { console.error(`Erreur interne non prévue, arrêt du serveur : ${e && e.stack || e}`); try { app?.libererTemoin(); } catch { /* rien à rendre */ } process.exit(1); };
+  process.on('uncaughtException', fatal); process.on('unhandledRejection', fatal);
   try {
     const cfg = chargerConfig();
-    app = await demarrer(cfg);
+    app = await demarrer(cfg, { surPerte: () => process.exit(1) });
     console.log(`NetCarto ${app.version} à l'écoute sur ${app.protocole}://${app.hote}:${app.port}`);
     console.log(`Données : ${cfg.donnees.dossier}${cfg.fichier ? ` — réglages : ${cfg.fichier}` : ' — réglages par défaut'}`);
     if (app.certificat?.autoSigne) console.log(`HTTPS : certificat auto-signé (${app.certificat.fichier}). Le navigateur affichera un avertissement à la première visite : c'est attendu.`);

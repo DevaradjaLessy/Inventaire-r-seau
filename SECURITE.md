@@ -12,6 +12,8 @@ Une **campagne d'attaques** a ensuite été menée contre la version corrigée (
 
 Une **relecture avec des grilles extérieures** (section 9) a ensuite trouvé 6 points dans le code, dont 1 de gravité haute, et 10 écarts dans la tenue du dépôt et de l'installation. Les 16 sont corrigés ; 5 autres points sont laissés en l'état et expliqués.
 
+Un **audit technique** (section 11, 30 novembre 2026) a ensuite cherché les défauts de robustesse plutôt que les failles d'accès. Il en a trouvé de sérieux : une réponse illisible sur le port SNMP arrêtait tout le serveur, une restauration pouvait remplacer la base sous un serveur en marche, une annulation pouvait perdre des objets. Les huit points de sa première priorité sont corrigés, chacun avec un essai ; dix-sept points de moindre gravité restent ouverts et sont listés. **Tant qu'ils le sont, et tant que l'outil n'a pas tourné contre le matériel réel, NetCarto convient à un essai ou à un pilote, pas encore à un service dont l'équipe dépend.**
+
 Ce document n'est pas une certification. Il ne remplace ni un test d'intrusion mené par un tiers, ni la revue de votre propre politique de sécurité.
 
 ## 2. Méthode et périmètre
@@ -169,7 +171,7 @@ La campagne confirme les priorités de la section 7 : la **double authentificati
 | 26 | **Balisage injecté par le type d'une entrée d'historique.** Le serveur acceptait n'importe quel texte dans le champ `type` de l'historique, et le tableau de bord l'affichait sans le neutraliser. Un technicien pouvait y placer du balisage. La politique de sécurité du contenu bloquait tout script, mais pas un faux bouton : posé sur la page, il pouvait faire créer un compte administrateur par un administrateur qui cliquait dessus. | **Haute** : il faut un compte de technicien, mais le gain est le rôle d'administrateur | Le type est pris dans une liste fermée, au serveur (refus 400) comme au contrôle des fichiers importés. Le tableau de bord neutralise la valeur. Le formulaire de création de compte ne lit que ses propres champs. |
 | 27 | **Nom d'une source de supervision affiché tel quel** dans l'infobulle du bouton « Sources ». Une source compromise, ou un relais mal réglé, pouvait y placer du balisage. | Faible | Le nom est neutralisé. Un scénario charge un relevé où chaque texte est piégé (noms, messages, erreurs, écarts) et visite tous les écrans qui l'affichent. |
 | 28 | **Mesures attendues en nombre, acceptées en texte.** Erreurs de trame, nombre d'adresses MAC, puissance PoE, débit : un texte à la place du nombre arrivait jusqu'à la fiche du port. | Faible | Une mesure est un nombre ou rien. Une adresse MAC est un texte ou rien. |
-| 29 | **Réponse mal formée d'une source.** Un élément inattendu dans la réponse (un nombre à la place d'un équipement, une liste de ports qui n'en est pas une) arrêtait la fusion des sources. | Faible : la supervision s'arrêtait, pas l'inventaire | Les éléments mal formés sont écartés ; les autres sources continuent. |
+| 29 | **Réponse mal formée d'une source.** Un élément inattendu dans la réponse (un nombre à la place d'un équipement, une liste de ports qui n'en est pas une) arrêtait la fusion des sources. | Faible : la supervision s'arrêtait, pas l'inventaire | Les éléments mal formés sont écartés ; les autres sources continuent. *Ce point ne couvrait que les réponses HTTP : voir le n° 42 pour SNMP.* |
 | 30 | **Réponse sans limite de taille.** Une source pouvait envoyer une réponse démesurée et saturer la mémoire du serveur. | Faible | Réponse coupée à 32 Mo, avec le message « Réponse trop volumineuse ». |
 | 31 | **Adresse d'expéditeur mal contrôlée.** Le réglage `courriel.expediteur` était vérifié par un motif non ancré : un retour à la ligne y passait. | Faible : réglage réservé à l'administrateur du serveur | Motif ancré, retour à la ligne refusé au démarrage. |
 
@@ -205,8 +207,48 @@ La campagne confirme les priorités de la section 7 : la **double authentificati
 | Injection dans l'interface, exports CSV | `tests/netcarto.test.js`, bloc « Sécurité de l'interface » (3 scénarios, dont le relevé de supervision piégé) |
 | Serveur : contenu, tentatives, indices, tailles, en-têtes, empreintes, proxy, journal, droits, TLS, rafales, session volée, IPv6, sessions par compte | `serveur/tests/securite.test.js` |
 | Campagne d'attaques complète (40 essais) | `npm run attaques` dans `serveur/` |
-| Réponses mal formées ou démesurées d'une source de supervision | `connecteurs/tests/test.js` |
+| Réponses mal formées ou démesurées d'une source de supervision ; réponse SNMP illisible, table sans fin | `connecteurs/tests/test.js` |
+| Un seul serveur par dossier de données, restauration refusée sous un serveur en marche, commande inconnue | `serveur/tests/temoin.test.js` |
+| Le serveur et l'interface contrôlent les données de la même façon | `serveur/tests/forme.test.js` |
+| Fichier importé piégé ou incohérent ; annulation d'une opération qui crée et supprime ; fenêtre ouverte pendant qu'un collègue modifie | `tests/netcarto.test.js` (scénarios « Import : un fichier piégé… », « Annulation : une opération qui crée et supprime… », « Serveur : une fenêtre ouverte… ») |
 | Somme de contrôle de l'archive Node.js, cloisonnement du service systemd | `installation/tests/linux.test.js` (Docker nécessaire) |
 | Comptes, rôles, récupération | `serveur/tests/comptes.test.js`, `serveur/tests/administration.test.js` |
 
 Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securite.fenetreMinutes` (10), `securite.coutMotDePasse` (17), `serveur.proxyDeConfiance` (false).
+
+## 11. Audit technique du 30 novembre 2026
+
+*Mené sur toute la solution par quatre relectures indépendantes, chaque constat vérifié par une reproduction. Il cherchait ce qui casse, pas seulement ce qui s'attaque. Note donnée : 6 sur 10.*
+
+### 11.1 Première priorité : corrigée
+
+| # | Défaut | Gravité | Correction |
+|---|---|---|---|
+| 42 | **Une réponse SNMP illisible arrêtait tout le serveur.** Un paquet qui n'est pas du SNMP, reçu d'un équipement interrogé ou de quiconque répond à sa place, levait une erreur que rien ne rattrapait : le processus s'arrêtait, l'inventaire avec. | Critique | L'erreur est écoutée sur chaque session : l'équipement est noté « réponse illisible », les autres continuent. Une erreur que rien n'attend est désormais journalisée avant un arrêt propre, que le service relance. |
+| 43 | **Parcours SNMP sans fin.** Un agent qui répond « objet inconnu » ou qui renvoie toujours la même ligne faisait tourner la lecture jusqu'au délai, ou remplir la mémoire. | Élevée | Le parcours s'arrête sur une exception SNMP, sur une ligne répétée, et à 50 000 lignes par table. |
+| 44 | **Restauration possible sous un serveur actif.** Le témoin « serveur en marche » était réécrit à chaque lancement : un second lancement raté, ou une faute de frappe dans une commande, le laissait désigner un processus mort. La restauration remplaçait alors la base sous le serveur ; les saisies suivantes étaient perdues au redémarrage. | Élevée | Le témoin porte un jeton propre à chaque lancement ; il est créé en exclusivité, rafraîchi toutes les 10 secondes, retiré seulement par celui qui l'a posé. Seul son horodatage fait foi : sous Docker, ni le numéro de processus ni le nom de machine ne prouvent qu'un serveur est arrêté. Un second serveur sur le même dossier est refusé ; un serveur qui constate qu'un autre a pris le témoin s'arrête. Une commande inconnue est refusée au lieu de lancer un serveur. `restaurer --forcer` passe outre, en connaissance de cause. |
+| 45 | **Annulation incomplète.** Une opération qui créait et supprimait à la fois (remplacer un équipement, renuméroter un VLAN) n'enregistrait pas ses suppressions : `Ctrl+Z` laissait des objets en trop, et le serveur ne recevait qu'une partie du changement. | Élevée | Le calcul d'écarts cherche toujours les suppressions. |
+| 46 | **Objet périmé dans une fenêtre ouverte.** Si la base était rechargée (modification d'un collègue) pendant qu'une fenêtre était ouverte, la validation pouvait supprimer un autre objet que celui affiché. | Élevée | La base n'est plus rechargée sous une fenêtre ouverte ; une fenêtre ouverte avant un rechargement refuse de valider ; chaque suppression retrouve l'objet par son identifiant et s'arrête s'il n'existe plus. Un changement fait ailleurs juste avant un envoi est maintenant relu. |
+| 47 | **Zabbix : problèmes jamais rattachés** dès que deux hôtes étaient surveillés : aucun hôte n'apparaissait « dégradé ». | Élevée | Les hôtes de chaque problème sont demandés par leur déclencheur. Vérifié contre un simulateur à deux hôtes ; à confirmer sur un Zabbix réel. |
+| 48 | **Champs numériques non contrôlés à l'import.** Hauteur, puissance, débit, longueur : un texte à la place du nombre entrait dans la page sans être neutralisé. Concerne la démonstration hors ligne ; le serveur refusait déjà ces valeurs. | Moyenne | Chaque champ de chaque section a un type imposé (`js/forme.js`), pendant du schéma du serveur. |
+| 48 bis | **Photo de façade d'un modèle saisie comme une adresse.** Le formulaire proposait « URL ou data URI » ; une adresse extérieure aurait fait appeler un autre site par la page, et la base enregistrée aurait été refusée à l'ouverture suivante. | Moyenne | Le formulaire n'accepte qu'une image intégrée. En démonstration, une base enregistrée que le contrôle refuse n'est plus remplacée en silence : elle est gardée en copie de secours, et une fenêtre le dit. |
+| 49 | **Fichier incohérent accepté à l'import** : référence vers rien, nom absent, identifiant en double ou sans le préfixe de sa section. L'affichage plantait ensuite à chaque ouverture. | Moyenne | Références, unicité et préfixes sont contrôlés avant tout remplacement. Le serveur impose les mêmes préfixes à l'écriture : un essai vérifie que tout ce qu'il accepte, l'interface l'accepte. |
+
+### 11.2 Ce qui reste ouvert
+
+| Sujet | Gravité |
+|---|---|
+| Un équipement lent à répondre vide tout le relevé de sa source SNMP | Élevée |
+| Les tests lancés par GitHub ne couvrent ni l'interface ni l'installation | Élevée |
+| Le journal d'audit garde une copie de chaque image de plan modifiée : la base grossit vite | Moyenne |
+| Une sauvegarde automatique qui échoue est comptée comme faite | Moyenne |
+| Une base d'un schéma plus récent que le code est acceptée au démarrage | Moyenne |
+| Installation sous un `umask` strict ; dossier de sauvegarde hors du dossier de données | Moyenne |
+| Analyse d'impact qui compte trop de terminaux ; fraîcheur du relevé jugée par l'horloge du poste | Moyenne |
+| Deux équipements au même nom court, sans adresse, fusionnés par la supervision | Moyenne |
+| Réponses très longues de PRTG ou de Zabbix : analyse lente, limite de 32 Mo atteinte vers 200 switchs | Moyenne |
+| Lenteur au-delà de 3 000 équipements | Moyenne |
+| Plusieurs essais d'installation prouvent moins qu'ils ne l'annoncent ; une seule version de Node.js essayée | Moyenne |
+| Table de commutation des Cisco Catalyst lue pour un seul VLAN | Moyenne |
+| Réponse plus rapide pour un compte désactivé que pour un compte inconnu (contredit le point 4) | Faible |
+

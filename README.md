@@ -135,6 +135,7 @@ js/utils.js, icones.js
 js/catalogue.js       catalogue par défaut
 js/demo.js            jeu de données fictif
 js/store.js           état, annulation, sauvegarde
+js/forme.js           forme imposée à chaque donnée (contrôle d'un fichier importé)
 js/services/          logique métier (câblage, topologie, traçage, stock…)
 js/3d/                moteur 3D (Three.js)
 js/ui/                interface : socle, cartographie, inventaire, matériel, tableau de bord

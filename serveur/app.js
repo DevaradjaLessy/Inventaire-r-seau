@@ -1,7 +1,7 @@
 /* Application NetCarto : assemble la base, le module de supervision, l'API et le service des fichiers.
    Ce fichier ne lit ni la ligne de commande ni l'environnement : il reçoit sa configuration (voir config.js). */
 'use strict';
-const fs = require('fs'), http = require('http'), https = require('https'), path = require('path');
+const crypto = require('crypto'), fs = require('fs'), http = require('http'), https = require('https'), os = require('os'), path = require('path');
 const { ouvrirBase } = require('./donnees');
 const { modeleDeDepart, jeuDeDemonstration } = require('./depart');
 const { creerApi, VERSION } = require('./api/routes');
@@ -13,32 +13,87 @@ const { creerSecurite } = require('./securite');
 const { preparerHttps } = require('./securite/certificat');
 
 const PREFIXE = '/api/v1', VERROU = 'netcarto.verrou';
-/* Le serveur tourne-t-il sur ce dossier de données ? (témoin présent et processus vivant) */
-function serveurEnMarche(dossier) {
-  let pid;
-  try { pid = +fs.readFileSync(path.join(dossier, VERROU), 'utf8'); } catch { return false; }
-  if (!pid || pid === process.pid) return false;
-  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+/* Témoin « serveur en marche », posé dans le dossier de données : { jeton, pid, machine, demarre, vu, periode }.
+   « vu » est rafraîchi par le serveur tant qu'il tourne. Il sert à deux choses : refuser un second serveur sur la même base,
+   et refuser une restauration complète sous un serveur actif.
+   Seul l'horodatage fait foi. Le numéro de processus et le nom de machine ne prouvent rien : sous Docker, chaque conteneur a son
+   processus n° 1, et deux conteneurs peuvent porter le même nom. Ils ne sont notés que pour aider au diagnostic. */
+const TEMOIN_MS = 10000, TEMOIN_FRAIS_MS = 90000;
+function lireTemoin(dossier) {
+  const f = path.join(dossier, VERROU);
+  let texte, ecrit;
+  try { texte = fs.readFileSync(f, 'utf8').trim(); ecrit = fs.statSync(f).mtimeMs; } catch { return null; }
+  // Témoin d'une version précédente : le numéro de processus seul, jamais rafraîchi
+  if (/^\d+$/.test(texte)) return { jeton: '', pid: +texte, machine: '', vu: ecrit };
+  try { const o = JSON.parse(texte); if (o && !Array.isArray(o) && Number.isInteger(o.pid) && typeof o.machine === 'string') return o; } catch { /* contenu illisible */ }
+  // Illisible mais tout juste écrit : un serveur est en train de le poser
+  return Date.now() - ecrit < 5000 ? { jeton: '', pid: 0, machine: '', vu: ecrit } : null;
+}
+/* Un serveur NetCarto tourne-t-il sur ce dossier de données ? Oui tant que le témoin est frais.
+   Réponse prudente : après un arrêt brutal, elle reste « oui » pendant 90 secondes au plus. */
+function serveurEnMarche(dossier, maintenant = Date.now()) {
+  const t = lireTemoin(dossier);
+  return !!t && maintenant - (+t.vu || 0) < TEMOIN_FRAIS_MS;
+}
+const pause = ms => new Promise(ok => setTimeout(ok, ms));
+/* Pose le témoin de ce processus. Refuse si un serveur tourne déjà ; un témoin périmé est remplacé. Renvoie de quoi le tenir à jour.
+   Un témoin frais ne dit pas si son serveur vit encore (arrêt brutal il y a un instant ?) : on le regarde le temps d'un rafraîchissement.
+   S'il bouge, un serveur tourne ; s'il reste immobile, il a été laissé par un arrêt brutal et on le remplace. */
+async function poserTemoin(dossier, periode, journal) {
+  const f = path.join(dossier, VERROU), jeton = crypto.randomBytes(12).toString('hex'), demarre = Date.now();
+  const refus = () => new Error(`un serveur NetCarto est déjà en marche sur ce dossier de données (${dossier}). Arrêtez-le d'abord.`);
+  const contenu = () => JSON.stringify({ jeton, pid: process.pid, machine: os.hostname(), demarre, vu: Date.now(), periode });
+  if (serveurEnMarche(dossier)) {
+    const vu0 = lireTemoin(dossier), attente = Math.min(45000, (+vu0?.periode || TEMOIN_MS) * 1.5 + 1000), fin = Date.now() + attente;
+    journal(`Un témoin récent existe dans ${dossier} : vérification qu'aucun autre serveur ne tourne (${Math.ceil(attente / 1000)} s au plus)…`);
+    for (;;) {
+      await pause(Math.min(250, attente / 8));
+      const t = lireTemoin(dossier);
+      if (!t) break;                                                  // retiré : l'autre serveur vient de s'arrêter
+      if (t.vu !== vu0.vu || t.jeton !== vu0.jeton) throw refus();    // il bouge : un serveur tourne
+      if (Date.now() >= fin) break;                                   // immobile : laissé par un arrêt brutal
+    }
+  }
+  fs.mkdirSync(dossier, { recursive: true });
+  // Création exclusive : si deux serveurs se lancent en même temps, un seul obtient le témoin
+  for (let essai = 0; ; essai++) {
+    try { fs.writeFileSync(f, contenu(), { flag: 'wx', mode: 0o600 }); break; }
+    catch (e) { if (e.code !== 'EEXIST') throw e; if (essai > 0) throw refus(); fs.rmSync(f, { force: true }); }
+  }
+  const ecrire = () => { const tmp = `${f}.${jeton}`; try { fs.writeFileSync(tmp, contenu(), { mode: 0o600 }); fs.renameSync(tmp, f); } catch { fs.rmSync(tmp, { force: true }); } };
+  return {
+    /* Renvoie false si un autre serveur a pris le témoin : celui-ci doit alors s'arrêter.
+       Écrit à côté puis renommé : un lecteur ne voit jamais un témoin à moitié écrit. Un témoin effacé par erreur est reposé. */
+    rafraichir() { const t = lireTemoin(dossier); if (t && t.jeton !== jeton) return false; ecrire(); return true; },
+    /* Retiré seulement par celui qui l'a posé */
+    retirer() { try { if (lireTemoin(dossier)?.jeton === jeton) fs.rmSync(f, { force: true }); } catch { /* dossier déjà supprimé */ } },
+  };
 }
 
-/* Démarre le serveur. Renvoie { port, protocole, depot, securite, arreter }. options : { journal, horloge } */
-async function demarrer(config, { journal = console.log, horloge = () => Date.now() } = {}) {
+/* Démarre le serveur. Renvoie { port, protocole, depot, securite, arreter }.
+   options : { journal, horloge, temoinMs (période de rafraîchissement du témoin), surPerte (appelée après l'arrêt si un autre serveur a pris le témoin) } */
+async function demarrer(config, { journal = console.log, horloge = () => Date.now(), temoinMs = TEMOIN_MS, surPerte = null } = {}) {
   // Les fichiers créés par le serveur (base, journal d'écriture, sauvegardes, clé) ne sont lisibles que par son compte
   try { process.umask(0o077); } catch { /* sans effet sur ce système */ }
   const cfg = { serveur: { ...DEFAUTS.serveur, ...config.serveur }, donnees: { ...config.donnees }, web: { ...config.web }, supervision: { ...DEFAUTS.supervision, ...config.supervision }, limites: { ...DEFAUTS.limites, ...config.limites }, https: { ...DEFAUTS.https, ...config.https }, securite: { ...DEFAUTS.securite, ...config.securite }, sauvegardes: { ...DEFAUTS.sauvegardes, ...config.sauvegardes }, courriel: { ...DEFAUTS.courriel, ...config.courriel }, demo: !!config.demo, journal };
   controlerSauvegardes(cfg.sauvegardes); controlerCourriel(cfg.courriel);
+  // Un seul serveur par dossier de données : le témoin est pris avant d'ouvrir la base, et rendu si la suite échoue
+  const periode = Math.max(20, temoinMs), temoin = await poserTemoin(cfg.donnees.dossier, periode, journal), aDefaire = [() => temoin.retirer()];
+  let app = null;
+  try {
+  // Si un autre serveur a pris le témoin malgré tout, celui-ci s'arrête : deux serveurs sur une même base se détruiraient le travail
+  const battement = setInterval(() => { if (temoin.rafraichir()) return; clearInterval(battement); journal('Un autre serveur NetCarto a pris ce dossier de données : arrêt de celui-ci.'); Promise.resolve(app?.arreter()).then(() => surPerte?.()); }, periode);
+  battement.unref(); aDefaire.push(() => clearInterval(battement));
   const depot = ouvrirBase({ fichier: path.join(cfg.donnees.dossier, 'netcarto.sqlite'), depart: await modeleDeDepart(cfg.web.dossier), sauvegardes: cfg.sauvegardes, horloge });
-  // Témoin « serveur en marche » : la restauration complète en ligne de commande le consulte avant de remplacer la base
-  const verrou = path.join(cfg.donnees.dossier, VERROU);
-  fs.writeFileSync(verrou, String(process.pid));
+  aDefaire.push(() => depot.fermer());
   // Option « démonstration » : une base sans aucun site reçoit le jeu de données fictif
   if (cfg.demo && depot.estVide()) { depot.remplacerBase(await jeuDeDemonstration(cfg.web.dossier)); journal('Jeu de démonstration chargé.'); }
   // Sauvegardes planifiées : contrôle au démarrage (rattrapage), puis chaque minute
   const sauvegardes = depot.sauvegardes;
   const echeance = () => { try { const s = sauvegardes.echeance(); if (s) journal(`Sauvegarde automatique : ${s.nom}`); return s; } catch (e) { journal(`Sauvegarde automatique impossible : ${e.message}`); return null; } };
   echeance();
-  const minuterie = setInterval(echeance, 60000); minuterie.unref();
-  const releveur = creerReleveur(cfg.supervision.sources, journal);
+  const minuterie = setInterval(echeance, 60000); minuterie.unref(); aDefaire.push(() => clearInterval(minuterie));
+  const releveur = creerReleveur(cfg.supervision.sources, journal); aDefaire.push(() => releveur.arreter());
   await releveur.demarrer(cfg.supervision.intervalle);
   const courrier = creerCourrier(cfg.courriel, journal);
   const securite = creerSecurite({ depot, config: cfg.securite, horloge, courrier, journal });
@@ -60,10 +115,18 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   serveur.headersTimeout = delais.enTetes; serveur.requestTimeout = delais.requete; serveur.keepAliveTimeout = delais.repos;
   await new Promise((ok, ko) => { serveur.once('error', ko); serveur.listen(cfg.serveur.port, cfg.serveur.hote, ok); });
   let arrete = false;
-  return {
+  app = {
     port: serveur.address().port, hote: cfg.serveur.hote, protocole: tls ? 'https' : 'http', certificat: tls, depot, securite, sauvegardes, delais, version: VERSION,
     get codeInitialisation() { return securite.codeInitialisation; },
-    async arreter() { if (arrete) return; arrete = true; clearInterval(minuterie); releveur.arreter(); serveur.closeAllConnections?.(); await new Promise(ok => serveur.close(ok)); depot.fermer(); fs.rmSync(verrou, { force: true }); },
+    async arreter() { if (arrete) return; arrete = true; clearInterval(minuterie); clearInterval(battement); releveur.arreter(); serveur.closeAllConnections?.(); await new Promise(ok => serveur.close(ok)); depot.fermer(); temoin.retirer(); },
+    /* Arrêt sur erreur non prévue : rend le témoin sans attendre, pour que le redémarrage ne soit pas retardé */
+    libererTemoin() { temoin.retirer(); },
   };
+  return app;
+  } catch (e) {
+    // Démarrage impossible (port pris, réglage refusé, base illisible) : tout ce qui a été ouvert est refermé, dans l'ordre inverse
+    for (const defaire of aDefaire.reverse()) { try { defaire(); } catch { /* déjà refermé */ } }
+    throw e;
+  }
 }
 module.exports = { demarrer, serveurEnMarche, PREFIXE };

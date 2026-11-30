@@ -2,7 +2,7 @@
    Le nouveau reprend le nom, l'adresse IP, l'emplacement, la configuration des ports et le câblage. */
 import { fmtDate, plural, today } from '../utils.js';
 import { mkDevice } from '../demo.js';
-import { Store } from '../store.js';
+import { retirer, Store } from '../store.js';
 import { byId, cablesOf, catOf, portsOf } from './requetes.js';
 import { farEnd } from './cablage.js';
 import { freeSlots, stockOf } from './installation.js';
@@ -67,7 +67,7 @@ function replaceDevice(devId, catId, sort = 'retire') {
     // Sort de l'ancien équipement
     if (sort === 'stock') {
       const ids = new Set(anciensPorts.map(p => p.id));
-      db.ports = db.ports.filter(p => !ids.has(p.id)); db.devices.splice(db.devices.indexOf(dev), 1);
+      db.ports = db.ports.filter(p => !ids.has(p.id)); retirer(db.devices, dev);
       const s = db.stock.find(x => x.catalogId === ancien.id); if (s) s.available++; else db.stock.push({ catalogId: ancien.id, available: 1, threshold: 0, location: '' });
     } else {
       Object.assign(dev, { status: 'retired', mac: dev.mac, notes: `${dev.notes ? dev.notes + ' — ' : ''}Remplacé le ${fmtDate(today())} par ${cat.brand} ${cat.model}.` });

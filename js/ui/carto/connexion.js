@@ -1,7 +1,7 @@
 /* Cartographie — fenêtres de connexion et de débranchement. */
 import { CABLE_TYPES, PORT_KIND } from '../../config.js';
 import { $, esc, typeOf } from '../../utils.js';
-import { Store } from '../../store.js';
+import { retirer, Store } from '../../store.js';
 import { byId, cablesOf, labelOf, locLabel, locOf, portsOf } from '../../services/requetes.js';
 import { isPassiveNode, otherEnd } from '../../services/cablage.js';
 import { connect, connectCheck, disconnect, mediaOf } from '../../services/connexion.js';
@@ -68,7 +68,7 @@ Actions.disconnect = el => {
 Actions['outlet-del'] = el => {
   const o = byId(el.dataset.id);
   Modal.confirm('Supprimer la prise', `Supprimer la prise <b>${esc(o.label)}</b> et ses câbles ?`, () => {
-    Store.commit('remove', `Suppression de la prise ${o.label}`, db => { db.cables = db.cables.filter(c => c.a !== o.id && c.b !== o.id); db.outlets.splice(db.outlets.indexOf(o), 1); });
+    Store.commit('remove', `Suppression de la prise ${o.label}`, db => { db.cables = db.cables.filter(c => c.a !== o.id && c.b !== o.id); retirer(db.outlets, o); });
     select(o.roomId, { keep: true }); toast('Prise supprimée', 'ok', undoAction); return true;
   }, 'Supprimer', 'danger');
 };

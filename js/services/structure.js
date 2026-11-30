@@ -4,7 +4,7 @@ import { VLAN_GREY, VLANS_DEF } from '../config.js';
 import { nextId, typeOf } from '../utils.js';
 import { defaultCatalog } from '../catalogue.js';
 import { emptyDb } from '../demo.js';
-import { Store } from '../store.js';
+import { retirer, Store } from '../store.js';
 import { byId, labelOf } from './requetes.js';
 
 /* Base vide pour démarrer sur un vrai réseau : aucun site, catalogue de départ, stock à zéro, VLAN usuels */
@@ -72,7 +72,7 @@ function deleteStructure(id) {
   if (n) throw new Error(`Suppression impossible : ${labelOf(id)} contient encore ${n} ${{ site: 'bâtiment(s)', building: 'étage(s)', floor: 'pièce(s)' }[t]}.`);
   if (t === 'room') { const c = (I.racksByRoom.get(id) || []).length + (I.devByRoom.get(id) || []).length + (I.outByRoom.get(id) || []).length; if (c) throw new Error(`Suppression impossible : la pièce contient encore ${c} élément(s) (baies, équipements ou prises).`); }
   const key = { site: 'sites', building: 'buildings', floor: 'floors', room: 'rooms' }[t];
-  Store.commit('remove', `Suppression de ${labelOf(id)}`, db => { db[key].splice(db[key].indexOf(e), 1); });
+  Store.commit('remove', `Suppression de ${labelOf(id)}`, db => { retirer(db[key], e); });
 }
 /* --- VLAN --- */
 const vlanUse = id => Store.db.ports.filter(p => p.vlan === id).length;

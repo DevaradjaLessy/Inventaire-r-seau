@@ -194,6 +194,52 @@ test('SNMP : le switch dit qui est branché sur chaque port (LLDP) — nom annon
     assert.ok((await sans.relever())[0].ports.every(p => p.voisin === null));
   } finally { agent.close(); }
 });
+/* --- Agents hostiles ou défaillants : audit du 30 novembre 2026 (P01, P05) --- */
+/* Un datagramme qui ne se décode pas faisait émettre « error » par la bibliothèque SNMP ; sans écouteur, Node arrêtait tout le processus,
+   donc tout le serveur NetCarto. Cet essai tourne dans le processus des tests : s'il retombait, la suite entière s'arrêterait ici. */
+test('SNMP : une réponse illisible (texte, message tronqué, datagramme vide) met ce seul équipement en erreur, sans arrêter le processus', async () => {
+  const dgram = require('dgram'), snmpSource = require('../sources/snmp');
+  for (const [cas, reponse] of [['texte', Buffer.from('ceci n\'est pas du SNMP')], ['message tronqué', Buffer.from([0x30, 0x03, 0x02, 0x01, 0x01])], ['datagramme vide', Buffer.alloc(0)]]) {
+    const faux = dgram.createSocket('udp4');
+    faux.on('message', (m, de) => faux.send(reponse, de.port, de.address));
+    await new Promise(ok => faux.bind(0, '127.0.0.1', ok));
+    try {
+      const src = snmpSource({ type: 'snmp', community: 'essai', timeoutMs: 400, devices: [{ ip: '127.0.0.1', port: faux.address().port, hostname: 'SW-BAVARD' }] });
+      const t0 = Date.now(), [d] = await src.relever();
+      assert.notStrictEqual(d.state, 'up', `${cas} : l'équipement ne peut pas être dit joignable`);
+      assert.deepStrictEqual(d.ports, [], `${cas} : aucun port inventé`);
+      assert.match(d.message, /illisible|Aucune réponse/, `${cas} : le message dit ce qui se passe (${d.message})`);
+      assert.ok(Date.now() - t0 < 5000, `${cas} : le relevé de cet équipement s'arrête vite`);
+    } finally { faux.close(); }
+  }
+});
+test('SNMP : un agent qui répond « objet inconnu » au lieu de finir la table n\'entraîne pas un parcours sans fin', async () => {
+  const snmp = require('net-snmp'), T = snmp.ObjectType, RO = snmp.MaxAccess['read-only'];
+  // Cet agent ne connaît que son nom : toute table demandée reçoit « noSuchObject », sans marque de fin
+  const agent = snmp.createAgent({ port: 18966, disableAuthorization: true, address: '127.0.0.1' }, () => {});
+  try {
+    const mib = agent.getMib();
+    mib.registerProvider({ name: 'sysName', type: snmp.MibProviderType.Scalar, oid: '1.3.6.1.2.1.1.5', scalarType: T.OctetString, maxAccess: RO });
+    mib.setScalarValue('sysName', 'SW-MUET');
+    const src = require('../sources/snmp')({ type: 'snmp', community: 'public', port: 18966, timeoutMs: 500, devices: [{ ip: '127.0.0.1' }] });
+    const fini = await Promise.race([src.relever().then(r => r), new Promise(ok => setTimeout(() => ok(null), 6000))]);
+    assert.ok(fini, 'le relevé se termine (il tournait sans fin)');
+    assert.deepStrictEqual([fini[0].hostname, fini[0].ports.length], ['SW-MUET', 0]);
+  } finally { agent.close(); }
+});
+test('SNMP : une table démesurée est coupée, au lieu de remplir la mémoire', () => {
+  const { LIGNES_MAX, suite } = require('../sources/snmp');
+  assert.ok(LIGNES_MAX >= 10000 && LIGNES_MAX <= 100000, 'plafond assez haut pour un châssis, assez bas pour la mémoire');
+  const base = '1.3.6.1.2.1.31.1.1.1.1', out = new Map(), etat = { dernier: '' };
+  const vb = (i, type = 4) => ({ oid: `${base}.${i}`, type, value: 'x' });
+  assert.strictEqual(suite(base, out, etat, [vb(1), vb(2)]), false, 'des lignes qui avancent : on continue');
+  assert.strictEqual(suite(base, out, etat, [vb(2)]), true, 'un identifiant qui n\'avance pas : on s\'arrête');
+  assert.strictEqual(suite(base, out, etat, [vb(3, 128)]), true, 'une variable en erreur (noSuchObject) : on s\'arrête');
+  assert.deepStrictEqual([...out.keys()], ['1', '2']);
+  const plein = new Map(Array.from({ length: LIGNES_MAX }, (_, i) => [String(i), 0]));
+  assert.strictEqual(suite(base, plein, { dernier: '' }, [vb(LIGNES_MAX + 1)]), true, 'plafond atteint : on s\'arrête');
+});
+
 test('Contrat : le voisin annoncé d\'un port a une forme fermée ; à la fusion, la première source qui le connaît fait foi', () => {
   const [d] = fusionner([
     [{ ip: '10.0.0.1', ports: [{ name: 'Gi1/0/1', status: 'up' }, { name: 'Gi1/0/2', voisin: { nom: 'TEL-01', port: 'p1', description: 'x'.repeat(400), famille: 'phone', autre: 1 } }, { name: 'Gi1/0/3', voisin: 'un texte' }, { name: 'Gi1/0/4', voisin: { nom: 12, famille: '<img>' } }] }],
@@ -281,9 +327,11 @@ function fauxZabbix(port, modifs = {}) {
       appels.push({ methode: q.method, params: q.params, type: req.headers['content-type'] });
       if (req.headers.authorization !== 'Bearer jeton-de-test') return rep({ error: { code: -32602, message: 'Invalid params.', data: 'Not authorized.' } });
       if (q.method === 'hostgroup.get') return rep({ result: (q.params.filter?.name || []).includes('Essai NetCarto') ? [{ groupid: '22', name: 'Essai NetCarto' }] : [] });
-      if (q.method === 'host.get') { const h = lire('host.get'); (modifs.hote || (() => {}))(h[0]); return rep({ result: h }); }
+      if (q.method === 'host.get') { const h = lire('host.get'); (modifs.hote || (() => {}))(h[0]); for (const x of modifs.autres || []) h.push({ ...JSON.parse(JSON.stringify(h[0])), ...x }); return rep({ result: h }); }
       if (q.method === 'item.get') return rep({ result: lire('item.get') });
-      if (q.method === 'problem.get') return rep({ result: modifs.sansProbleme ? [] : lire('problem.get').filter(p => p.r_eventid === '0') });
+      if (q.method === 'problem.get') return rep({ result: modifs.sansProbleme ? [] : [...lire('problem.get').filter(p => p.r_eventid === '0'), ...(modifs.problemes || [])] });
+      // Comme le vrai Zabbix : problem.get ne dit pas l'hôte ; c'est trigger.get qui relie un déclencheur à son hôte
+      if (q.method === 'trigger.get') { if (modifs.sansDeclencheurs) return rep({ error: { code: -32500, message: 'Application error.', data: 'No permissions to referred object or it does not exist!' } }); const de = { 25250: '10683', ...(modifs.declencheurs || {}) }; return rep({ result: (q.params.triggerids || []).filter(t => de[t]).map(t => ({ triggerid: String(t), hosts: [{ hostid: de[t] }] })) }); }
       rep({ error: { code: -32601, message: 'Method not found.', data: q.method } });
     });
   });
@@ -304,7 +352,7 @@ test('Zabbix : état des hôtes, problèmes en cours et ports, à partir de vrai
     assert.ok(eth.inMbps > 0 && eth.outMbps >= 0, `débits de eth0 : ${eth.inMbps} / ${eth.outMbps} Mb/s`);
     assert.strictEqual(eth.speedMbps, null, 'un débit nominal de 0 n\'est pas une information');
     // Les appels : tous en JSON-RPC, et la recherche des éléments vise les interfaces
-    assert.deepStrictEqual(appels.map(a => a.methode), ['host.get', 'item.get', 'problem.get']);
+    assert.deepStrictEqual(appels.map(a => a.methode).sort(), ['host.get', 'item.get', 'problem.get', 'trigger.get']);
     assert.ok(appels.every(a => /json/.test(a.type)));
     // Limiter à des groupes d'hôtes : leurs identifiants sont cherchés d'abord
     appels.length = 0;
@@ -329,6 +377,33 @@ test('Zabbix : hôte injoignable, hôte sans problème, hôte en maintenance', a
   // Aucune interface n'a encore été interrogée : on ne sait pas
   const inconnu = await cas(18908, { sansProbleme: true, hote: h => { h.interfaces[0].available = '0'; } });
   assert.strictEqual(inconnu.state, 'unknown');
+});
+/* Audit du 30 novembre 2026 (P06) : avec un seul hôte, tout problème lui était attribué par défaut ; dès deux hôtes, plus aucun ne l'était,
+   parce que problem.get ne dit pas à quel hôte appartient un problème. L'essai réel n'avait qu'un hôte. */
+test('Zabbix : avec plusieurs hôtes, chaque problème va à son hôte, et à lui seul', async () => {
+  const zabbix = require('../sources/zabbix');
+  const autres = [{ hostid: '10700', host: 'SW-AUTRE-02', name: 'SW-AUTRE-02' }, { hostid: '10701', host: 'SW-SAIN-03', name: 'SW-SAIN-03' }];
+  const problemes = [{ eventid: '41', objectid: '25300', r_eventid: '0', name: 'Température élevée', severity: '4' }, { eventid: '42', objectid: '25301', r_eventid: '0', name: 'Ventilateur arrêté', severity: '2' }];
+  const { srv, appels } = await fauxZabbix(18909, { autres, problemes, declencheurs: { 25300: '10700', 25301: '10700' } });
+  try {
+    const devs = await zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18909', apiToken: 'jeton-de-test' }).relever();
+    assert.deepStrictEqual(devs.map(d => [d.hostname, d.state, d.message]), [
+      ['SW-REEL-01', 'warning', 'Essai NetCarto : interface ifb0 opérationnellement coupée'],
+      ['SW-AUTRE-02', 'warning', 'Température élevée (+ 1 autre)'],
+      ['SW-SAIN-03', 'up', '']]);
+    // Une seule demande pour tous les déclencheurs, et seulement ceux des problèmes en cours
+    const t = appels.filter(a => a.methode === 'trigger.get');
+    assert.strictEqual(t.length, 1); assert.deepStrictEqual([...t[0].params.triggerids].sort(), ['25250', '25300', '25301']);
+  } finally { srv.close(); }
+  // Sans problème en cours, aucune demande supplémentaire
+  const calme = await fauxZabbix(18910, { autres, sansProbleme: true });
+  try {
+    await zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18910', apiToken: 'jeton-de-test' }).relever();
+    assert.ok(!calme.appels.some(a => a.methode === 'trigger.get'));
+  } finally { calme.srv.close(); }
+  // Si Zabbix refuse de dire à qui appartiennent les problèmes, la source le dit au lieu d'afficher un état rassurant
+  const muet = await fauxZabbix(18911, { autres, sansDeclencheurs: true });
+  try { await assert.rejects(zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18911', apiToken: 'jeton-de-test' }).relever(), /trigger\.get/); } finally { muet.srv.close(); }
 });
 test('Fusion : une réponse mal formée d\'une source est ignorée, elle ne fait pas tomber toute la supervision', () => {
   const bon = { ip: '10.0.0.1', hostname: 'SW', state: 'up', ports: [{ name: 'Gi1/0/1', status: 'up' }] };

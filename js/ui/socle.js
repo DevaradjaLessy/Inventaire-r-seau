@@ -83,6 +83,7 @@ Store.onSaveError = () => toast('Sauvegarde locale impossible (stockage plein ou
 /* Mode serveur : état de l'enregistrement, refus du serveur, changements faits par un autre poste */
 Sync.surEtat = () => { if (Store.db) renderShell(); };
 Store.onSyncError = e => toast(e.code === 'conflit' ? e.message : e.code === 'reseau' ? e.message : `Modification refusée par le serveur : ${e.message}`, e.code === 'conflit' ? 'warn' : 'err');
+Store.rechargementPermis = () => !Modal.ouverte();
 Store.onExternalChange = () => toast('Données mises à jour : un autre poste a modifié la base.', 'ok');
 Store.on(() => { TABS.filter(t => !t.admin).forEach(t => UI.dirty.add(t.id)); renderShell(); renderActive(); });   // l'administration ne dépend pas de la base : elle n'est pas redessinée sous les doigts
 
@@ -135,11 +136,12 @@ const Modal = {
       <div class="body">${o.body}</div>
       <footer>${o.footer || ''}<button class="btn" data-act="modal-close">${o.cancel || 'Annuler'}</button>${o.ok === false ? '' : `<button class="btn ${o.okClass || 'pri'}" data-act="modal-ok">${o.ok || 'Valider'}</button>`}</footer></div>`;
     root.classList.add('on');
-    this.onOk = o.onOk || null;
+    this.onOk = o.onOk || null; this.generation = Store.generation;
     o.onOpen?.(root.firstElementChild);
     (root.querySelector('[autofocus]') || root.querySelector('.body input, .body select'))?.focus();
   },
-  close() { const r = $('#modal-root'); r.classList.remove('on'); r.innerHTML = ''; this.onOk = null; },
+  close() { const r = $('#modal-root'); r.classList.remove('on'); r.innerHTML = ''; this.onOk = null; Store.rattraper(); },
+  ouverte: () => $('#modal-root')?.classList.contains('on') || false,
   /* Lit tous les champs nommés de la modale */
   data() {
     const o = {};
@@ -151,6 +153,8 @@ const Modal = {
 Actions['modal-close'] = () => Modal.close();
 Actions['modal-ok'] = () => {
   if (!Modal.onOk) return Modal.close();
+  // La base a été relue depuis l'ouverture : la fenêtre tient des objets périmés. Rien n'est appliqué.
+  if (Modal.generation !== Store.generation) { Modal.close(); return toast('La base a été rechargée pendant que cette fenêtre était ouverte : rien n\'a été modifié. Rouvrez-la.', 'warn'); }
   const res = run(() => Modal.onOk(Modal.data()));
   if (res !== false && res !== undefined) Modal.close();
 };

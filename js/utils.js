@@ -10,7 +10,8 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.
 /* Date AAAA-MM-JJ → JJ/MM/AAAA. Toute autre valeur est rendue telle quelle, mais neutralisée : le résultat part dans la page. */
 const fmtDate = s => !s ? '—' : /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.split('-').reverse().join('/') : esc(s);
 const fmtDateTime = ts => { const d = new Date(ts); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-const fmtSpeed = m => !m ? '—' : m >= 1000 ? `${+(m / 1000).toFixed(1)} Gb/s` : `${m} Mb/s`;
+/* Débit en clair. Tout ce qui n'est pas un nombre positif donne « — » : la valeur n'est jamais recopiée telle quelle dans la page. */
+const fmtSpeed = m => (typeof m !== 'number' || !(m > 0) ? '—' : m >= 1000 ? `${+(m / 1000).toFixed(1)} Gb/s` : `${m} Mb/s`);
 const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 const plural = (n, one, many) => `${n} ${n > 1 ? (many || one + 's') : one}`;
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');

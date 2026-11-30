@@ -31,7 +31,7 @@ import './ui/carto/structure.js';
 import './ui/inventaire.js';
 import './ui/import-csv.js';
 import './ui/sauvegardes.js';
-import './ui/copies.js';
+import { prevenirBaseRefusee } from './ui/copies.js';
 import './ui/impression.js';
 import './ui/export-image.js';
 import './ui/historique.js';
@@ -54,7 +54,8 @@ import './ui/dossier.js';
 import './ui/planning.js';
 import { ouvrirSession } from './ui/compte.js';
 import { Live, normIf } from './services/mesures.js';
-import { addRoom, deleteStructure, deleteVlan } from './services/structure.js';
+import { addRoom, deleteStructure, deleteVlan, saveVlan } from './services/structure.js';
+import { replaceDevice } from './services/remplacement.js';
 
 // Mode serveur si la page est servie par le serveur NetCarto (il y inscrit l'adresse de son API) ; sinon démonstration locale
 const api = document.querySelector('meta[name="netcarto-api"]')?.content;
@@ -70,8 +71,9 @@ catch (e) {
 }
 if (api && /^\/admin\/?$/.test(location.pathname)) UI.tab = 'admin';   // adresse de la page d'administration
 showTab(UI.tab);
+if (!api) prevenirBaseRefusee();   // démonstration : la base enregistrée dans le navigateur n'a pas passé le contrôle
 // Administrateur : l'état de sécurité du serveur alimente les alertes, puis se rafraîchit toutes les cinq minutes
 if (api) { const securite = () => chargerSecurite().catch(() => { /* serveur injoignable : l'étiquette d'état le dit déjà */ }); securite(); setInterval(securite, 300000); }
 Live.load();
 Live.start();   // relevés de supervision, si une source est configurée
-window.NetCarto = { toast, outletInfo, familleDapresNom, impactOf, planAdressage, ageDuParc, liaisons, normIf, Sync, addRoom, deleteStructure, deleteVlan, Live, Store, UI, Views, Views3D, Carto, trace, topology, connect, disconnect, installFromStock, removeDevice, select: (id, o) => select(id, o) };   // accès depuis la console du navigateur, pour le diagnostic
+window.NetCarto = { toast, outletInfo, familleDapresNom, impactOf, planAdressage, ageDuParc, liaisons, normIf, Sync, addRoom, deleteStructure, deleteVlan, Live, Store, UI, Views, Views3D, Carto, trace, topology, connect, disconnect, installFromStock, removeDevice, replaceDevice, saveVlan, select: (id, o) => select(id, o) };   // accès depuis la console du navigateur, pour le diagnostic

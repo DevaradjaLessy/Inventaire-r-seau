@@ -1,7 +1,8 @@
 /* Store : état, index, historique, annulation, sauvegarde locale. Toute modification passe par Store.commit(type, texte, mutation). */
-import { APP, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS } from './config.js';
+import { APP } from './config.js';
 import { nextId, setRandomIds } from './utils.js';
 import { buildDemo, emptyDb } from './demo.js';
+import { controlerContenu } from './forme.js';
 import { defaire, diff, ecartEntre, lotInverse } from './ecarts.js';
 import { Sync } from './sync.js';
 import { Stockage } from './stockage.js';
@@ -14,21 +15,38 @@ const Store = {
   mode: 'local',        // local : démonstration dans le navigateur ; serveur : base sur le serveur NetCarto
   onSyncError: null,    // appelé quand le serveur refuse une modification (branché par l'interface)
   onExternalChange: null,
+  /* Compte les fois où les objets de la base ont été remplacés par d'autres (base relue sur le serveur, import, retour arrière complet).
+     Une fenêtre ouverte avant un tel remplacement tient des objets périmés : elle compare ce nombre avant de valider. */
+  generation: 0,
+  /* L'interface dit si la base peut être relue maintenant (non, tant qu'une fenêtre de saisie est ouverte) */
+  rechargementPermis: () => true,
+  rechargementAttendu: false,
 
   /* Mode serveur : la base vient de l'API, et chaque modification y est envoyée */
   async initServeur(api) {
     this.mode = 'serveur'; Sync.api = api; setRandomIds(true);
     await this.recharger(false);
-    Sync.surChangementExterne = async () => { try { await this.recharger(); this.onExternalChange?.(); } catch { /* serveur momentanément injoignable : nouvel essai au prochain passage */ } };
+    // Un autre poste a écrit : la base est relue, sauf sous une fenêtre ouverte, où la relecture attend sa fermeture (voir rattraper)
+    Sync.surChangementExterne = async () => {
+      if (!this.rechargementPermis()) { this.rechargementAttendu = true; return; }
+      this.rechargementAttendu = false;
+      try { await this.recharger(); this.onExternalChange?.(); } catch { /* serveur momentanément injoignable : nouvel essai au prochain passage */ }
+    };
     Sync.surveiller();
   },
   /* Relit toute la base sur le serveur. L'historique d'annulation, devenu périmé, est vidé. */
   async recharger(prevenir = true) {
     const d = await Sync.charger(), err = this.validate(d);
     if (err) throw new Error('Base reçue du serveur invalide : ' + err);
-    this.db = d; this.undoStack = [];
+    this.db = d; this.undoStack = []; this.generation++;
     this.reindex();
     if (prevenir) this.emit();
+  },
+  /* Fait la relecture qui attendait la fermeture d'une fenêtre */
+  rattraper() {
+    if (!this.rechargementAttendu || !this.rechargementPermis()) return;
+    // Des envois sont en cours (la fenêtre vient d'être validée) : la relecture se fera quand le serveur les aura confirmés
+    if (Sync.enAttente) Sync.aRelire = true; else Sync.surChangementExterne?.();
   },
   /* Envoie au serveur l'écart entre deux états. En cas de refus, l'écran revient en arrière. */
   pousser(avant, type, text, jeton) {
@@ -64,10 +82,12 @@ const Store = {
   async init() {
     let d = null;
     try { d = await Stockage.lire(); } catch { /* stockage illisible */ }
-    const retrouvee = d && !this.validate(d);
+    const refus = d ? this.validate(d) : null, retrouvee = d && !refus;
     this.db = retrouvee ? d : buildDemo();
     this.reindex();
     if (retrouvee) { await Stockage.copier(this.db); this.enregistrer(); }
+    // Base enregistrée mais refusée par le contrôle : elle n'est pas jetée. Gardée en copie de secours, et l'interface prévient (baseRefusee).
+    else if (d) { await Stockage.copier(d, true); this.baseRefusee = refus; }
     // Une modification en attente est écrite avant que la page soit quittée ou mise en arrière-plan
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.saveTimer) this.enregistrer(); });
   },
@@ -78,31 +98,8 @@ const Store = {
     // Sections ajoutées après la première version : un fichier plus ancien, qui ne les a pas, reste accepté
     if (d.interventions === undefined) d.interventions = [];
     for (const k of Object.keys(emptyDb())) if (k !== 'meta' && !Array.isArray(d[k])) return `Section « ${k} » absente ou invalide.`;
-    // Contrôle du contenu : ces valeurs sont insérées dans la page, elles doivent donc avoir une forme sûre
-    const ID = /^[A-Za-z0-9_-]{1,64}$/, COLOR = /^#[0-9a-fA-F]{3,8}$/, IMG = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;   // une image est toujours intégrée : jamais d'adresse extérieure
-    const id = v => typeof v === 'string' && ID.test(v), ref = v => v == null || v === '' || id(v), col = v => v == null || v === '' || (typeof v === 'string' && COLOR.test(v));
-    const date = v => v == null || v === '' || (typeof v === 'string' && DATE.test(v));
-    const nb = v => v == null || (typeof v === 'number' && Number.isFinite(v)), img = v => v == null || v === '' || (typeof v === 'string' && IMG.test(v));
-    const RULES = {
-      sites: e => id(e.id), buildings: e => id(e.id) && id(e.siteId),
-      floors: e => id(e.id) && id(e.buildingId) && e.width > 0 && e.height > 0 && img(e.planImage),
-      rooms: e => id(e.id) && id(e.floorId) && [e.x, e.y, e.w, e.h].every(v => typeof v === 'number' && Number.isFinite(v)),
-      racks: e => id(e.id) && id(e.roomId) && id(e.catalogId) && e.heightU > 0 && nb(e.x) && nb(e.y) && e.status in DEVICE_STATUS && date(e.installDate),
-      devices: e => id(e.id) && id(e.catalogId) && ref(e.rackId) && ref(e.roomId) && nb(e.x) && nb(e.y) && nb(e.u) && e.status in DEVICE_STATUS && date(e.installDate),
-      ports: e => id(e.id) && id(e.deviceId) && e.status in PORT_STATUS && e.kind in PORT_KIND && e.role in PORT_ROLE && e.poe && typeof e.poe === 'object' && nb(e.poe.watts) && (e.vlan == null || Number.isInteger(e.vlan)),
-      outlets: e => id(e.id) && id(e.roomId) && nb(e.x) && nb(e.y) && e.usage in OUTLET_USAGE,
-      cables: e => id(e.id) && id(e.a) && id(e.b) && col(e.color),
-      catalog: e => id(e.id) && e.category in CATEGORIES && Array.isArray(e.ports) && e.ports.every(g => g && g.kind in PORT_KIND) && (!e.visual || (col(e.visual.color) && col(e.visual.accent) && img(e.visual.frontImage))),
-      stock: e => id(e.catalogId) && nb(e.available) && nb(e.threshold),
-      vlans: e => Number.isInteger(e.id) && col(e.color),
-      interventions: e => id(e.id) && ref(e.ref) && typeof e.title === 'string' && !!e.title.trim() && date(e.date) && e.status in INTERV_STATUS && nb(e.createdAt) && nb(e.doneAt),
-      history: e => e.type in HISTORY_TYPES,
-    };
-    for (const [k, ok] of Object.entries(RULES)) {
-      const i = d[k].findIndex(e => { try { return !e || typeof e !== 'object' || !ok(e); } catch { return true; } });
-      if (i >= 0) return `Section « ${k} », élément n° ${i + 1} : valeur manquante ou invalide.`;
-    }
-    return null;
+    // Contrôle du contenu : types, listes fermées, références, unicité (voir forme.js, pendant du schéma du serveur)
+    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'));
   },
   /* Sauvegarde locale (IndexedDB), avec un court délai pour regrouper les modifications */
   save() {
@@ -142,7 +139,7 @@ const Store = {
     const snap = JSON.stringify(this.db);
     let res;
     try { res = fn(this.db); }
-    catch (e) { this.db = JSON.parse(snap); this.reindex(); throw e; }
+    catch (e) { this.db = JSON.parse(snap); this.generation++; this.reindex(); throw e; }
     const jeton = ++this.jetons;
     let hid = null;   // entrée de l'historique liée à cette modification (pour « revenir avant »)
     if (text) {
@@ -172,13 +169,13 @@ const Store = {
     return u.text || 'modification';
   },
   /* Remet la base dans l'état d'avant une entrée de la pile d'annulation : écart (cas courant) ou copie complète (remplacement de la base) */
-  revenir(u) { if (u.snap) this.db = JSON.parse(u.snap); else defaire(this.db, u.retour); },
+  revenir(u) { this.generation++; if (u.snap) this.db = JSON.parse(u.snap); else defaire(this.db, u.retour); },
   /* Remplace toute la base (import, réinitialisation). L'ancienne base reste annulable. */
   replace(db, text) {
     this.autoriser(true);
     this.undoStack.push({ snap: JSON.stringify(this.db), text });
     if (this.undoStack.length > this.MAX_UNDO) this.undoStack.shift();
-    this.db = db;
+    this.db = db; this.generation++;
     this.db.history.unshift({ id: nextId(this.db, 'h'), ts: Date.now(), type: 'import', text, ref: null });
     this.reindex(); this.save(); this.emit();
     if (this.mode === 'serveur') Sync.remplacer(this.db).catch(e => this.surRefus(e, -1));
@@ -195,4 +192,12 @@ const Cache = {
   clear() { this.m.clear(); },
 };
 
-export { Cache, Store };
+/* Retire un objet d'une liste de la base, en le cherchant par son identifiant. S'il n'y est plus, rien n'est retiré et
+   l'opération est refusée : « liste.splice(liste.indexOf(objet), 1) » retirait alors le DERNIER élément de la liste. */
+function retirer(liste, objet) {
+  const i = liste.findIndex(x => x === objet || (objet && objet.id !== undefined && x.id === objet.id));
+  if (i < 0) throw new Error('Cet élément n\'existe plus : la base a changé entre-temps. Rien n\'a été modifié.');
+  return liste.splice(i, 1)[0];
+}
+
+export { Cache, retirer, Store };

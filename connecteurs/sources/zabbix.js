@@ -57,7 +57,7 @@ module.exports = function creer(cfg) {
       const ids = hotes.map(h => h.hostid);
       const [items, problemes] = await Promise.all([
         appel('item.get', { output: ['itemid', 'hostid', 'key_', 'name', 'lastvalue', 'lastclock'], hostids: ids, search: { key_: 'net.if.' }, startSearch: true, filter: { status: 0 }, selectTags: ['tag', 'value'] }),
-        appel('problem.get', { output: ['eventid', 'objectid', 'name', 'severity'], hostids: ids, selectHosts: ['hostid'], sortfield: ['eventid'], sortorder: 'DESC' }).catch(() => appel('problem.get', { output: ['eventid', 'objectid', 'name', 'severity'], hostids: ids })),
+        appel('problem.get', { output: ['eventid', 'objectid', 'name', 'severity', 'r_eventid'], hostids: ids, sortfield: ['eventid'], sortorder: 'DESC' }),
       ]);
       // Ports : les éléments d'une même interface sont réunis
       const ports = new Map();   // hostid → Map(interface → { oper, vitesse, entree, sortie, errIn, errOut })
@@ -67,13 +67,16 @@ module.exports = function creer(cfg) {
         const h = ports.get(it.hostid) || ports.set(it.hostid, new Map()).get(it.hostid), p = h.get(nom) || h.set(nom, {}).get(nom);
         p[champ[1]] = it.lastvalue;
       }
-      // Problèmes en cours, par hôte. problem.get ne dit pas toujours l'hôte : à défaut, tout problème va à l'hôte unique.
-      const parHote = new Map();
-      for (const pb of problemes) {
-        if (pb.r_eventid && pb.r_eventid !== '0') continue;
-        const cibles = Array.isArray(pb.hosts) && pb.hosts.length ? pb.hosts.map(x => x.hostid) : hotes.length === 1 ? [hotes[0].hostid] : [];
-        for (const id of cibles) (parHote.get(id) || parHote.set(id, []).get(id)).push(pb);
+      // Problèmes en cours, par hôte. problem.get ne dit pas à quel hôte appartient un problème : il donne le déclencheur
+      // (objectid), et c'est trigger.get qui relie le déclencheur à son hôte. Une seule demande pour tous les problèmes en cours.
+      // Si Zabbix la refuse, le relevé échoue avec son message : mieux vaut une source en erreur qu'un état faussement rassurant.
+      const enCours = problemes.filter(pb => !(pb.r_eventid && pb.r_eventid !== '0')), connus = new Set(ids), hotesDe = new Map();
+      if (enCours.length) {
+        const declencheurs = await appel('trigger.get', { output: ['triggerid'], triggerids: [...new Set(enCours.map(pb => String(pb.objectid)))], selectHosts: ['hostid'] });
+        for (const t of declencheurs) hotesDe.set(String(t.triggerid), (Array.isArray(t.hosts) ? t.hosts : []).map(x => String(x.hostid)));
       }
+      const parHote = new Map();
+      for (const pb of enCours) for (const id of hotesDe.get(String(pb.objectid)) || []) if (connus.has(id)) (parHote.get(id) || parHote.set(id, []).get(id)).push(pb);
       return hotes.map(h => {
         const ifs = h.interfaces || [], principale = ifs.find(i => i.main === '1') || ifs[0] || {};
         const repond = ifs.some(i => i.available === '1'), muette = ifs.filter(i => i.available === '2');

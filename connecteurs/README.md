@@ -33,7 +33,7 @@ Petit service à installer **sur votre réseau interne**. Il interroge vos outil
 
 Le VLAN et la puissance PoE affichés restent donc ceux **saisis** dans NetCarto. Une source dédiée à une marque pourrait les lire dans ses MIB propres.
 
-Plusieurs sources peuvent être actives ensemble. Un même équipement vu par deux sources est fusionné (reconnu par son IP, sinon par son nom) ; l'état le plus grave l'emporte.
+Plusieurs sources peuvent être actives ensemble. Un même équipement vu par deux sources est fusionné (reconnu par son IP, sinon par son nom) ; la première source de la configuration qui renseigne une valeur fait foi, les suivantes complètent (voir « Plusieurs sources à la fois »).
 
 ## Installation
 

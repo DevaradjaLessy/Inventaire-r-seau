@@ -17,6 +17,7 @@ const Sync = {
   surDeconnexion: null, // appelé quand le serveur signale que la session n'est plus valable
   surEtat: null,        // appelé à chaque changement d'état (branché par l'interface)
   surChangementExterne: null,   // appelé quand un autre poste a modifié la base
+  aRelire: false,       // un autre poste a écrit pendant nos envois : la base est à relire dès que la file est vide
 
   poser(etat) { if (this.etat !== etat) { this.etat = etat; this.surEtat?.(etat); } },
   async appel(methode, chemin, corps) {
@@ -45,11 +46,19 @@ const Sync = {
     const p = this.file.then(async () => {
       if (gen !== this.generation) throw new ErreurServeur('abandon', 'Modification abandonnée : une modification précédente a été refusée.');
       const r = await envoi();
-      if (r && r.revision) this.revision = r.revision;
+      // Le serveur accepte un lot même si un autre poste a écrit entre-temps (il contrôle ligne par ligne). Si la révision
+      // rendue n'est pas la suivante de celle que nous connaissions, quelqu'un d'autre a écrit : la base sera relue.
+      if (r && r.revision) { if (r.revision !== this.revision + 1) this.aRelire = true; this.revision = r.revision; }
       return r;
     });
     this.file = p.then(() => {}, e => { if (e.code !== 'abandon') this.generation++; });
-    return p.finally(() => { this.enAttente--; if (!this.enAttente && this.etat === 'envoi') this.poser('ok'); });
+    return p.finally(() => {
+      this.enAttente--;
+      if (this.enAttente) return;
+      if (this.etat === 'envoi') this.poser('ok');
+      // File vide : tout ce que ce poste a écrit est sur le serveur, la base peut être relue sans rien perdre
+      if (this.aRelire) { this.aRelire = false; this.surChangementExterne?.(); }
+    });
   },
   /* Le lot est mis en texte tout de suite : il décrit la base à cet instant, même s'il part plus tard (file d'attente) */
   envoyerLot(lot) { const texte = JSON.stringify(lot); return this.enfiler(() => this.appel('POST', '/lots', texte)); },

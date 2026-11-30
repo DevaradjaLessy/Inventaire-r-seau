@@ -92,7 +92,7 @@ function creerDepot(pilote, versionSchema) {
         } else if (ch.op === 'modifier' || ch.op === 'supprimer') {
           if (!courant) throw new ErreurMetier('conflit', `Élément introuvable, il a peut-être été supprimé entre-temps : ${qui}.`);
           if (!ch.avant) throw new ErreurMetier('invalide', `${c} : la valeur « avant » est obligatoire pour ${ch.op}.`);
-          const { ligne, filles: fl } = versLigne(c, ch.avant);
+          const { ligne, filles: fl } = versLigne(c, ch.avant, true);
           if (!isDeepStrictEqual(versObjet(c, ligne, fl), courant)) { const auteur = comptes.dernierAuteur(c, cle); throw new ErreurMetier('conflit', `${qui} a été modifié entre-temps${auteur ? ' par ' + auteur : ' par quelqu\'un d\'autre'}. Les données ont été rechargées : vérifiez, puis recommencez.`); }
           if (ch.op === 'supprimer') ecrire(() => p.lancer(`DELETE FROM ${s.table} WHERE ${colonneCle(c)} = ?`, [cle]), qui);
           else { if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé d'un élément ne se modifie pas.`); ecrire(() => modifier(c, cle, ch.apres), qui); }

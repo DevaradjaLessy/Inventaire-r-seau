@@ -46,7 +46,9 @@ test('Fins de ligne : les scripts et les fichiers lus sous Linux restent en LF, 
 
 test('Image Docker : démarre sans réglage, tourne sous un compte sans privilège, garde ses données', { skip: !disponible && 'Docker indisponible', timeout: 600000 }, async t => {
   const ca = process.env.NETCARTO_TEST_CA, vol = [NOM + '-donnees', NOM + '-reglages'];
-  docker(['build', '-t', IMAGE, '-f', path.join(RACINE, 'installation', 'docker', 'Dockerfile'), ...(ca ? ['--network', 'host', '--secret', `id=ca,src=${ca}`, '--build-arg', `HTTPS_PROXY=${process.env.HTTPS_PROXY || ''}`] : []), RACINE], { stdio: 'ignore', timeout: 540000 });
+  // En cas d'échec, la fin de la sortie de Docker est donnée : sans elle, on ne sait pas si c'est le réseau, le proxy ou le Dockerfile
+  try { docker(['build', '-t', IMAGE, '-f', path.join(RACINE, 'installation', 'docker', 'Dockerfile'), ...(ca ? ['--network', 'host', '--secret', `id=ca,src=${ca}`, '--build-arg', `HTTPS_PROXY=${process.env.HTTPS_PROXY || ''}`] : []), RACINE], { timeout: 540000, maxBuffer: 64 * 1048576 }); }
+  catch (e) { throw new Error(`construction de l'image impossible :\n${String(e.stderr || e.message).slice(-2000)}`); }
   t.after(() => { spawnSync('docker', ['rm', '-f', NOM]); for (const v of vol) spawnSync('docker', ['volume', 'rm', '-f', v]); });
   // Mêmes protections que dans docker-compose.yml : système de fichiers en lecture seule, privilèges réduits au strict nécessaire
   const lancer = () => docker(['run', '-d', '--name', NOM, '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'SETUID', '--cap-add', 'SETGID', '--cap-add', 'DAC_OVERRIDE',
@@ -74,7 +76,28 @@ test('Image Docker : démarre sans réglage, tourne sous un compte sans privilè
   docker(['rm', NOM]); lancer();
   await attendre(async () => (await get(port(), '/api/v1/sante')).code === 200);
   assert.doesNotMatch(docker(['logs', NOM]), /Aucun compte n'existe encore/);
-  // Restauration complète refusée tant que le serveur tourne
-  const refus = spawnSync('docker', ['exec', NOM, 'netcarto', 'restaurer', 'absente.sqlite'], { encoding: 'utf8' });
-  assert.strictEqual(refus.status, 1); assert.match(refus.stderr, /serveur NetCarto est en marche|introuvable/);
+  // Restauration complète refusée tant que le serveur tourne : depuis son conteneur, et depuis un autre conteneur sur les mêmes volumes
+  // (c'est ainsi que le guide la lance : « docker compose run --rm netcarto restaurer … »)
+  const sauvegarde = /netcarto-[\w-]+\.sqlite/.exec(docker(['exec', NOM, 'netcarto', 'sauvegardes']))[0];
+  const autre = (args, extra = []) => spawnSync('docker', ['run', '--rm', '--read-only', '--tmpfs', '/tmp', ...extra, '-v', `${vol[0]}:/var/lib/netcarto`, '-v', `${vol[1]}:/etc/netcarto`, IMAGE, ...args], { encoding: 'utf8', timeout: 120000 });
+  // Même nom de machine que le serveur : ni ce nom ni le numéro de processus (1 dans chaque conteneur) ne doivent faire croire le serveur arrêté
+  const memeNom = ['--hostname', docker(['exec', NOM, 'hostname']).trim()];
+  for (const r of [spawnSync('docker', ['exec', NOM, 'netcarto', 'restaurer', sauvegarde], { encoding: 'utf8' }), autre(['restaurer', sauvegarde]), autre(['restaurer', sauvegarde], memeNom)]) {
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr); assert.match(r.stderr, /serveur NetCarto est en marche/);
+  }
+  // Un second serveur sur les mêmes volumes est refusé, et le premier n'en est pas dérangé
+  for (const extra of [[], memeNom]) { const second = autre([], extra); assert.strictEqual(second.status, 1, second.stdout + second.stderr); assert.match(second.stderr, /déjà en marche/); }
+  assert.strictEqual((await get(port(), '/api/v1/sante')).code, 200);
+  // Arrêt brutal : le témoin reste. La restauration est refusée, sauf avec --forcer
+  docker(['kill', NOM]);
+  let r = autre(['restaurer', sauvegarde]); assert.strictEqual(r.status, 1, r.stdout + r.stderr); assert.match(r.stderr, /--forcer/);
+  r = autre(['restaurer', sauvegarde, '--forcer']); assert.strictEqual(r.status, 0, r.stderr); assert.match(r.stdout, /Base restaurée/);
+  // Le même conteneur redémarre seul malgré le témoin laissé, après l'avoir regardé quelques secondes
+  docker(['start', NOM]);
+  await attendre(async () => (await get(port(), '/api/v1/sante')).code === 200);
+  assert.match(docker(['logs', '--tail', '30', NOM]), /vérification qu'aucun autre serveur ne tourne/);
+  assert.doesNotMatch(docker(['logs', NOM]), /Aucun compte n'existe encore/, 'la base restaurée garde le compte');
+  // Arrêt propre : le témoin est retiré, la restauration passe sans --forcer
+  docker(['stop', '-t', '20', NOM]);
+  r = autre(['restaurer', sauvegarde]); assert.strictEqual(r.status, 0, r.stderr); assert.match(r.stdout, /Base restaurée/);
 });

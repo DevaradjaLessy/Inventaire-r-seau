@@ -45,18 +45,22 @@ const Stockage = {
       try { localStorage.removeItem(APP.storageKey); } catch { /* rien à retirer */ }
     } catch { localStorage.setItem(APP.storageKey, JSON.stringify(db)); }
   },
-  /* Copies de secours : { date, modifiee, equipements, prises }, de la plus récente à la plus ancienne */
+  /* Copies de secours : { date, modifiee, equipements, prises, refusee }, de la plus récente à la plus ancienne.
+     Une copie « refusée » est une base que le contrôle n'a pas acceptée à l'ouverture : son contenu peut être n'importe quoi. */
   async copies() {
-    try { return (await transaction(COPIES, 'readonly', s => s.getAll())).map(c => ({ date: c.date, modifiee: c.base.meta.updatedAt, equipements: c.base.devices.length, prises: c.base.outlets.length })).sort((a, b) => b.date - a.date); }
+    const nombre = l => (Array.isArray(l) ? l.length : 0);
+    try { return (await transaction(COPIES, 'readonly', s => s.getAll())).map(c => ({ date: c.date, modifiee: c.base?.meta?.updatedAt, equipements: nombre(c.base?.devices), prises: nombre(c.base?.outlets), refusee: !!c.refusee })).sort((a, b) => b.date - a.date); }
     catch { return []; }
   },
   async copie(date) { try { return (await transaction(COPIES, 'readonly', s => s.get(date)))?.base || null; } catch { return null; } },
-  /* Garde une copie de la base telle qu'elle est à l'ouverture de la page, sauf si elle est identique à la dernière copie */
-  async copier(db) {
+  /* Garde une copie de la base telle qu'elle est à l'ouverture de la page, sauf si elle est identique à la dernière copie.
+     refusee : la base n'a pas passé le contrôle. Elle est gardée à part — une seule, la dernière — et ne tourne pas avec les cinq autres :
+     c'est le seul exemplaire de ce que l'utilisateur avait saisi. */
+  async copier(db, refusee = false) {
     try {
-      const liste = await this.copies();
-      if (liste[0] && liste[0].modifiee === db.meta.updatedAt) return false;
-      await transaction(COPIES, 'readwrite', s => { s.put({ date: Date.now(), base: db }); for (const c of liste.slice(MAX_COPIES - 1)) s.delete(c.date); });
+      const liste = await this.copies(), memes = liste.filter(c => c.refusee === refusee);
+      if (memes[0] && memes[0].modifiee === db?.meta?.updatedAt) return false;
+      await transaction(COPIES, 'readwrite', s => { s.put({ date: Date.now(), base: db, ...(refusee ? { refusee: true } : {}) }); for (const c of memes.slice(refusee ? 0 : MAX_COPIES - 1)) s.delete(c.date); });
       return true;
     } catch { return false; }
   },

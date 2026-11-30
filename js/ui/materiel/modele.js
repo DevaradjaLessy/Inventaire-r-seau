@@ -2,7 +2,8 @@
 import { CATEGORIES, PORT_KIND, PORT_ROLE } from '../../config.js';
 import { $, $$, clamp, esc, fmtSpeed, norm } from '../../utils.js';
 import { ico } from '../../icones.js';
-import { Store } from '../../store.js';
+import { retirer, Store } from '../../store.js';
+import { IMAGE } from '../../forme.js';
 import { installedCount, stockOf } from '../../services/installation.js';
 import { GABARITS } from '../../3d/facades.js';
 import { Actions, Changes, Modal, toast, undoAction } from '../socle.js';
@@ -51,13 +52,15 @@ function openModelForm(c) {
       <label class="f"><span>Consommation PoE (W)</span><input type="number" name="poeDrawW" min="0" value="${v.poeDrawW || 0}"></label>
       <label class="f"><span>Firmware</span><input type="text" name="firmware" value="${esc(v.firmware)}"></label>
       <label class="f"><span>Couleur de façade</span><input type="color" name="color" value="${esc(v.visual?.color || '#2a3038')}" style="height:30px;width:100%;padding:2px;background:#0c1219;border:1px solid var(--line2);border-radius:6px"></label>
-      <label class="f full"><span>Photo de façade (URL ou data URI, facultatif — remplace la façade générée)</span><input type="text" name="frontImage" value="${esc(v.visual?.frontImage || '')}" placeholder="https://… ou data:image/…"></label>
+      <label class="f full"><span>Photo de façade (image intégrée « data:image/… », facultatif — remplace la façade générée)</span><input type="text" name="frontImage" value="${esc(v.visual?.frontImage || '')}" placeholder="data:image/png;base64,…"></label>
       <label class="f full"><span>Description</span><input type="text" name="description" value="${esc(v.description)}"></label>
       ${edit ? '' : `<label class="f"><span>Stock initial</span><input type="number" name="available" min="0" value="${st.available}"></label><label class="f"><span>Seuil d'alerte</span><input type="number" name="threshold" min="0" value="${st.threshold}"></label>`}
       <div class="full"><div class="sec-t" style="margin:4px 0 8px">Groupes de ports</div><div id="model-groups">${modelGroupsHtml()}</div></div></div>`,
     onOk(f) {
       modelReadGroups();
       if (!f.brand || !f.model) throw new Error('La marque et le modèle sont obligatoires.');
+      // Jamais une adresse : la page n'appelle aucun site extérieur, et le contrôle des données refuserait la base
+      if (f.frontImage && !IMAGE.test(f.frontImage)) throw new Error('Photo de façade : une image intégrée est attendue (« data:image/… »), pas une adresse.');
       const tplName = ModelForm.locked ? c.template : f.template, category = ModelForm.locked ? c.category : f.category, facade = GABARITS[tplName]?.type === 'facade', encl = GABARITS[tplName]?.type === 'enclosure';
       const heightU = ModelForm.locked ? c.heightU : (facade || encl) ? Math.max(1, f.heightU || 1) : 0;
       if (facade && heightU > 8) throw new Error('Hauteur maximale d\'un équipement : 8 U.');
@@ -88,7 +91,7 @@ Actions['model-del'] = el => {
   const c = Store.idx.cat.get(el.dataset.id);
   if (installedCount(c.id)) throw new Error('Ce modèle est installé : retirez d\'abord les équipements concernés.');
   Modal.confirm('Supprimer le modèle', `Supprimer <b>${esc(c.brand)} ${esc(c.model)}</b> du catalogue, ainsi que son stock ?`, () => {
-    Store.commit('catalog', `Suppression du modèle ${c.brand} ${c.model}`, db => { db.catalog.splice(db.catalog.indexOf(c), 1); db.stock = db.stock.filter(s => s.catalogId !== c.id); const gone = new Set(db.devices.filter(x => x.catalogId === c.id).map(x => x.id)); db.devices = db.devices.filter(x => !gone.has(x.id)); db.ports = db.ports.filter(x => !gone.has(x.deviceId)); });
+    Store.commit('catalog', `Suppression du modèle ${c.brand} ${c.model}`, db => { retirer(db.catalog, c); db.stock = db.stock.filter(s => s.catalogId !== c.id); const gone = new Set(db.devices.filter(x => x.catalogId === c.id).map(x => x.id)); db.devices = db.devices.filter(x => !gone.has(x.id)); db.ports = db.ports.filter(x => !gone.has(x.deviceId)); });
     toast('Modèle supprimé', 'ok', undoAction); return true;
   }, 'Supprimer', 'danger');
 };

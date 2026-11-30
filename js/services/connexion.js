@@ -1,7 +1,7 @@
 /* Services — connexion et débranchement de câbles. */
 import { CABLE_TYPES } from '../config.js';
 import { nextId, typeOf } from '../utils.js';
-import { Store } from '../store.js';
+import { retirer, Store } from '../store.js';
 import { byId, cablesOf, labelOf, vlanOf } from './requetes.js';
 import { isNetDev, isPassiveNode, otherEnd, segment } from './cablage.js';
 
@@ -41,7 +41,7 @@ function disconnect(cableId) {
   if (!cab) return;
   const ends = segment(cab.a).nodes.map(byId).filter(n => n && n.deviceId && n.role !== 'pp');
   Store.commit('edit', `Débranchement ${labelOf(cab.a)} ↔ ${labelOf(cab.b)}`, db => {
-    db.cables.splice(db.cables.indexOf(cab), 1);
+    retirer(db.cables, cab);
     if (ends.length === 2) for (const p of ends) if (p.status === 'up') { p.status = 'down'; p.poe.watts = 0; }
   }, cab.a);
 }

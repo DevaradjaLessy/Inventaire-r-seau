@@ -69,6 +69,20 @@ function macsParPort(fdb, base) {
   return out;
 }
 
+/* Plafond de lignes lues dans une table : au-delà, la réponse n'est plus celle d'un équipement réseau */
+const LIGNES_MAX = 50000;
+/* Types de variable qui disent « pas de valeur » en SNMP v2c et v3 : noSuchObject, noSuchInstance, endOfMibView */
+const EXCEPTIONS = new Set([128, 129, 130]);
+/* Range les variables reçues pendant le parcours d'une colonne, et dit s'il faut s'arrêter (true).
+   On s'arrête sur une variable en erreur (« noSuchObject » : l'agent n'a pas cette table et ne renvoie pas de fin),
+   sur un identifiant qui n'avance pas, ou au plafond. Sans cela, la bibliothèque redemandait le même objet sans fin. */
+function suite(oid, out, etat, vbs) {
+  for (const vb of vbs) {
+    if (EXCEPTIONS.has(vb.type) || vb.oid === etat.dernier || out.size >= LIGNES_MAX) return true;
+    etat.dernier = vb.oid; out.set(vb.oid.slice(oid.length + 1), vb.value);
+  }
+  return false;
+}
 module.exports = function creer(cfg) {
   let snmp;
   try { snmp = require('net-snmp'); } catch { throw new Error('SNMP : le module « net-snmp » est absent. Lancez « npm install » dans le dossier connecteurs.'); }
@@ -86,10 +100,11 @@ module.exports = function creer(cfg) {
     }
     return snmp.createSession(d.ip, secret(cfg.community || 'public'), { ...opt, version: snmp.Version2c });
   };
-  /* Parcourt une colonne de table : renvoie Map(index d'interface → valeur) */
+  /* Parcourt une colonne de table : renvoie Map(index d'interface → valeur). Le parcours s'arrête dès que l'équipement
+     cesse d'avancer (voir « suite ») : un agent non conforme ne peut ni le faire tourner sans fin, ni remplir la mémoire. */
   const colonne = (s, oid) => new Promise((resolve, reject) => {
-    const out = new Map();
-    s.subtree(oid, 40, vbs => { for (const vb of vbs) if (!snmp.isVarbindError(vb)) out.set(vb.oid.slice(oid.length + 1), vb.value); }, err => (err ? reject(err) : resolve(out)));
+    const out = new Map(), etat = { dernier: '' };
+    s.subtree(oid, 40, vbs => suite(oid, out, etat, vbs), err => (err ? reject(err) : resolve(out)));
   });
   const lire = (s, oid) => new Promise((resolve, reject) => s.get([oid], (err, vbs) => (err ? reject(err) : resolve(snmp.isVarbindError(vbs[0]) ? null : vbs[0].value))));
   /* Pourquoi l'équipement ne répond pas, avec ce qu'il faut vérifier. En v2c, un agent ne répond rien à une mauvaise communauté :
@@ -106,6 +121,10 @@ module.exports = function creer(cfg) {
   }
   async function un(d) {
     const s = session(d);
+    // Une réponse qui ne se décode pas fait émettre « error » par la bibliothèque. Sans écouteur, Node arrêterait tout le processus,
+    // donc tout le serveur. Les demandes en cours sont annulées : seul cet équipement est en erreur, et tout de suite.
+    let illisible = null;
+    s.on('error', e => { if (illisible) return; illisible = new Error(`réponse illisible (${String(e && e.message || e).slice(0, 80)})`); try { s.cancelRequests(illisible); } catch { /* aucune demande en cours */ } });
     try {
       const sysName = await lire(s, OID.sysName);
       const [nom, admin, oper, vitesse, entree, sortie] = await Promise.all([OID.ifName, OID.ifAdminStatus, OID.ifOperStatus, OID.ifHighSpeed, OID.ifHCInOctets, OID.ifHCOutOctets].map(o => colonne(s, o)));
@@ -130,6 +149,8 @@ module.exports = function creer(cfg) {
           }
         }
       }
+      // Les lectures facultatives avalent leurs erreurs : une session rompue en cours de route ne doit pas passer pour un relevé complet
+      if (illisible) throw illisible;
       const maintenant = Date.now(), cle = `${d.ip}:${d.port || cfg.port || 161}`, avant = precedent.get(cle), courant = { t: maintenant, c: new Map() }, ports = [];
       for (const [i, n] of nom) {
         const name = String(n), a = +admin.get(i), o = +oper.get(i);
@@ -151,10 +172,14 @@ module.exports = function creer(cfg) {
       precedent.set(cle, courant);
       return { ip: d.ip, hostname: d.hostname || String(sysName || ''), state: 'up', message: '', ports };
     } catch (e) {
+      // Réponse illisible : l'équipement a répondu, il n'est pas forcément éteint ; son état est inconnu
+      if (illisible) return { ip: d.ip, hostname: d.hostname || '', state: 'unknown', message: `SNMP : ${illisible.message} — ce port ne parle pas SNMP, ou la réponse est abîmée`.slice(0, 160), ports: [] };
       return { ip: d.ip, hostname: d.hostname || '', state: 'down', message: raison(e), ports: [] };
     } finally { try { s.close(); } catch { /* session déjà fermée */ } }
   }
   return { nom: cfg.nom || 'snmp', relever: () => Promise.all((cfg.devices || []).map(un)) };
 };
 module.exports.OID = OID;
+module.exports.LIGNES_MAX = LIGNES_MAX;
+module.exports.suite = suite;
 module.exports.macsParPort = macsParPort;

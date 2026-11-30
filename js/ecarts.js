@@ -28,7 +28,8 @@ function diff(avant, apres) {
       if (!a) crea.push({ collection: c, op: 'creer', cle: k, apres: o });
       else if (!egal(a, o)) modif.push({ collection: c, op: 'modifier', cle: k, avant: a, apres: o });
     }
-    if (vus.size !== anciens.size) for (const [k, a] of anciens) if (!vus.has(k)) supp.push({ collection: c, op: 'supprimer', cle: k, avant: a });
+    // Toujours chercher les suppressions : une opération qui supprime une ligne et en crée une autre garde le même nombre de lignes
+    for (const [k, a] of anciens) if (!vus.has(k)) supp.push({ collection: c, op: 'supprimer', cle: k, avant: a });
   }
   return [...supp, ...modif, ...crea];
 }

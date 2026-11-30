@@ -194,7 +194,13 @@ node --disable-warning=ExperimentalWarning netcarto.js sauvegardes
 node --disable-warning=ExperimentalWarning netcarto.js restaurer netcarto-2026-01-15_023000-auto.sqlite
 ```
 
-La commande accepte un nom de la liste ou le chemin d'un fichier. Elle refuse de s'exécuter si le serveur tourne, et ne touche à rien si la sauvegarde est abîmée. Pour une copie immédiate, serveur en marche ou non :
+La commande accepte un nom de la liste ou le chemin d'un fichier. Elle refuse de s'exécuter si le serveur tourne, et ne touche à rien si la sauvegarde est abîmée.
+
+Le serveur signale qu'il tourne par un fichier témoin, `netcarto.verrou`, dans le dossier de données : il le rafraîchit toutes les 10 secondes et le retire à l'arrêt. Conséquences :
+
+- **un seul serveur par dossier de données** : un second lancement sur le même dossier est refusé ;
+- après un **arrêt brutal** (coupure de courant, processus tué), le témoin reste. Au redémarrage, le serveur le regarde une quinzaine de secondes, constate qu'il ne bouge plus, puis démarre : c'est le message « vérification qu'aucun autre serveur ne tourne » ;
+- dans ce même cas, la commande `restaurer` refuse tant que le témoin a moins de 90 secondes. Si vous êtes certain que rien ne tourne, `restaurer <fichier> --forcer` passe outre. Pour une copie immédiate, serveur en marche ou non :
 
 ```bash
 node --disable-warning=ExperimentalWarning netcarto.js sauvegarde
@@ -311,7 +317,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 
 À savoir :
 
-- **Identifiants.** C'est le client qui les choisit. Ils sont uniques et commencent par le préfixe de leur famille : `site-`, `bld-`, `flr-`, `room-`, `rack-`, `dev-`, `p-`, `o-` (prise), `cab-` (câble), `h-` (historique).
+- **Identifiants.** C'est le client qui les choisit. Ils sont uniques et commencent par le préfixe de leur famille : `site-`, `bld-`, `flr-`, `room-`, `rack-`, `dev-`, `p-`, `o-` (prise), `cab-` (câble), `cat-` (modèle du catalogue), `int-` (intervention), `h-` (historique). Le serveur refuse une création dont l'identifiant n'a pas le préfixe de sa famille : l'interface reconnaît le genre d'un objet à ce préfixe.
 - **Ports.** Un équipement se crée avec ses ports, un par port du modèle, numérotés par `idx` à partir de 0 et nommés comme sur le modèle (`ports` du catalogue).
 - **Historique.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.

@@ -918,6 +918,81 @@ test('Dossier prestataire : plan, prises, équipements et baies d\'un étage ou 
 
 /* ---------- Sécurité de l'interface ---------- */
 const CHARGE = '"\'><img src=x onerror="window.__xss=(window.__xss||0)+1"><svg onload="window.__xss=1"></svg>`;--';
+/* Audit du 30 novembre 2026 (P09, P10) : le contrôle d'import ne vérifiait pas le type des champs numériques, affichés sans
+   échappement, ni les références, l'unicité et les noms. Un fichier piégé insérait du balisage ; un fichier incohérent
+   faisait planter l'affichage à chaque ouverture. */
+test('Import : un fichier piégé ou incohérent est refusé en entier — texte à la place d\'un nombre, référence vers rien, doublon, nom manquant', async page => {
+  const r = await page.evaluate(() => {
+    const S = NetCarto.Store, base = () => JSON.parse(JSON.stringify(S.db)), charge = '"\'><img src=x onerror=window.__pwn=1>';
+    const modele = d => d.catalog.find(c => c.ports.length), renommer = (d, liste, ancien, neuf) => { for (const x of liste) for (const k of Object.keys(x)) if (x[k] === ancien) x[k] = neuf; };
+    const cas = {
+      // P09 : chaque champ que l'interface affiche comme un nombre
+      'modèle : hauteur en U': d => { d.catalog[0].heightU = charge; },
+      'modèle : puissance': d => { d.catalog[0].powerW = charge; },
+      'modèle : budget PoE': d => { d.catalog[0].poeBudgetW = charge; },
+      'modèle : consommation PoE': d => { d.catalog[0].poeDrawW = charge; },
+      'modèle : nombre de ports': d => { modele(d).ports[0].count = charge; },
+      'modèle : premier numéro de port': d => { modele(d).ports[0].start = charge; },
+      'modèle : débit des ports': d => { modele(d).ports[0].speed = charge; },
+      'modèle : largeur': d => { d.catalog[0].visual = { ...(d.catalog[0].visual || {}), width: charge }; },
+      'modèle : profondeur': d => { d.catalog[0].visual = { ...(d.catalog[0].visual || {}), depth: charge }; },
+      'port : débit': d => { d.ports[0].speed = charge; },
+      'port : rang': d => { d.ports[0].idx = charge; },
+      'câble : longueur': d => { d.cables[0].length = charge; },
+      'étage : niveau': d => { d.floors[0].level = charge; },
+      'étage : largeur en texte': d => { d.floors[0].width = '40'; },
+      'baie : hauteur en texte': d => { d.racks[0].heightU = '42'; },
+      'équipement : position U en texte': d => { d.devices.find(x => x.rackId).u = '3'; },
+      'historique : date': d => { d.history[0].ts = charge; },
+      // Listes fermées : un nom de méthode n'est pas une valeur de la liste
+      'état piégé': d => { d.devices[0].status = 'constructor'; },
+      'usage piégé': d => { d.outlets[0].usage = 'toString'; },
+      'catégorie piégée': d => { d.catalog[0].category = 'hasOwnProperty'; },
+      'type d\'historique piégé': d => { d.history[0].type = '__proto__'; },
+      // P10 : références, unicité, noms
+      'port sans équipement': d => { d.ports[0].deviceId = 'dev-inexistant'; },
+      'pièce sans étage': d => { d.rooms[0].floorId = 'flr-inexistant'; },
+      'prise sans pièce': d => { d.outlets[0].roomId = 'room-inexistante'; },
+      'équipement sans modèle': d => { d.devices[0].catalogId = 'cat-inexistant'; },
+      'équipement dans une baie absente': d => { d.devices.find(x => x.rackId).rackId = 'rack-inexistante'; },
+      'câble vers rien': d => { d.cables[0].a = 'p-inexistant'; },
+      'stock d\'un modèle absent': d => { d.stock[0].catalogId = 'cat-inexistant'; },
+      'équipement sans nom': d => { d.devices[0].hostname = null; },
+      'pièce sans nom': d => { d.rooms[0].name = null; },
+      'prise sans repère': d => { d.outlets[0].label = null; },
+      'modèle sans nom': d => { d.catalog[0].model = ''; },
+      'nom qui n\'est pas un texte': d => { d.sites[0].name = { toString: 1 }; },
+      'identifiants en double': d => { d.outlets[1].id = d.outlets[0].id; },
+      'VLAN en double': d => { d.vlans[1].id = d.vlans[0].id; },
+      'identifiant sans préfixe': d => { const ancien = d.sites[0].id; d.sites[0].id = 'sansprefixe'; renommer(d, d.buildings, ancien, 'sansprefixe'); },
+      'identifiant d\'un autre genre': d => { const ancien = d.sites[0].id; d.sites[0].id = 'dev-zz'; renommer(d, d.buildings, ancien, 'dev-zz'); },
+    };
+    const out = {}; for (const [nom, f] of Object.entries(cas)) { const d = base(); f(d); out[nom] = S.validate(d); }
+    // Un ancien export, sans les champs ajoutés depuis, reste accepté
+    const ancien = base();
+    for (const x of ancien.devices) { delete x.notes; delete x.firmware; delete x.layer; }
+    for (const x of ancien.ports) { delete x.description; delete x.connected; delete x.mac; }
+    for (const x of ancien.catalog) { delete x.firmware; delete x.description; delete x.specs; }
+    for (const x of ancien.cables) delete x.label;
+    delete ancien.interventions;
+    return { cas: out, saine: S.validate(base()), ancien: S.validate(ancien) };
+  });
+  assert.strictEqual(r.saine, null, 'la base de démonstration est acceptée');
+  assert.strictEqual(r.ancien, null, 'un ancien export, sans les champs facultatifs, reste accepté');
+  for (const [nom, verdict] of Object.entries(r.cas)) assert.ok(typeof verdict === 'string' && verdict.length > 10, `${nom} : aurait dû être refusé`);
+  assert.match(r.cas['modèle : hauteur en U'], /catalog.*heightU/, 'le message dit où est le défaut');
+  assert.match(r.cas['port sans équipement'], /ports.*deviceId/);
+  // Par l'interface : le fichier est refusé avec un message, la base ne change pas, rien ne s'exécute
+  const avant = await page.evaluate(() => JSON.stringify(NetCarto.Store.db));
+  const piege = JSON.parse(avant); piege.catalog[0].heightU = '"\'><img src=x onerror=window.__pwn=1>'; piege.cables[0].length = '<img src=x onerror=window.__pwn=1>';
+  await page.setInputFiles('#file-import', { name: 'piege.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(piege)) });
+  assert.match(await (await page.waitForSelector('.toast.err')).innerText(), /Import impossible.*nombre attendu/);
+  for (const onglet of ['mat', 'dash', 'inv', 'carto']) await page.click(`[data-tab=${onglet}]`);
+  assert.deepStrictEqual(await page.evaluate(() => [JSON.stringify(NetCarto.Store.db), window.__pwn]), [avant, undefined]);
+  // Seconde barrière : même posée de force dans la base, une valeur de débit qui n'est pas un nombre n'est pas affichée telle quelle
+  assert.deepStrictEqual(await page.evaluate(async () => { const { fmtSpeed } = await import('./js/utils.js'); return [fmtSpeed('<img src=x>'), fmtSpeed(1000), fmtSpeed(100), fmtSpeed(0), fmtSpeed(null)]; }), ['—', '1 Gb/s', '100 Mb/s', '—', '—']);
+});
+
 test('Sécurité : aucun texte saisi n\'est interprété comme du code, où qu\'il s\'affiche', async page => {
   // Tous les champs de texte libre de la base reçoivent une charge d'injection ; les valeurs contrôlées (identifiants, couleurs, états) restent valides
   const erreur = await page.evaluate(charge => {
@@ -986,7 +1061,8 @@ test('Sécurité : aucun texte saisi n\'est interprété comme du code, où qu\'
   await page.evaluate(i => NetCarto.Store.commit('edit', 'Note sur ' + NetCarto.Store.idx.id.get(i).hostname, db => { db.devices[0].notes += '!'; }), ids.sw);
   await page.keyboard.press('Control+z'); await controle('notification d\'annulation');
   assert.strictEqual(defauts.length, 0, 'texte interprété comme du code : ' + defauts.join(' // '));
-});
+  // Ce scénario laisse exprès un type d'historique hors liste dans la page : la base finale n'est pas une base importable
+}, { baseLibre: true });
 test('Sécurité : rien de ce que renvoie une supervision (noms, messages, erreurs) n\'est interprété comme du code', async page => {
   // Une source compromise ou mal réglée peut renvoyer n'importe quel texte : il s'affiche dans la fenêtre des sources, les fiches, les alertes
   const ids = await page.evaluate(charge => {
@@ -1224,6 +1300,48 @@ test('Copies de secours locales : une copie à chaque ouverture, restauration an
   await page.click('[data-act=copies]'); await page.waitForSelector('#copies-list .cp-row');
   assert.strictEqual(await page.locator('#copies-list .cp-row').count(), 5);
 });
+test('Stockage : une base enregistrée que le contrôle refuse n\'est pas perdue — l\'utilisateur est prévenu, elle reste en copie de secours et se télécharge', async page => {
+  // Une base laissée dans le navigateur par une version précédente, avec un défaut que le contrôle refuse aujourd'hui (équipement sans modèle)
+  await page.evaluate(() => { const d = JSON.parse(JSON.stringify(NetCarto.Store.db)); d.devices[0].hostname = 'BASE-ABIMEE'; d.devices[0].catalogId = 'cat-absent'; localStorage.setItem('netcarto:db:v1', JSON.stringify(d)); return indexedDB.deleteDatabase('netcarto'); });
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+  // La démonstration est affichée à sa place, et une fenêtre le dit, avec la raison
+  assert.notStrictEqual(await page.evaluate(() => NetCarto.Store.db.devices[0].hostname), 'BASE-ABIMEE');
+  await page.waitForSelector('.modal');
+  const texte = await page.locator('.modal').innerText();
+  assert.match(texte, /n'est pas perdue/); assert.match(texte, /devices.*catalogId.*référence vers un élément absent/s);
+  // De là, les copies de secours : la base refusée y est, marquée, et se télécharge telle quelle
+  await page.click('.modal [data-act=modal-ok]'); await page.waitForSelector('#copies-list .cp-row');
+  assert.strictEqual(await page.locator('#copies-list .cp-row').count(), 1);
+  assert.match(await page.locator('#copies-list .cp-row').first().innerText(), /refusée au contrôle/i);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#copies-list .cp-row').first().locator('[data-act=copie-telecharger]').click()]);
+  assert.strictEqual(JSON.parse(fs.readFileSync(await dl.path(), 'utf8')).devices[0].hostname, 'BASE-ABIMEE');
+  // La restaurer est refusé, avec la raison ; rien ne change
+  await page.locator('#copies-list .cp-row').first().locator('[data-act=copie-restaurer]').click(); await page.click('[data-act=modal-ok]');
+  await page.waitForSelector('.toast.err'); assert.match(await page.locator('.toast.err').innerText(), /Restauration impossible.*référence vers un élément absent/s);
+  // Nouvelle ouverture sans rien avoir modifié : même avertissement, et toujours une seule copie de la base refusée
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db); await page.waitForSelector('.modal');
+  await page.click('.modal [data-act=modal-ok]'); await page.waitForSelector('#copies-list .cp-row');
+  assert.strictEqual(await page.locator('#copies-list .cp-row').count(), 1);
+  await page.click('.modal footer [data-act=modal-close]');
+  // Après plus de cinq ouvertures suivies de modifications, la base refusée est toujours gardée : elle ne tourne pas avec les autres copies
+  for (let i = 0; i < 7; i++) { await page.evaluate(n => NetCarto.Store.commit('edit', 'Tour ' + n, db => { db.devices[1].hostname = 'TOUR-' + n; }), i); await recharger(page); }
+  assert.strictEqual(await page.locator('.modal').count(), 0, 'la base courante est saine : plus d\'avertissement');
+  await page.click('[data-act=copies]'); await page.waitForSelector('#copies-list .cp-row');
+  assert.strictEqual(await page.locator('#copies-list .cp-row').count(), 6, 'cinq copies ordinaires, plus la base refusée');
+  assert.strictEqual(await page.locator('#copies-list .cp-row', { hasText: /refusée au contrôle/i }).count(), 1);
+});
+test('Modèle : la photo de façade est une image intégrée, jamais une adresse — la saisie d\'une adresse est refusée avec un message', async page => {
+  await page.click('[data-tab=mat]'); await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
+  await page.fill('.modal [name=brand]', 'Essai'); await page.fill('.modal [name=model]', 'Photo');
+  await page.fill('.modal [name=frontImage]', 'https://exemple.invalid/facade.png'); await page.click('[data-act=modal-ok]');
+  await page.waitForSelector('.toast.err');
+  assert.match(await page.locator('.toast.err').innerText(), /image intégrée/);
+  assert.strictEqual(await page.locator('.modal [name=frontImage]').count(), 1, 'le formulaire reste ouvert pour corriger');
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.catalog.some(c => c.model === 'Photo')), false, 'rien n\'est créé');
+  await page.fill('.modal [name=frontImage]', 'data:image/png;base64,iVBORw0KGgo='); await page.click('[data-act=modal-ok]');
+  await page.waitForFunction(() => NetCarto.Store.db.catalog.some(c => c.model === 'Photo'));
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.catalog.find(c => c.model === 'Photo').visual.frontImage), 'data:image/png;base64,iVBORw0KGgo=');
+});
 test('Stockage du navigateur bloqué : l\'application fonctionne et prévient qu\'elle ne garde rien', async page => {
   assert.ok(await page.evaluate(() => NetCarto.Store.db.devices.length > 50));
   await page.evaluate(() => NetCarto.Store.commit('edit', 'Essai', db => { db.devices[0].hostname = 'SANS-STOCKAGE'; }));
@@ -1231,6 +1349,41 @@ test('Stockage du navigateur bloqué : l\'application fonctionne et prévient qu
 }, { sansStockage: true });
 
 /* ---------- Montée en charge et annulation légère ---------- */
+/* Audit du 30 novembre 2026 (P03) : le calcul d'écarts ne cherchait les suppressions que si le nombre de lignes avait changé.
+   Une opération qui supprime une ligne et en crée une autre dans la même collection perdait donc sa suppression. */
+const operationsMixtes = async page => {
+  // Le calcul lui-même, dans le navigateur
+  const ecarts = await page.evaluate(async () => {
+    const { diff } = await import('./js/ecarts.js'), lire = l => l.map(c => `${c.op} ${c.collection} ${c.cle}`).sort();
+    return [lire(diff({ vlans: [{ id: 10 }, { id: 20 }] }, { vlans: [{ id: 11 }, { id: 20 }] })), lire(diff({ devices: [{ id: 'dev-a' }, { id: 'dev-b' }] }, { devices: [{ id: 'dev-c' }, { id: 'dev-d' }] }))];
+  });
+  assert.deepStrictEqual(ecarts[0], ['creer vlans 11', 'supprimer vlans 10']);
+  assert.deepStrictEqual(ecarts[1], ['creer devices dev-c', 'creer devices dev-d', 'supprimer devices dev-a', 'supprimer devices dev-b']);
+  const etat = () => page.evaluate(() => JSON.stringify(NetCarto.Store.db));
+  const depart = await etat();
+  // 1. Renuméroter un VLAN porté par des ports : l'ancien numéro disparaît, le nouveau apparaît, les ports suivent
+  const v = await page.evaluate(() => { const d = NetCarto.Store.db, v = d.vlans.find(x => d.ports.some(p => p.vlan === x.id)); const ancien = v.id; NetCarto.saveVlan({ ...v, id: 1234 }, ancien); return { n: d.ports.filter(p => p.vlan === 1234).length, reste: d.vlans.some(x => x.id === ancien) || d.ports.some(p => p.vlan === ancien) }; });
+  assert.ok(v.n > 0, 'des ports portent le nouveau numéro'); assert.ok(!v.reste, 'plus rien ne porte l\'ancien');
+  const apresVlan = await etat();
+  // 2. Remplacer un équipement en remettant l'ancien en stock : l'ancien et ses ports sont supprimés, le nouveau et les siens créés
+  const r = await page.evaluate(() => {
+    const d = NetCarto.Store.db, dev = d.devices.find(x => x.rackId && x.status === 'active' && (d.stock.find(s => s.catalogId === x.catalogId)?.available || 0) > 0);
+    const avant = { id: dev.id, nom: dev.hostname, devices: d.devices.length };
+    NetCarto.replaceDevice(dev.id, dev.catalogId, 'stock');
+    return { ...avant, apres: d.devices.length, ancienLa: d.devices.some(x => x.id === avant.id), trous: d.devices.filter(x => !x).length + d.ports.filter(x => !x).length };
+  });
+  assert.deepStrictEqual([r.apres, r.ancienLa, r.trous], [r.devices, false, 0]);
+  return { depart, apresVlan, etat, ancienId: r.id };
+};
+test('Annulation : une opération qui crée et supprime à la fois (VLAN renuméroté, remplacement avec retour en stock) se défait à l\'identique', async page => {
+  const { depart, apresVlan, etat } = await operationsMixtes(page);
+  await page.evaluate(() => NetCarto.Store.undo()); assert.strictEqual(await etat(), apresVlan, 'le remplacement est défait');
+  await page.evaluate(() => NetCarto.Store.undo()); assert.strictEqual(await etat(), depart, 'la renumérotation est défaite');
+  // La base en mémoire est restée saine : une nouvelle modification passe et s'annule
+  const sain = await page.evaluate(() => { const d = NetCarto.Store.db; NetCarto.Store.commit('edit', 'Après annulation', () => { d.devices[0].notes = 'toujours modifiable'; }); const ok = d.devices.every(Boolean) && d.ports.every(Boolean); NetCarto.Store.undo(); return ok; });
+  assert.ok(sain); assert.strictEqual(await etat(), depart);
+});
+
 test('Annulation par écarts : chaque opération se défait à l\'identique, sans copie complète de la base', async page => {
   const etat = () => page.evaluate(() => JSON.stringify(NetCarto.Store.db));
   const etats = [await etat()];
@@ -1380,6 +1533,62 @@ test('Serveur : un changement fait par un autre poste apparaît sans recharger l
   await page.waitForFunction(() => NetCarto.Store.db.sites[0].name === 'Campus Renommé', null, { timeout: 5000 });
   assert.match(await page.locator('#tree').innerText(), /Campus Renommé/);
 }, S);
+/* Audit du 30 novembre 2026 (P04) : quand un autre poste écrit, la base entière est relue et tous les objets remplacés. Une fenêtre
+   déjà ouverte gardait l'ancien objet ; à la validation, « splice(indexOf(objet), 1) » recevait −1 et retirait le DERNIER élément. */
+test('Serveur : une fenêtre ouverte pendant qu\'un collègue modifie la base supprime bien l\'objet affiché, pas un autre', async page => {
+  const prise = l => page.evaluate(l => { const d = NetCarto.Store.db, o = d.outlets.find(x => x.label === l); return { id: o.id, derniere: d.outlets.at(-1).id, n: d.outlets.length }; }, l);
+  const ouvrir = async id => { await page.evaluate(i => NetCarto.select(i), id); await page.click('#detail [data-act=outlet-del]'); await page.waitForSelector('.modal'); };
+  const serveur = async () => (await api(page, '/base')).json;
+  await page.evaluate(() => { NetCarto.Sync.intervalle = 250; NetCarto.Sync.surveiller(); });
+  // 1. La fenêtre « Supprimer la prise A0-004 » est ouverte ; un collègue renomme alors le site
+  const a = await prise('A0-004'), gen = await page.evaluate(() => NetCarto.Store.generation);
+  assert.notStrictEqual(a.id, a.derniere, 'la prise visée n\'est pas la dernière de la liste');
+  await ouvrir(a.id);
+  const site = (await serveur()).sites[0];
+  assert.strictEqual((await api(page, '/lots', 'POST', { changements: [{ collection: 'sites', op: 'modifier', cle: site.id, avant: site, apres: { ...site, name: 'Campus Renommé' } }] })).code, 200);
+  await page.waitForTimeout(1200);   // plusieurs passages de la surveillance
+  // Tant que la fenêtre est ouverte, la base de ce poste n'est pas remplacée sous elle
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Store.generation, NetCarto.Store.db.sites[0].name]), [gen, site.name]);
+  await page.click('[data-act=modal-ok]'); await synchro(page);
+  let b = await serveur();
+  assert.ok(!b.outlets.some(o => o.id === a.id), 'la prise affichée est supprimée');
+  assert.ok(b.outlets.some(o => o.id === a.derniere), 'la dernière prise de la liste est toujours là');
+  assert.strictEqual(b.outlets.length, a.n - 1);
+  // La fenêtre fermée, le changement du collègue arrive
+  await page.waitForFunction(() => NetCarto.Store.db.sites[0].name === 'Campus Renommé', null, { timeout: 5000 });
+  // 2. Filet de sécurité : si la base est quand même relue sous une fenêtre ouverte, la validation est refusée et rien ne bouge
+  const c = await prise('A0-003');
+  await ouvrir(c.id);
+  await page.evaluate(() => NetCarto.Store.recharger());
+  await page.click('[data-act=modal-ok]');
+  assert.match(await (await page.waitForSelector('.toast.warn')).innerText(), /rechargée/);
+  assert.ok(await page.isHidden('.modal'));
+  await synchro(page); b = await serveur();
+  assert.strictEqual(b.outlets.length, a.n - 1, 'rien n\'a été supprimé'); assert.ok(b.outlets.some(o => o.id === c.id));
+  // 3. Retirer un objet qui n'est plus dans la liste est une erreur, jamais la suppression d'un autre
+  const r = await page.evaluate(async () => {
+    const { retirer } = await import('./js/store.js'), liste = [{ id: 'o-1' }, { id: 'o-2' }, { id: 'o-3' }];
+    let refus = ''; try { retirer(liste, { id: 'o-9' }); } catch (e) { refus = e.message; }
+    const copie = { id: 'o-2' }; retirer(liste, copie);   // une copie du même objet (base relue) : c'est bien lui qui part
+    return { refus, reste: liste.map(x => x.id) };
+  });
+  assert.match(r.refus, /n'existe plus/); assert.deepStrictEqual(r.reste, ['o-1', 'o-3']);
+}, S);
+test('Serveur : une opération qui crée et supprime à la fois arrive entière sur le serveur, et son annulation aussi', async page => {
+  const base = async () => (await api(page, '/base')).json;
+  const avant = await base();
+  const { ancienId } = await operationsMixtes(page); await synchro(page);
+  let b = await base();
+  assert.ok(b.vlans.some(x => x.id === 1234), 'le nouveau VLAN est sur le serveur');
+  assert.strictEqual(b.vlans.length, avant.vlans.length, 'l\'ancien VLAN n\'y est plus');
+  assert.ok(!b.devices.some(x => x.id === ancienId), 'l\'équipement remplacé n\'y est plus');
+  assert.strictEqual(b.devices.length, avant.devices.length);
+  await page.evaluate(() => NetCarto.Store.undo()); await synchro(page);
+  await page.evaluate(() => NetCarto.Store.undo()); await synchro(page);
+  b = await base();
+  assert.deepStrictEqual([b.vlans.map(x => x.id).sort(), b.devices.map(x => x.id).sort(), b.ports.length], [avant.vlans.map(x => x.id).sort(), avant.devices.map(x => x.id).sort(), avant.ports.length]);
+}, S);
+
 /* Premier lancement d'une installation neuve : la base n'a aucun site. L'administrateur choisit en connaissance de cause. */
 test('Premier lancement (serveur) : accueil d\'une base vide — créer son site ou charger la démonstration, en sachant que c\'est la base de tous', async page => {
   await page.waitForSelector('.empty-state');
@@ -1776,6 +1985,8 @@ test('Comptes : session expirée en cours de travail → on se reconnecte sans p
     try {
       const reponse = await page.goto(adresse); await page.waitForFunction(() => window.NetCarto?.Store.db || document.querySelector('#auth form'), null, { timeout: 15000 });
       await fn(page, { app, requetes, reponse });
+      // Invariant : aucune opération de l'interface ne doit laisser une base que l'import refuserait (types, références, unicité)
+      if (!opts.baseLibre) { const ecart = await page.evaluate(() => (window.NetCarto?.Store.db ? NetCarto.Store.validate(JSON.parse(JSON.stringify(NetCarto.Store.db))) : null)).catch(() => null); assert.strictEqual(ecart, null, 'la base laissée par ce scénario ne passerait pas le contrôle d\'import'); }
       assert.deepStrictEqual(erreurs, [], 'erreurs dans la console du navigateur');
       console.log('  ok    ' + nom);
     } catch (e) { echecs++; console.log('  ÉCHEC ' + nom + '\n        ' + String(e.message).split('\n').slice(0, process.env.NETCARTO_TEST_DETAIL ? 30 : 3).join('\n        ')); }

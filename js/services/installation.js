@@ -1,7 +1,7 @@
 /* Services — installation, déplacement, retrait et mouvements de stock. */
 import { fmtDate, nextId, pad2, plural, today } from '../utils.js';
 import { mkDevice } from '../demo.js';
-import { Store } from '../store.js';
+import { retirer, Store } from '../store.js';
 import { byId, cablesOf, catOf, locLabel, locOf, portsOf, rackMap } from './requetes.js';
 import { farEnd, outletInfo } from './cablage.js';
 import { canAccept } from './connexion.js';
@@ -98,7 +98,7 @@ function removeDevice(id, mode) {
     db.cables = db.cables.filter(c => !pids.has(c.a) && !pids.has(c.b));
     if (mode === 'stock') {
       db.ports = db.ports.filter(p => !pids.has(p.id));
-      db.devices.splice(db.devices.indexOf(dev), 1);
+      retirer(db.devices, dev);
       const s = db.stock.find(x => x.catalogId === cat.id); if (s) s.available++; else db.stock.push({ catalogId: cat.id, available: 1, threshold: 0, location: '' });
     } else {
       Object.assign(dev, { status: 'retired', rackId: null, u: null, roomId: null, x: null, y: null, notes: `${dev.notes ? dev.notes + ' — ' : ''}Retiré le ${fmtDate(today())}. Ancien emplacement : ${was}` });
@@ -109,7 +109,7 @@ function removeDevice(id, mode) {
 function removeRack(id) {
   const rack = byId(id);
   if ((Store.idx.devByRack.get(id) || []).length) throw new Error('La baie contient encore des équipements : retirez-les d\'abord.');
-  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { db.racks.splice(db.racks.indexOf(rack), 1); const s = db.stock.find(x => x.catalogId === rack.catalogId); if (s) s.available++; });
+  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { retirer(db.racks, rack); const s = db.stock.find(x => x.catalogId === rack.catalogId); if (s) s.available++; });
 }
 /* Mouvement de stock : entrée (qty > 0) ou sortie (qty < 0) */
 function stockMove(catId, qty, reason = '') {
