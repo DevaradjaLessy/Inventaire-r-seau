@@ -241,11 +241,8 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 
 | Sujet | Gravité |
 |---|---|
-| Un équipement lent à répondre vide tout le relevé de sa source SNMP | Élevée |
 | Les tests lancés par GitHub ne couvrent ni l'interface ni l'installation | Élevée |
 | Le journal d'audit garde une copie de chaque image de plan modifiée : la base grossit vite | Moyenne |
-| Une sauvegarde automatique qui échoue est comptée comme faite | Moyenne |
-| Une base d'un schéma plus récent que le code est acceptée au démarrage | Moyenne |
 | Installation sous un `umask` strict ; dossier de sauvegarde hors du dossier de données | Moyenne |
 | Analyse d'impact qui compte trop de terminaux ; fraîcheur du relevé jugée par l'horloge du poste | Moyenne |
 | Deux équipements au même nom court, sans adresse, fusionnés par la supervision | Moyenne |
@@ -267,23 +264,25 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 | 51 | **La règle des préfixes (n° 49) s'appliquait aussi aux objets déjà en base.** Un objet créé par l'API sous une version précédente, sans préfixe, ne se modifiait plus ; la sauvegarde d'avant mise à jour ne se restaurait plus ; la page refusait toute la base, pour tout le monde. Défaut introduit par la correction n° 49. | Élevé | Seule une création nouvelle est refusée. Un objet ancien reste lisible, modifiable, supprimable et restaurable ; l'interface reconnaît son genre à sa section ; le serveur en donne la liste au démarrage. Si la base du serveur ne passe plus le contrôle, la page le dit au lieu de rester figée. |
 | 52 | **Une saisie ordinaire pouvait donner une base refusée à l'ouverture suivante** (démonstration hors ligne) : seuil de stock à 2,5, modèle à 1,5 U, date impossible, fond de plan dans un format non admis. Défaut rendu visible par la correction n° 48. | Moyen | Chaque enregistrement contrôle ce qu'il vient de créer ou de modifier : la saisie est refusée tout de suite, avec le nom du champ, et rien n'est écrit. |
 
+| 53 | **Le contrôle de santé répondait « ok » pendant une panne totale** (disque plein, lecture seule, base abîmée) : la mention était une constante. | Élevé | Une vraie écriture, au plus toutes les dix secondes ; `503` et la cause sinon. La consultation reste possible quand l'écriture ne l'est plus ; une modification refusée dit pourquoi. |
+| 54 | **Saisies confirmées perdues sur une coupure du stockage.** | Moyen | Écriture durable (`synchronous = FULL`). Coupure simulée : 20 lots perdus sur 20 avant, 0 après. |
+| 55 | **Démarrage sans alerte sur une base vide, abîmée, ou d'un schéma plus récent.** Un dossier de données non monté ressemblait à une installation neuve. | Moyen | Refus de démarrer, avec le fichier, la dernière sauvegarde et la commande à lancer. |
+| 56 | **Sauvegarde ratée listée comme bonne**, et sauvegardes arrêtées après un saut d'horloge. | Moyen | Nom provisoire jusqu'au contrôle de la copie ; restes d'un arrêt brutal balayés au démarrage ; échéance notée dans la base, en temps absolu. |
+| 57 | **Supervision : fausses alertes et états périmés.** Un switch lent ou un paquet perdu donnait « injoignable » ; un switch lent vidait toute la source SNMP ; une valeur Zabbix de la veille s'affichait comme actuelle. | Élevé | Deux relevés de suite sans réponse avant « injoignable » ; budget de temps par équipement ; valeurs Zabbix de plus de 15 minutes écartées et signalées. |
+| 58 | **Réglage mal écrit accepté.** `intervalle = "30s"` lançait des relevés sans pause : 14 000 requêtes par switch en dix secondes. | Moyen | Chaque réglage de la supervision est contrôlé au démarrage ; une faute l'arrête, avec le nom de la clé. |
+
 ### 12.2 Ce qui reste ouvert
 
-Les points de la section 11.2, et :
+Les points de la section 11.2 (trois d'entre eux sont corrigés ci-dessus et en ont été retirés), et :
 
 | Sujet | Gravité |
 |---|---|
 | Le dépôt n'a pas de licence : aucun droit d'usage n'est accordé | Bloquant, hors code |
-| Le contrôle de santé répond « ok » même disque plein, en lecture seule ou base abîmée | Élevée |
-| Supervision : un équipement lent est déclaré en panne dès le premier échec ; une valeur Zabbix ancienne est rendue comme actuelle | Élevée |
 | Journal d'audit nominatif sans durée de conservation ni purge ; un identifiant inconnu saisi à la connexion y est gardé | Élevée |
 | Aucun numéro de version fiable, aucune étiquette de version, aucun retour arrière documenté | Élevée |
 | Node.js 22 n'est plus maintenu après le 30 avril 2027 | Élevée |
-| Les lots confirmés juste avant une coupure du stockage peuvent être perdus (réglage d'écriture de la base) | Moyenne |
-| Démarrage sans alerte sur une base vide ou abîmée ; sauvegarde vide ou tronquée listée comme bonne | Moyenne |
 | Session terminée pendant une saisie : la modification est abandonnée après un message de réussite | Moyenne |
 | Certificat : expiration sans avertissement ; droits de la clé non documentés | Moyenne |
-| Un réglage `intervalle` mal écrit fait relever les sources sans pause | Moyenne |
 | Le fichier d'essai Docker publie le port sur toutes les interfaces | Moyenne |
 | Seul Chromium est essayé | Moyenne |
 

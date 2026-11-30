@@ -34,6 +34,8 @@ const MAX_PETIT = 64 * 1024;   // connexion, compte, mot de passe : aucune de ce
 class ErreurHttp extends Error { constructor(statut, message) { super(message); this.statut = statut; } }
 /* Réponse qui porte aussi des en-têtes (cookie de session) */
 class Reponse { constructor(corps, entetes) { this.corps = corps; this.entetes = entetes; } }
+/* Service hors d'état de servir (503), avec un corps que la supervision sait lire */
+class Indisponible extends Error { constructor(corps) { super(corps.base); this.corps = corps; } }
 /* Réponse qui envoie un fichier à télécharger */
 class Fichier { constructor(chemin, nom) { this.chemin = chemin; this.nom = nom; } }
 
@@ -54,7 +56,20 @@ function lireJson(req, maxOctets) {
 const nomCookie = https => (https ? '__Host-' : '') + COOKIE;
 const jetonDe = (req, https) => (req.headers.cookie || '').split(';').map(x => x.trim().split('=')).find(([k]) => k === nomCookie(https))?.[1] || '';
 
-function creerApi({ depot, sauvegardes, releveur, securite, config, https, certificat = null }) {
+function creerApi({ depot, sauvegardes, releveur, securite, config, https, certificat = null, horloge = () => Date.now() }) {
+  /* Contrôle de santé : une écriture réelle dans la base, refaite au plus toutes les dix secondes (la route est ouverte à tous).
+     Renvoie '' si tout va bien, sinon la cause en clair. Un changement d'état est écrit au journal. */
+  const CAUSES = [[/full/i, 'disque plein'], [/readonly|read-only/i, 'base ou disque en lecture seule'], [/locked|busy/i, 'base verrouillée par un autre programme'], [/I\/O|malformed|corrupt|not a database/i, 'disque ou fichier de base en défaut']];
+  let santeVue = { quand: -Infinity, defaut: '' };
+  const sante = () => {
+    const t = horloge();
+    if (t - santeVue.quand >= 10000 || t < santeVue.quand) {
+      const brut = depot.defautEcriture(), defaut = brut ? `écriture impossible : ${(CAUSES.find(([m]) => m.test(brut)) || [0, 'cause inconnue'])[1]} (${brut})` : '';
+      if (defaut !== santeVue.defaut) config.journal?.(defaut ? `ALERTE base : ${defaut}. Les modifications sont refusées tant que la cause n'est pas levée.` : 'Base : l\'écriture est de nouveau possible.');
+      santeVue = { quand: t, defaut };
+    }
+    return santeVue.defaut;
+  };
   const maxConnecte = config.limites.corpsMaxMo * 1048576;
   const cookie = (jeton, duree) => `${nomCookie(https)}=${jeton}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${duree}${https ? '; Secure' : ''}`;
   const methode = (req, ...permises) => { if (!permises.includes(req.method)) throw Object.assign(new ErreurHttp(405, `Méthode non permise (attendu : ${permises.join(', ')}).`), { permises }); };
@@ -80,7 +95,7 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
       return r;
     };
     // --- Sans connexion ---
-    if (a === 'sante' && !b) { methode(req, 'GET'); return { ok: depot.sain(), base: 'ok' }; }
+    if (a === 'sante' && !b) { methode(req, 'GET'); const defaut = sante(); if (defaut) throw new Indisponible({ ok: false, base: defaut }); return { ok: true, base: 'ok' }; }
     if (a === 'info' && !b) { methode(req, 'GET'); return { app: 'NetCarto', mode: 'serveur', ...(moi ? { version: VERSION, schema: depot.versionSchema(), revision: depot.revision(), vide: depot.estVide() } : {}) }; }
     if (a === 'initialisation' && !b) {
       methode(req, 'POST');
@@ -177,8 +192,13 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
       if (r instanceof Reponse) repondre(200, r.corps, r.entetes); else repondre(200, r);
     }
     catch (e) {
+      if (e instanceof Indisponible) return repondre(503, e.corps);
       if (e instanceof ErreurMetier) return repondre(e.statut, { erreur: e.message, code: e.code }, e.attente ? { 'Retry-After': String(e.attente) } : {});
       if (e instanceof ErreurHttp) return repondre(e.statut, { erreur: e.message, code: 'http' }, e.permises ? { Allow: e.permises.join(', ') } : {});
+      // La base ne s'écrit plus (disque plein, lecture seule, fichier en défaut) : ce n'est pas une erreur du programme. On le dit en clair,
+      // et le contrôle de santé le sait aussitôt, sans attendre sa prochaine mesure.
+      const cause = e && e.code === 'ERR_SQLITE_ERROR' && CAUSES.find(([m]) => m.test(e.message));
+      if (cause) { santeVue = { quand: horloge(), defaut: `écriture impossible : ${cause[1]} (${e.message})` }; config.journal?.(`ALERTE base : ${cause[1]} (${e.message}) — ${req.method} ${chemin}`); return repondre(503, { erreur: `Le serveur ne peut plus enregistrer : ${cause[1]}. Rien n'a été modifié ; prévenez l'administrateur.`, code: 'indisponible' }); }
       config.journal?.(`Erreur interne : ${e.stack || e.message}`);
       repondre(500, { erreur: 'Erreur interne du serveur.', code: 'interne' });
     }

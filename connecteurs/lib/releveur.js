@@ -2,6 +2,7 @@
    Utilisé par le relais autonome (serveur.js) et par le serveur NetCarto, dont il est le module de supervision. */
 'use strict';
 const { fusionner } = require('./contrat');
+const { controlerSource, controlerIntervalle } = require('./reglages');
 
 const TYPES = { simulation: '../sources/simulation', prtg: '../sources/prtg', snmp: '../sources/snmp', zabbix: '../sources/zabbix', json: '../sources/json' };
 const DELAI_MS = 60000;
@@ -16,7 +17,8 @@ const enClair = c => /^http:\/\//i.test(c.url || '') && !/^http:\/\/(localhost|1
 function creerReleveur(configs = [], journal = () => {}, options = {}) {
   const fabriques = options.fabriques || {}, delaiMs = options.delaiMs || DELAI_MS, noms = new Map();
   const sources = configs.map((c, i) => {
-    if (!fabriques[c.type] && !TYPES[c.type]) throw new Error(`Source n° ${i + 1} : type « ${c.type} » inconnu (attendu : ${Object.keys(TYPES).join(', ')}).`);
+    // Chaque source est contrôlée avant d'être créée : une faute de frappe arrête le démarrage, avec le nom de la clé
+    if (!c || !fabriques[c.type]) controlerSource(c, i + 1);
     const src = fabriques[c.type] ? fabriques[c.type](c) : require(TYPES[c.type])(c);
     // Deux sources du même nom se distinguent par leur rang : « snmp », « snmp (2) »
     const n = (noms.get(src.nom) || 0) + 1; noms.set(src.nom, n);
@@ -47,8 +49,8 @@ function creerReleveur(configs = [], journal = () => {}, options = {}) {
   return {
     nombre: sources.length,
     relever,
-    /* Lance les relevés périodiques (5 secondes au minimum entre deux) ; renvoie la promesse du premier relevé */
-    demarrer(intervalleSecondes = 30) { minuterie = setInterval(relever, Math.max(5, intervalleSecondes) * 1000); minuterie.unref?.(); return relever(); },
+    /* Lance les relevés périodiques ; renvoie la promesse du premier relevé. Un intervalle mal écrit est refusé (voir reglages.js). */
+    demarrer(intervalleSecondes = 30) { minuterie = setInterval(relever, controlerIntervalle(intervalleSecondes) * 1000); minuterie.unref?.(); return relever(); },
     arreter() { clearInterval(minuterie); },
     /* État fusionné. « sources » dit, pour chacune, si son dernier relevé a réussi : une source en erreur n'apporte plus rien,
        et l'interface doit pouvoir le dire au lieu de laisser croire que tout est à jour. */

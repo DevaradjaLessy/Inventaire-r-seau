@@ -73,7 +73,8 @@ test('SNMP : relevé contre un agent simulé, puis calcul des débits', async ()
     // Équipement muet : état « down », sans faire échouer le relevé
     const muet = require('../sources/snmp')({ type: 'snmp', version: '2c', community: 'public', port: 18999, timeoutMs: 300, devices: [{ ip: '127.0.0.1', hostname: 'ABSENT' }] });
     const [m] = await muet.relever();
-    assert.deepStrictEqual([m.state, m.hostname, m.ports.length], ['down', 'ABSENT', 0]);
+    assert.deepStrictEqual([m.state, m.hostname, m.ports.length], ['unknown', 'ABSENT', 0], 'un seul relevé sans réponse ne suffit pas à dire « en panne »');
+    assert.deepStrictEqual((await muet.relever()).map(x => x.state), ['down'], 'deux de suite : en panne');
   } finally { agent.close(); }
 });
 
@@ -328,7 +329,9 @@ function fauxZabbix(port, modifs = {}) {
       if (req.headers.authorization !== 'Bearer jeton-de-test') return rep({ error: { code: -32602, message: 'Invalid params.', data: 'Not authorized.' } });
       if (q.method === 'hostgroup.get') return rep({ result: (q.params.filter?.name || []).includes('Essai NetCarto') ? [{ groupid: '22', name: 'Essai NetCarto' }] : [] });
       if (q.method === 'host.get') { const h = lire('host.get'); (modifs.hote || (() => {}))(h[0]); for (const x of modifs.autres || []) h.push({ ...JSON.parse(JSON.stringify(h[0])), ...x }); return rep({ result: h }); }
-      if (q.method === 'item.get') return rep({ result: lire('item.get') });
+      // Les valeurs enregistrées datent du jour de la capture : elles sont ramenées à l'instant présent (la plus récente il y a 30 s),
+      // ou vieillies de « modifs.age » secondes pour simuler un proxy Zabbix arrêté
+      if (q.method === 'item.get') { const items = lire('item.get'), recent = Math.max(...items.map(i => +i.lastclock || 0)), decalage = Math.floor(Date.now() / 1000) - 30 - (modifs.age || 0) - recent; for (const i of items) if (+i.lastclock) i.lastclock = String(+i.lastclock + decalage); return rep({ result: items }); }
       if (q.method === 'problem.get') return rep({ result: modifs.sansProbleme ? [] : [...lire('problem.get').filter(p => p.r_eventid === '0'), ...(modifs.problemes || [])] });
       // Comme le vrai Zabbix : problem.get ne dit pas l'hôte ; c'est trigger.get qui relie un déclencheur à son hôte
       if (q.method === 'trigger.get') { if (modifs.sansDeclencheurs) return rep({ error: { code: -32500, message: 'Application error.', data: 'No permissions to referred object or it does not exist!' } }); const de = { 25250: '10683', ...(modifs.declencheurs || {}) }; return rep({ result: (q.params.triggerids || []).filter(t => de[t]).map(t => ({ triggerid: String(t), hosts: [{ hostid: de[t] }] })) }); }
@@ -436,6 +439,98 @@ test('Fusion : « inactif » et « désactivé » ne se contredisent pas, la val
 test('Noms d\'interface : le relais et l\'interface de NetCarto les ramènent à la même forme', () => {
   const { nomInterface } = require('../lib/contrat');
   for (const [nom, attendu] of require('./noms-interfaces.json').cas) assert.strictEqual(nomInterface(nom), attendu, nom);
+});
+/* Agent SNMP simulé minimal : un nom et trois ports */
+function agentSimple(port, nom) {
+  const snmp = require('net-snmp'), T = snmp.ObjectType, RO = snmp.MaxAccess['read-only'];
+  const agent = snmp.createAgent({ port, disableAuthorization: true, address: '127.0.0.1' }, () => {}), mib = agent.getMib();
+  mib.registerProvider({ name: 'sysName', type: snmp.MibProviderType.Scalar, oid: '1.3.6.1.2.1.1.5', scalarType: T.OctetString, maxAccess: RO }); mib.setScalarValue('sysName', nom);
+  mib.registerProvider({ name: 'ifEntry', type: snmp.MibProviderType.Table, oid: '1.3.6.1.2.1.2.2.1', maxAccess: snmp.MaxAccess['not-accessible'], tableIndex: [{ columnName: 'ifIndex' }],
+    tableColumns: [{ number: 1, name: 'ifIndex', type: T.Integer, maxAccess: RO }, { number: 7, name: 'ifAdminStatus', type: T.Integer, maxAccess: RO }, { number: 8, name: 'ifOperStatus', type: T.Integer, maxAccess: RO }] });
+  mib.registerProvider({ name: 'ifXEntry', type: snmp.MibProviderType.Table, oid: '1.3.6.1.2.1.31.1.1.1', maxAccess: snmp.MaxAccess['not-accessible'], tableIndex: [{ columnName: 'ifXIndex' }],
+    tableColumns: [{ number: 99, name: 'ifXIndex', type: T.Integer, maxAccess: RO }, { number: 1, name: 'ifName', type: T.OctetString, maxAccess: RO }, { number: 6, name: 'ifHCInOctets', type: T.Counter64, maxAccess: RO }, { number: 10, name: 'ifHCOutOctets', type: T.Counter64, maxAccess: RO }, { number: 15, name: 'ifHighSpeed', type: T.Gauge, maxAccess: RO }] });
+  const c64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; };
+  for (const i of [1, 2, 3]) { mib.addTableRow('ifEntry', [i, 1, 1]); mib.addTableRow('ifXEntry', [i, 'Gi1/0/' + i, c64(1000), c64(500), 1000]); }
+  return agent;
+}
+/* Liaison lente vers un agent : chaque demande et chaque réponse attendent « retard » millisecondes. Renvoie { port, fermer, coupe }. */
+async function liaisonLente(portAgent, retard) {
+  const dgram = require('dgram'), devant = dgram.createSocket('udp4'), derriere = dgram.createSocket('udp4'), etat = { coupe: false };
+  let client = null;
+  devant.on('message', (m, de) => { client = de; if (!etat.coupe) setTimeout(() => derriere.send(m, portAgent, '127.0.0.1', () => {}), retard); });
+  derriere.on('message', m => { if (client && !etat.coupe) devant.send(m, client.port, client.address, () => {}); });
+  await new Promise(ok => devant.bind(0, '127.0.0.1', ok)); await new Promise(ok => derriere.bind(0, '127.0.0.1', ok));
+  return { port: devant.address().port, etat, fermer() { devant.close(); derriere.close(); } };
+}
+test('SNMP : un relevé sans réponse ne suffit pas à déclarer un switch en panne ; deux de suite, oui ; dès qu\'il répond, le compte repart', async () => {
+  // Audit d'exploitation (S01) : 3 % de paquets perdus suffisaient à faire clignoter des alertes « Injoignable » sur des switchs sains
+  const agent = agentSimple(18971, 'SW-STABLE'), liaison = await liaisonLente(18971, 0);
+  try {
+    const src = require('../sources/snmp')({ type: 'snmp', community: 'public', timeoutMs: 250, devices: [{ ip: '127.0.0.1', port: liaison.port, hostname: 'SW-STABLE' }] });
+    const etat = async () => { const [d] = await src.relever(); return [d.state, d.ports.length]; };
+    assert.deepStrictEqual(await etat(), ['up', 3]);
+    liaison.etat.coupe = true;
+    const [d1] = await src.relever();
+    assert.deepStrictEqual([d1.state, d1.ports.length], ['unknown', 0]); assert.match(d1.message, /pas de réponse à ce relevé/i);
+    liaison.etat.coupe = false;
+    assert.deepStrictEqual(await etat(), ['up', 3], 'un paquet perdu, puis tout va bien : jamais « en panne »');
+    liaison.etat.coupe = true;
+    assert.strictEqual((await etat())[0], 'unknown');
+    const [d2] = await src.relever();
+    assert.strictEqual(d2.state, 'down'); assert.match(d2.message, /Aucune réponse SNMP/);
+    assert.strictEqual((await etat())[0], 'down', 'et il le reste tant qu\'il se tait');
+    // Réglage : echecsAvantPanne = 1 redonne l'ancien comportement à qui le veut
+    const strict = require('../sources/snmp')({ type: 'snmp', community: 'public', timeoutMs: 250, echecsAvantPanne: 1, devices: [{ ip: '127.0.0.1', port: liaison.port }] });
+    assert.strictEqual((await strict.relever())[0].state, 'down');
+  } finally { liaison.fermer(); agent.close(); }
+});
+test('SNMP : un switch trop lent est abandonné seul, dans son budget de temps ; les autres sont relevés et la source ne tombe pas', async () => {
+  // Audit (P07, S03) : un seul switch lent sur 200 faisait dépasser le délai de la source ; les 199 autres disparaissaient
+  const agent = agentSimple(18972, 'SW-LENT'), sain = agentSimple(18973, 'SW-SAIN'), liaison = await liaisonLente(18972, 350);
+  try {
+    const src = require('../sources/snmp')({ type: 'snmp', community: 'public', timeoutMs: 2000, budgetEquipementMs: 1500, devices: [{ ip: '127.0.0.1', port: liaison.port, hostname: 'SW-LENT' }, { ip: '127.0.0.1', port: 18973, hostname: 'SW-SAIN' }] });
+    const t0 = Date.now(), [lent, bon] = await src.relever(), duree = Date.now() - t0;
+    assert.deepStrictEqual([bon.state, bon.ports.length], ['up', 3], 'le switch sain est relevé');
+    assert.strictEqual(lent.state, 'unknown', 'il répond : il n\'est pas « en panne », son état est inconnu'); assert.match(lent.message, /trop lent/i); assert.deepStrictEqual(lent.ports, []);
+    assert.ok(duree >= 1400 && duree < 3000, `relevé rendu dans le budget (${duree} ms)`);
+    // Les demandes en cours vers le switch lent sont annulées : rien ne continue de tourner derrière
+    await new Promise(r => setTimeout(r, 900));
+    const [lent2] = await src.relever();
+    assert.strictEqual(lent2.state, 'unknown', 'lent une deuxième fois : toujours « inconnu », jamais « en panne » puisqu\'il répond');
+  } finally { liaison.fermer(); agent.close(); sain.close(); }
+});
+test('Zabbix : une valeur que Zabbix ne rafraîchit plus n\'est pas rendue comme actuelle', async () => {
+  // Audit (S02) : proxy Zabbix arrêté, valeurs vieilles de trois heures → ports « actifs » et trafic affichés sans âge
+  const zabbix = require('../sources/zabbix');
+  const frais = await fauxZabbix(18905), fige = await fauxZabbix(18906, { age: 3 * 3600 });
+  try {
+    const [a] = await zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18905', apiToken: 'jeton-de-test' }).relever();
+    assert.ok(a.ports.length === 3 && a.ports[0].status === 'up' && a.ports[0].inMbps > 0, 'valeurs fraîches : ports et trafic rendus');
+    const [b] = await zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18906', apiToken: 'jeton-de-test' }).relever();
+    assert.deepStrictEqual(b.ports, [], 'valeurs vieilles de trois heures : aucun port n\'est annoncé');
+    assert.match(b.message, /plus rafraîchies|périmées/); assert.notStrictEqual(b.state, 'up', 'l\'hôte n\'est pas dit joignable sur la foi de valeurs anciennes');
+    // Seuil réglable : avec quatre heures de tolérance, les mêmes valeurs sont acceptées
+    const [c] = await zabbix({ type: 'zabbix', url: 'http://127.0.0.1:18906', apiToken: 'jeton-de-test', ageMaxMinutes: 240 }).relever();
+    assert.strictEqual(c.ports.length, 3);
+  } finally { frais.srv.close(); fige.srv.close(); }
+});
+test('Réglages : une faute dans la configuration de la supervision est refusée au démarrage, avec le nom de la clé et ce qui est attendu', () => {
+  // Audit (S04, S11) : « intervalle = "30s" » lançait des relevés sans pause (14 000 requêtes par switch en dix secondes)
+  const { creerReleveur } = require('../lib/releveur'), ok = { type: 'snmp', community: 'public', devices: [{ ip: '192.0.2.10' }] };
+  const refuse = (sources, motif, intervalle = 30) => assert.throws(() => creerReleveur(sources, () => {}).demarrer(intervalle), e => { assert.match(e.message, motif); return true; });
+  for (const mauvais of ['30s', '30', NaN, 0, -5, 2, 1.5, null, 100000]) refuse([ok], /intervalle.*entier.*entre 5 et 86400/i, mauvais);
+  refuse([{ ...ok, devices: 'sw1,sw2' }], /« devices ».*liste/);
+  refuse([{ ...ok, devices: [{ hostname: 'SANS-ADRESSE' }] }], /« ip »/);
+  refuse([{ ...ok, communaute: 'public' }], /« communaute ».*inconnue.*community/s);
+  refuse([{ ...ok, version: 3, user: 'u', authKey: 'cle-de-test', authProtocol: 'sha-256' }], /« authProtocol ».*md5.*sha/s);
+  refuse([{ ...ok, version: '1' }], /« version »/);
+  refuse([{ ...ok, timeoutMs: '4s' }], /« timeoutMs »/);
+  refuse([{ type: 'zabbix', url: 'https://zabbix.exemple.interne' }], /« apiToken »/);
+  refuse([{ type: 'prtg', url: 'https://prtg.exemple.interne', apiToken: 'x', intervale: 10 }], /« intervale ».*inconnue/s);
+  refuse(['snmp'], /source n° 1/i);
+  // Une configuration juste passe, commentaires compris (clés qui commencent par « _ »)
+  const r = creerReleveur([{ ...ok, _note: 'switchs du bâtiment A', lldp: false, macs: false, seuilErreurs: 5, echecsAvantPanne: 3, budgetEquipementMs: 10000 }, { type: 'zabbix', url: 'https://zabbix.exemple.interne', apiToken: 'env:ZBX', groupes: ['Switchs'], ageMaxMinutes: 30 }, { type: 'prtg', url: 'https://prtg.exemple.interne', username: 'lecteur', passhash: 'env:PRTG' }, { type: 'json', url: 'https://outil.exemple.interne/etat', jeton: 'env:J' }, { type: 'simulation', devices: [] }], () => {});
+  assert.strictEqual(r.nombre, 5);
 });
 test('Relais : API en lecture seule, jeton et CORS', async () => {
   const r = demarrer({ port: 18787, webRoot: require('path').join(__dirname, '..', '..'), token: 'secret-test', corsOrigins: ['http://netcarto.test'], sources: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] }, () => {});

@@ -8,6 +8,7 @@ const fs = require('fs'), path = require('path');
 const { ErreurMetier } = require('./erreurs');
 
 const NOM = /^netcarto-(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})-([a-z0-9-]+)\.sqlite$/;
+const PARTIEL = '.partiel', RESTE = /^netcarto-[\w-]+\.sqlite\.partiel(-journal)?$/;
 const REMPLACEMENTS_GARDES = 5;   // copies « avant-remplacement » conservées : des imports répétés ne remplissent pas le disque
 const deux = n => String(n).padStart(2, '0');
 const horodatage = d => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}_${deux(d.getHours())}${deux(d.getMinutes())}${deux(d.getSeconds())}`;
@@ -37,15 +38,21 @@ function creerSauvegardes({ pilote, controler, dossier, reglages, horloge = () =
     const base = `netcarto-${horodatage(new Date(horloge()))}-${motif}`;
     let nom = `${base}.sqlite`;
     for (let i = 2; fs.existsSync(path.join(dossier, nom)); i++) nom = `${base}-${i}.sqlite`;
-    const fichier = path.join(dossier, nom);
-    pilote.sauvegarder(fichier);
-    const etat = controler(fichier);
-    if (!etat.ok) { fs.rmSync(fichier, { force: true }); throw new Error(`Sauvegarde abandonnée : la copie n'est pas lisible (${etat.erreur}).`); }
-    try { fs.chmodSync(fichier, 0o600); } catch { /* droits non gérés sur ce système */ }
+    // La copie s'écrit sous un nom provisoire, qui n'est pas un nom de sauvegarde : tant qu'elle n'est pas contrôlée, elle n'est ni listée,
+    // ni comptée parmi les sauvegardes gardées, ni prise pour « la sauvegarde du jour ». Disque plein ou arrêt brutal ne laissent donc rien de trompeur.
+    const fichier = path.join(dossier, nom), provisoire = fichier + PARTIEL;
+    const abandon = () => { for (const f of [provisoire, provisoire + '-journal']) fs.rmSync(f, { force: true }); };
+    try { pilote.sauvegarder(provisoire); } catch (e) { abandon(); throw e; }
+    const etat = controler(provisoire);
+    if (!etat.ok) { abandon(); throw new Error(`Sauvegarde abandonnée : la copie n'est pas lisible (${etat.erreur}).`); }
+    try { fs.chmodSync(provisoire, 0o600); } catch { /* droits non gérés sur ce système */ }
+    fs.renameSync(provisoire, fichier);
     return listerDossier(dossier).find(s => s.nom === nom);
   }
   const lister = () => listerDossier(dossier);
   const chemin = nom => cheminDans(dossier, nom);
+  /* Retire les copies partielles laissées par un arrêt brutal pendant une sauvegarde */
+  function balayer() { if (fs.existsSync(dossier)) for (const f of fs.readdirSync(dossier)) if (RESTE.test(f)) fs.rmSync(path.join(dossier, f), { force: true }); }
   function supprimer(nom) { fs.rmSync(chemin(nom)); return { ok: true }; }
   /* Ne garde que les sauvegardes automatiques les plus récentes */
   function purger() {
@@ -59,9 +66,14 @@ function creerSauvegardes({ pilote, controler, dossier, reglages, horloge = () =
     const [h, m] = reglages.heure.split(':').map(Number), t = horloge(), due = new Date(t);
     due.setHours(h, m, 0, 0);
     if (due.getTime() > t) due.setDate(due.getDate() - 1);
-    const derniere = lister().find(s => s.motif === 'auto');
-    if (derniere && derniere.date >= due.getTime()) return null;
+    // L'échéance faite est notée dans la base, en temps absolu. La déduire du nom du dernier fichier (heure locale) trompait dans deux cas :
+    // une horloge avancée puis corrigée (fichier « du futur » : plus aucune sauvegarde), et l'heure rejouée du passage à l'heure d'hiver.
+    let faite = +(depot?.repere('sauvegarde_auto') || 0);
+    if (!faite) { const derniere = lister().find(s => s.motif === 'auto' && s.date <= t); faite = derniere ? derniere.date : 0; }   // base d'avant ce repère
+    if (faite > t) faite = 0;   // repère posé sous une horloge en avance : il ne dispense de rien
+    if (faite >= due.getTime()) return null;
     const s = creer('auto');
+    depot?.poserRepere('sauvegarde_auto', t);
     purger();
     return s;
   }
@@ -85,7 +97,7 @@ function creerSauvegardes({ pilote, controler, dossier, reglages, horloge = () =
     for (const s of lister().filter(x => x.motif === 'avant-remplacement').slice(REMPLACEMENTS_GARDES)) fs.rmSync(path.join(dossier, s.nom), { force: true });
     return { ...r, avant: avant ? avant.nom : null };
   }
-  return { creer, lister, chemin, supprimer, purger, echeance, restaurer, remplacer, dossier, reglages: () => ({ actif: reglages.actif, heure: reglages.heure, conserver: reglages.conserver }),
+  return { creer, lister, chemin, supprimer, purger, balayer, echeance, restaurer, remplacer, dossier, reglages: () => ({ actif: reglages.actif, heure: reglages.heure, conserver: reglages.conserver }),
     attacher(d, lire) { depot = d; lireSauvegarde = lire; } };
 }
 module.exports = { creerSauvegardes, listerDossier, cheminDans, NOM };

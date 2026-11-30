@@ -12,7 +12,10 @@ function migrer(pilote, { avant = null, jusqua = Infinity } = {}) {
   pilote.executer('CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, nom TEXT NOT NULL, appliquee_le TEXT NOT NULL)');
   const faites = new Set(pilote.tous('SELECT version FROM migrations').map(l => l.version));
   const appliquees = [], existante = faites.size > 0;   // une base neuve n'a rien à sauvegarder
-  for (const m of lister(pilote.dialecte)) {
+  const connues = lister(pilote.dialecte), plusHaute = Math.max(0, ...connues.map(m => m.version)), niveau = Math.max(0, ...faites);
+  // Base passée par une version plus récente du programme : la servir avec ce code-ci écrirait dans un schéma qu'il ne connaît pas
+  if (niveau > plusHaute && jusqua === Infinity) { const e = new Error(`schéma de niveau ${niveau}, ce programme connaît le niveau ${plusHaute}`); e.schemaPlusRecent = niveau; throw e; }
+  for (const m of connues) {
     if (faites.has(m.version) || m.version > jusqua) continue;
     if (existante && avant) avant(m.version);
     pilote.transaction(() => { pilote.executer(m.sql); pilote.lancer('INSERT INTO migrations (version, nom, appliquee_le) VALUES (?, ?, ?)', [m.version, m.nom, new Date().toISOString()]); });

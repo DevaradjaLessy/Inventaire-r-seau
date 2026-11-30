@@ -111,6 +111,16 @@ Quand un équipement ne répond pas, le message dit quoi vérifier. En v2c, un a
 
 Options : `seuilErreurs` (10 par défaut : nombre d'erreurs de trame entre deux relevés au-delà duquel le port passe en erreur), `macs` (`false` pour ne pas lire la table de commutation).
 
+Ce qui évite les fausses alertes :
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| `echecsAvantPanne` | 2 | Nombre de relevés de suite sans aucune réponse avant de dire un équipement « injoignable ». Entre-temps son état est « inconnu » : un paquet perdu ou un switch occupé ne lève pas d'alerte |
+| `budgetEquipementMs` | 20000 | Temps accordé à un équipement pour tout son relevé. Au-delà il est abandonné, seul, avec l'état « inconnu » et le message « Trop lent » ; les autres équipements sont relevés normalement |
+| `timeoutMs` | 4000 | Attente d'une réponse à une demande (une relance) |
+
+Un équipement qui répond à la première demande puis se tait est dit « inconnu », pas « injoignable » : il est allumé.
+
 **L'appareil branché sur chaque port.** Deux indices viennent du switch, et NetCarto les affiche sur la fiche du port et sur celle de la prise murale qu'il dessert :
 
 | Indice | D'où il vient | Ce qu'il donne |
@@ -156,6 +166,7 @@ Limites connues :
 ```
 
 - `groupes` (facultatif) : noms des groupes d'hôtes à relever. Sans cette clé, tous les hôtes que le jeton peut lire.
+- `ageMaxMinutes` (15 par défaut) : une valeur que Zabbix n'a pas rafraîchie depuis plus longtemps n'est pas rendue. Si toutes les valeurs d'un hôte sont trop vieilles (proxy arrêté, collecte en panne), ses ports ne sont pas annoncés et son message le dit, au lieu d'afficher un état de la veille comme actuel. Relevez ce seuil si vos éléments sont collectés moins souvent.
 - **État de l'hôte :** injoignable si aucune de ses interfaces ne répond à Zabbix ; dégradé s'il a un problème en cours, avec le libellé du plus grave ; joignable sinon. Un hôte dégradé lève dans NetCarto l'alerte « Problème signalé par la supervision ».
 - **Ports :** état et trafic, lus dans les éléments `net.if.*` que créent les modèles SNMP fournis avec Zabbix. Le nom du port vient de l'étiquette `interface` de l'élément.
 - **Ce que Zabbix ne dit pas :** la différence entre un port désactivé et un port inactif (ces modèles ne lisent que l'état opérationnel), ni les adresses MAC. Placez une source `snmp` à côté : les deux se complètent, sans doublon.
@@ -177,6 +188,10 @@ L'adresse doit renvoyer la liste des équipements au format du contrat :
 ```
 
 `state` : `up`, `warning`, `down` ou `unknown`. `status` : `up`, `down`, `disabled` ou `error`. Tous les autres champs sont facultatifs. Côté supervision, un petit script lit l'état des hôtes par l'API de l'outil et écrit ce fichier : aucune source dédiée n'est à écrire dans NetCarto.
+
+## Fautes de réglage
+
+Les réglages sont contrôlés au démarrage. Une faute arrête le serveur avec un message qui nomme la source, la clé et ce qui est attendu : `Source n° 2 (snmp) : clé « communaute » inconnue. Clés admises : …`. Sont refusés : une clé inconnue, une clé obligatoire absente (`url`, `apiToken` pour Zabbix, `devices` et l'`ip` de chaque équipement pour SNMP), une valeur du mauvais type, un protocole SNMP v3 inconnu, et un `intervalle` qui n'est pas un nombre entier de secondes entre 5 et 86400 (`"30s"` est refusé). Une clé qui commence par `_` est un commentaire et passe.
 
 ## Plusieurs sources à la fois
 

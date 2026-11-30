@@ -166,11 +166,20 @@ Ce que la base garantit :
 - **Unicité** : adresse IP, adresse MAC, nom d'hôte, repère de prise, nom de baie, code de bâtiment par site, niveau par bâtiment. Un équipement hors service libère son IP et son nom.
 - **Tout ou rien** : une opération en plusieurs étapes est une transaction. Installer un équipement crée l'équipement, ses ports et décrémente le stock ; si une étape est refusée, rien n'est écrit.
 - **Règles vérifiées par le serveur** : pas de chevauchement en baie, pas plus de câbles que permis sur un port ou une prise, pièce contenue dans son étage.
-- **Migrations** : au démarrage, une base plus ancienne reçoit les migrations manquantes, dans l'ordre. Elle est sauvegardée juste avant.
+- **Migrations** : au démarrage, une base plus ancienne reçoit les migrations manquantes, dans l'ordre. Elle est sauvegardée juste avant. Une base passée par une version plus récente du programme est refusée : le message nomme la sauvegarde d'avant mise à jour.
+- **Écriture durable** : une modification confirmée est sur le disque avant la réponse (`synchronous = FULL`). Une coupure de courant ne fait pas reculer la base.
+
+Ce que le serveur refuse au démarrage, avec un message qui nomme le fichier, la dernière sauvegarde et la commande à lancer :
+
+| Situation | Pourquoi |
+|---|---|
+| Base absente ou vide, alors que des sauvegardes existent | C'est un dossier de données non monté ou un fichier perdu, pas une installation neuve. Créer une base neuve par-dessus ferait croire que tout a disparu |
+| Base abîmée, ou fichier qui n'est pas une base | Mieux vaut un arrêt net qu'un service qui répond des erreurs |
+| Base d'un schéma plus récent que le programme | L'ancien code écrirait dans un schéma qu'il ne connaît pas |
 
 ## Sauvegardes et restauration
 
-Les sauvegardes sont rangées dans `sauvegardes/`, à l'intérieur du dossier de données (réglage `sauvegardes.dossier` pour les mettre sur un autre disque). Chacune est un fichier complet, vérifié après écriture : `netcarto-AAAA-MM-JJ_HHMMSS-motif.sqlite`.
+Les sauvegardes sont rangées dans `sauvegardes/`, à l'intérieur du dossier de données (réglage `sauvegardes.dossier` pour les mettre sur un autre disque). Chacune est un fichier complet : `netcarto-AAAA-MM-JJ_HHMMSS-motif.sqlite`. La copie s'écrit sous un nom provisoire et ne prend son nom de sauvegarde qu'une fois vérifiée : une copie interrompue (disque plein, arrêt brutal) n'apparaît donc jamais dans la liste, et la sauvegarde du jour est refaite à la minute suivante.
 
 | Sauvegarde | Quand | Conservation |
 |---|---|---|
@@ -214,7 +223,9 @@ Ajoutez `--config` ou `--donnees` à ces commandes si vous n'utilisez pas les r�
 node --disable-warning=ExperimentalWarning netcarto.js sante
 ```
 
-La commande interroge le serveur de ce poste et se termine avec le code 0 s'il répond, 1 sinon. En HTTPS, elle n'accepte que le certificat du serveur lui-même. Docker s'en sert pour son contrôle de santé.
+La commande interroge le serveur de ce poste et se termine avec le code 0 s'il peut servir, 1 sinon. En HTTPS, elle n'accepte que le certificat du serveur lui-même. Docker s'en sert pour son contrôle de santé.
+
+Le contrôle fait une vraie écriture dans la base, au plus toutes les dix secondes. Si elle échoue (disque plein, disque en lecture seule, fichier en défaut), `GET /sante` répond `503` avec la cause, la commande rend 1 en la citant, et le journal porte une ligne `ALERTE base`. La consultation reste possible ; une modification est refusée avec le message « Le serveur ne peut plus enregistrer ». Surveillez `/sante` ou cette ligne du journal depuis votre outil de supervision.
 
 ## L'API
 

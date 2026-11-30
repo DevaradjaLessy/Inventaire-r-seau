@@ -88,6 +88,12 @@ module.exports = function creer(cfg) {
   try { snmp = require('net-snmp'); } catch { throw new Error('SNMP : le module « net-snmp » est absent. Lancez « npm install » dans le dossier connecteurs.'); }
   const precedent = new Map();   // compteurs du relevé précédent, pour calculer les débits et les erreurs
   const seuilErreurs = cfg.seuilErreurs > 0 ? +cfg.seuilErreurs : 10;
+  // Un relevé sans réponse ne suffit pas à dire un équipement en panne : un paquet perdu ou un switch occupé font le même silence.
+  // Il faut « echecsAvantPanne » relevés de suite sans aucune réponse (2 par défaut) ; entre-temps, son état est « inconnu ».
+  const echecs = new Map(), seuilPanne = cfg.echecsAvantPanne > 0 ? +cfg.echecsAvantPanne : 2;
+  // Temps accordé à UN équipement pour tout son relevé. Au-delà il est abandonné, seul : sans cette borne, un switch lent faisait
+  // dépasser le délai de la source entière, et tous les autres disparaissaient avec lui.
+  const budget = cfg.budgetEquipementMs > 0 ? +cfg.budgetEquipementMs : 20000;
   /* Colonne facultative : une table absente de l'équipement ne fait pas échouer le relevé */
   const facultative = (s, oid) => colonne(s, oid).catch(() => new Map());
   const session = d => {
@@ -123,10 +129,13 @@ module.exports = function creer(cfg) {
     const s = session(d);
     // Une réponse qui ne se décode pas fait émettre « error » par la bibliothèque. Sans écouteur, Node arrêterait tout le processus,
     // donc tout le serveur. Les demandes en cours sont annulées : seul cet équipement est en erreur, et tout de suite.
-    let illisible = null;
+    let illisible = null, tropLent = null, vivant = false;
     s.on('error', e => { if (illisible) return; illisible = new Error(`réponse illisible (${String(e && e.message || e).slice(0, 80)})`); try { s.cancelRequests(illisible); } catch { /* aucune demande en cours */ } });
+    const cleEq = `${d.ip}:${d.port || cfg.port || 161}`;
+    const minuteur = setTimeout(() => { tropLent = new Error('budget de temps dépassé'); try { s.cancelRequests(tropLent); } catch { /* aucune demande en cours */ } }, budget);
     try {
       const sysName = await lire(s, OID.sysName);
+      vivant = true;   // il a répondu : quoi qu'il arrive ensuite, il n'est pas éteint
       const [nom, admin, oper, vitesse, entree, sortie] = await Promise.all([OID.ifName, OID.ifAdminStatus, OID.ifOperStatus, OID.ifHighSpeed, OID.ifHCInOctets, OID.ifHCOutOctets].map(o => colonne(s, o)));
       const [type, errIn, errOut] = await Promise.all([OID.ifType, OID.ifInErrors, OID.ifOutErrors].map(o => facultative(s, o)));
       let macs = new Map(); macs.total = new Map();
@@ -151,7 +160,9 @@ module.exports = function creer(cfg) {
       }
       // Les lectures facultatives avalent leurs erreurs : une session rompue en cours de route ne doit pas passer pour un relevé complet
       if (illisible) throw illisible;
-      const maintenant = Date.now(), cle = `${d.ip}:${d.port || cfg.port || 161}`, avant = precedent.get(cle), courant = { t: maintenant, c: new Map() }, ports = [];
+      if (tropLent) throw tropLent;
+      echecs.delete(cleEq);
+      const maintenant = Date.now(), cle = cleEq, avant = precedent.get(cle), courant = { t: maintenant, c: new Map() }, ports = [];
       for (const [i, n] of nom) {
         const name = String(n), a = +admin.get(i), o = +oper.get(i);
         // Ports physiques seulement : type Ethernet quand l'équipement le donne, et jamais une unité logique (« ge-0/0/0.0 »)
@@ -174,8 +185,18 @@ module.exports = function creer(cfg) {
     } catch (e) {
       // Réponse illisible : l'équipement a répondu, il n'est pas forcément éteint ; son état est inconnu
       if (illisible) return { ip: d.ip, hostname: d.hostname || '', state: 'unknown', message: `SNMP : ${illisible.message} — ce port ne parle pas SNMP, ou la réponse est abîmée`.slice(0, 160), ports: [] };
+      const inconnu = message => ({ ip: d.ip, hostname: d.hostname || '', state: 'unknown', message: message.slice(0, 200), ports: [] });
+      // Il a répondu, puis n'a pas suivi : lent ou surchargé, pas éteint. Ses ports ne sont pas lus à ce relevé, les autres équipements le sont.
+      if (vivant && tropLent) return inconnu(`Trop lent : relevé abandonné après ${Math.round(budget / 100) / 10} s. L'équipement répond ; ses ports ne sont pas lus à ce relevé`);
+      if (vivant) return inconnu('Réponse incomplète : l\'équipement a répondu, puis s\'est tu (lent ou surchargé). Ses ports ne sont pas lus à ce relevé');
+      // Un refus explicite (mot de passe v3, utilisateur inconnu) est une réponse : l'équipement est là, c'est le réglage qui est faux.
+      // Le dire tout de suite, sans temporisation.
+      if (!/timed out|timeout/i.test(String(e && e.message || e))) return { ip: d.ip, hostname: d.hostname || '', state: 'down', message: raison(e), ports: [] };
+      // Aucune réponse du tout : en panne seulement si cela dure
+      const n = (echecs.get(cleEq) || 0) + 1; echecs.set(cleEq, n);
+      if (n < seuilPanne) return inconnu(`Pas de réponse à ce relevé (${n} sur ${seuilPanne} avant de le dire en panne) : paquet perdu, équipement occupé, ${v3 ? 'utilisateur refusé' : 'communauté refusée'}, ou début de panne`);
       return { ip: d.ip, hostname: d.hostname || '', state: 'down', message: raison(e), ports: [] };
-    } finally { try { s.close(); } catch { /* session déjà fermée */ } }
+    } finally { clearTimeout(minuteur); try { s.close(); } catch { /* session déjà fermée */ } }
   }
   return { nom: cfg.nom || 'snmp', relever: () => Promise.all((cfg.devices || []).map(un)) };
 };

@@ -29,12 +29,30 @@ function lireSauvegarde(fichier, dossierTravail) {
    Une base existante est sauvegardée juste avant sa première migration en attente.
    options : { fichier, depart: { vlans, catalog }, sauvegardes: { actif, heure, conserver, dossier }, horloge } */
 function ouvrirBase({ fichier, depart = null, sauvegardes = null, horloge = () => Date.now() }) {
-  const pilote = ouvrir(fichier);
+  const reglages = { ...REGLAGES_SAUVEGARDES, ...sauvegardes }, memoire = fichier === ':memory:';
+  const dossierS = memoire ? '' : dossierSauvegardes(fichier, reglages), existantes = memoire ? [] : listerDossier(dossierS);
+  // Ce qu'il faut dire à l'exploitant quand la base ne peut pas servir : le fichier, la dernière sauvegarde, la commande
+  const remede = () => (existantes.length ? ` Dernière sauvegarde : ${existantes[0].nom} (dossier ${dossierS}). Pour la remettre : netcarto restaurer ${existantes[0].nom}` : ' Aucune sauvegarde dans ' + dossierS + '.');
+  const presente = !memoire && fs.existsSync(fichier) && fs.statSync(fichier).size > 0;
+  // Base absente ou vide alors que des sauvegardes existent : ce n'est pas une installation neuve, c'est un dossier de données non monté
+  // ou un fichier perdu. Créer une base neuve par-dessus ferait croire que tout a disparu.
+  if (!memoire && !presente && existantes.length) throw new Error(`La base est absente ou vide (${fichier}), alors que des sauvegardes existent : le dossier de données est-il bien monté ?${remede()} Pour repartir d'une base neuve, écartez d'abord le dossier des sauvegardes.`);
+  let pilote;
+  try { pilote = ouvrir(fichier); }
+  catch (e) { throw new Error(`Le fichier ${fichier} n'est pas une base NetCarto lisible, ou elle est abîmée (${e.message}).${remede()}`); }
   try {
-    const reglages = { ...REGLAGES_SAUVEGARDES, ...sauvegardes };
-    const sv = fichier === ':memory:' ? null : creerSauvegardes({ pilote, controler, dossier: dossierSauvegardes(fichier, reglages), reglages, horloge });
-    let sauvee = false;
-    const { version } = migrer(pilote, { avant: v => { if (sv && !sauvee) { sauvee = true; sv.creer(`avant-migration-${String(v).padStart(3, '0')}`); } } });
+    if (presente) { const etat = pilote.verifier(); if (etat !== 'ok') throw new Error(`La base ${fichier} est abîmée (${String(etat).slice(0, 200)}). Le serveur ne démarre pas dessus.${remede()}`); }
+    // Restes d'un arrêt brutal : copies de travail d'une restauration interrompue (les sauvegardes partielles sont balayées plus bas)
+    if (!memoire) for (const f of fs.readdirSync(path.dirname(fichier))) if (/^lecture-[0-9a-f]{12}\.sqlite(-wal|-shm|-journal)?$/.test(f) || f === path.basename(fichier) + '.restauration') fs.rmSync(path.join(path.dirname(fichier), f), { force: true });
+    const sv = memoire ? null : creerSauvegardes({ pilote, controler, dossier: dossierS, reglages, horloge });
+    sv?.balayer();
+    let sauvee = false, version;
+    try { ({ version } = migrer(pilote, { avant: v => { if (sv && !sauvee) { sauvee = true; sv.creer(`avant-migration-${String(v).padStart(3, '0')}`); } } })); }
+    catch (e) {
+      if (!e.schemaPlusRecent) throw e;
+      const avant = existantes.find(s => s.nom.includes(`avant-migration-${String(e.schemaPlusRecent).padStart(3, '0')}`));
+      throw new Error(`Cette base a été ouverte par une version plus récente de NetCarto (${e.message}). Ce programme ne la servira pas : remettez la version récente${avant ? `, ou revenez à l'état d'avant sa mise à jour : netcarto restaurer ${avant.nom}` : ''}.`);
+    }
     const depot = creerDepot(pilote, version);
     depot.initialiser(depart);
     if (sv) sv.attacher(depot, f => lireSauvegarde(f, path.dirname(fichier)));

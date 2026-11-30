@@ -10,8 +10,10 @@ function ouvrir(fichier) {
   const db = new DatabaseSync(fichier);
   // La base contient les empreintes des mots de passe : lisible par le seul compte du service (sans effet sous Windows)
   const proteger = () => { if (fichier !== ':memory:') for (const f of [fichier, fichier + '-wal', fichier + '-shm']) { try { fs.chmodSync(f, 0o600); } catch { /* fichier absent, ou droits non gérés */ } } };
-  // Clés étrangères actives ; journal WAL pour que les lectures ne bloquent pas pendant une écriture
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
+  // Clés étrangères actives ; journal WAL pour que les lectures ne bloquent pas pendant une écriture.
+  // synchronous = FULL : une modification confirmée au client est sur le disque. Avec NORMAL, les dernières secondes de saisie,
+  // pourtant acquittées, disparaissaient sur une coupure de courant (base intègre, mais révision qui recule).
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;');
   proteger();
   const cache = new Map();
   const prep = sql => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
@@ -35,6 +37,8 @@ function ouvrir(fichier) {
         return r;
       } catch (e) { try { db.exec('ROLLBACK'); } catch { /* transaction déjà annulée */ } dansTransaction = false; throw e; }
     },
+    /* Contrôle rapide de l'intégrité du fichier : 'ok', ou la description du défaut */
+    verifier() { try { return db.prepare('PRAGMA quick_check').all().map(l => l.quick_check).join(' ; '); } catch (e) { return e.message; } },
     /* Lignes qui violent une clé étrangère : [{ table, parent }] */
     violationsCles: () => prep('PRAGMA foreign_key_check').all().map(l => ({ table: l.table, parent: l.parent })),
     /* Copie complète et cohérente de la base dans un nouveau fichier, sans arrêter les lectures ni les écritures */

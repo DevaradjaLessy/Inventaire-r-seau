@@ -155,6 +155,10 @@ function creerDepot(pilote, versionSchema) {
     });
     return true;
   }
-  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, identifiantsHorsNorme, initialiser, revision, versionSchema: () => versionSchema, estVide: () => !p.un('SELECT 1 AS x FROM sites LIMIT 1'), sain: () => p.un('SELECT 1 AS ok').ok === 1, fermer: () => p.fermer() };
+  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, identifiantsHorsNorme, initialiser, revision, versionSchema: () => versionSchema, estVide: () => !p.un('SELECT 1 AS x FROM sites LIMIT 1'), fermer: () => p.fermer(),
+    /* La base se lit-elle ET s'écrit-elle ? Renvoie '' si oui, sinon la cause. Une simple lecture réussit encore disque plein ou en lecture seule. */
+    defautEcriture() { try { poserMeta('sante', Date.now()); return ''; } catch (e) { return e.message; } },
+    /* Repères gardés par le serveur lui-même (dernière sauvegarde planifiée…) */
+    repere: cle => meta('repere_' + cle), poserRepere: (cle, valeur) => poserMeta('repere_' + cle, valeur) };
 }
 module.exports = { creerDepot };

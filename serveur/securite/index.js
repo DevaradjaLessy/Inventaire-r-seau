@@ -112,7 +112,8 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     const e = empreinte(jeton), s = c.session(e), t = horloge();
     if (!s) return null;
     if (!s.actif || t - s.creee_le > regle.sessionHeures * 3600000 || t - s.vue_le > regle.inactiviteMinutes * 60000) { c.supprimerSession(e); return null; }
-    if (t - s.vue_le > 30000) c.toucherSession(e, t);
+    // Noter l'activité est une écriture : si la base ne s'écrit plus (disque plein, lecture seule), la consultation doit rester possible
+    if (t - s.vue_le > 30000) { try { c.toucherSession(e, t); } catch { /* le contrôle de santé signale la panne */ } }
     return pourSoi(s, t);
   }
   const deconnecter = jeton => { if (jeton) c.supprimerSession(empreinte(jeton)); };

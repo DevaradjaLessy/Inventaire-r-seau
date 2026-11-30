@@ -43,7 +43,12 @@ test('SNMP réel : état, ports physiques, débit et refus d\'accès, en v2c et 
   assert.deepStrictEqual([mdp.state, mdp.ports.length], ['down', 0]); assert.match(mdp.message, /SNMP v3.*authentification refusé/);
   const [inconnu] = await v3({ user: 'personne' }).relever();
   assert.strictEqual(inconnu.state, 'down'); assert.match(inconnu.message, /utilisateur inconnu/i);
-  const [com] = await creer({ type: 'snmp', version: '2c', community: 'pas-la-bonne', ...cible, timeoutMs: 1200 }).relever();
+  // Mauvaise communauté : l'agent se tait. Un silence ne suffit pas à dire « en panne » (un paquet perdu fait le même) : « inconnu » d'abord,
+  // « en panne » au deuxième relevé de suite ; les deux messages citent la communauté.
+  const mauvaise = creer({ type: 'snmp', version: '2c', community: 'pas-la-bonne', ...cible, timeoutMs: 1200 });
+  const [silence] = await mauvaise.relever();
+  assert.strictEqual(silence.state, 'unknown'); assert.match(silence.message, /Pas de réponse.*communauté refusée/);
+  const [com] = await mauvaise.relever();
   assert.strictEqual(com.state, 'down'); assert.match(com.message, /Aucune réponse SNMP.*communauté/);
 });
 

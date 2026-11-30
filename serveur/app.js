@@ -97,12 +97,15 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   echeance();
   const minuterie = setInterval(echeance, 60000); minuterie.unref(); aDefaire.push(() => clearInterval(minuterie));
   const releveur = creerReleveur(cfg.supervision.sources, journal); aDefaire.push(() => releveur.arreter());
-  await releveur.demarrer(cfg.supervision.intervalle);
+  // Le premier relevé est attendu trois secondes au plus : une source qui traîne ne doit pas retarder l'ouverture du service.
+  // Un intervalle mal écrit, lui, arrête le démarrage tout de suite (demarrer le contrôle avant de lancer quoi que ce soit).
+  const premier = releveur.demarrer(cfg.supervision.intervalle); premier.catch(() => {});
+  await Promise.race([premier, new Promise(ok => setTimeout(ok, 3000).unref())]);
   const courrier = creerCourrier(cfg.courriel, journal);
   const securite = creerSecurite({ depot, config: cfg.securite, horloge, courrier, journal });
   // HTTPS par défaut : certificat fourni, ou certificat auto-signé créé dans le dossier de données
   const tls = preparerHttps(cfg.https, cfg.donnees.dossier, { hote: cfg.serveur.hote });
-  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, certificat: tls }), statique = creerStatique(cfg.web.dossier, PREFIXE, { https: !!tls });
+  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, certificat: tls, horloge }), statique = creerStatique(cfg.web.dossier, PREFIXE, { https: !!tls });
   // connectionsCheckingInterval : fréquence à laquelle les liaisons trop lentes sont repérées et coupées
   const serveur = (tls ? https.createServer.bind(https, { cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2', connectionsCheckingInterval: 2000 }) : http.createServer.bind(http, { connectionsCheckingInterval: 2000 }))((req, res) => {
     let url;

@@ -34,6 +34,7 @@ module.exports = function creer(cfg) {
   const base = String(cfg.url || '').replace(/\/+$/, '');
   if (!/^https?:\/\//.test(base)) throw new Error('Zabbix : « url » doit commencer par http:// ou https://');
   const seuil = cfg.seuilErreurs > 0 ? +cfg.seuilErreurs : SEUIL_ERREURS;
+  const ageMax = cfg.ageMaxMinutes > 0 ? +cfg.ageMaxMinutes : 15;   // minutes au-delà desquelles une valeur n'est plus tenue pour actuelle
   let n = 0;
   async function appel(methode, params) {
     const r = await postJson(`${base}/api_jsonrpc.php`, { jsonrpc: '2.0', method: methode, params, id: ++n },
@@ -61,9 +62,13 @@ module.exports = function creer(cfg) {
       ]);
       // Ports : les éléments d'une même interface sont réunis
       const ports = new Map();   // hostid → Map(interface → { oper, vitesse, entree, sortie, errIn, errOut })
+      // Une valeur que Zabbix n'a pas rafraîchie depuis longtemps n'est pas une information sur l'état présent : proxy arrêté, collecte
+      // en panne, hôte sorti de la supervision. Elle est écartée et comptée, au lieu d'être rendue comme actuelle.
+      const perimees = new Map(), limite = Date.now() / 1000 - ageMax * 60;
       for (const it of items) {
         const champ = CHAMPS.find(([re]) => re.test(it.key_ || '')), nom = champ && interfaceDe(it);
         if (!nom || !+it.lastclock) continue;   // jamais relevé : pas d'information
+        if (+it.lastclock < limite) { perimees.set(it.hostid, (perimees.get(it.hostid) || 0) + 1); continue; }
         const h = ports.get(it.hostid) || ports.set(it.hostid, new Map()).get(it.hostid), p = h.get(nom) || h.set(nom, {}).get(nom);
         p[champ[1]] = it.lastvalue;
       }
@@ -85,6 +90,9 @@ module.exports = function creer(cfg) {
         if (state === 'down') message = String(muette[0].error || 'Aucune réponse à Zabbix').slice(0, 200);
         else if (pbs.length) { state = 'warning'; message = `${pbs[0].name}${pbs.length > 1 ? ` (+ ${pbs.length - 1} autre${pbs.length > 2 ? 's' : ''})` : ''}`.slice(0, 200); }
         else if (h.maintenance_status === '1') message = 'En maintenance dans Zabbix';
+        // Plus aucune valeur fraîche pour cet hôte : son état « joignable » ne vaut pas mieux que ses mesures
+        const vieilles = perimees.get(h.hostid) || 0;
+        if (vieilles && !ports.has(h.hostid)) { if (state === 'up') state = 'unknown'; message = `Valeurs Zabbix plus rafraîchies depuis plus de ${ageMax} min (${vieilles} écartées) : proxy ou collecte arrêtés ?${message ? ' — ' + message : ''}`.slice(0, 200); }
         const liste = [...(ports.get(h.hostid) || new Map())].map(([name, p]) => {
           const up = +p.oper === 1, erreurs = (+p.errIn || 0) + (+p.errOut || 0);
           return { name, status: p.oper === undefined ? null : !up ? 'down' : erreurs >= seuil ? 'error' : 'up', speedMbps: mbps(p.vitesse) || null, inMbps: mbps(p.entree), outMbps: mbps(p.sortie) };

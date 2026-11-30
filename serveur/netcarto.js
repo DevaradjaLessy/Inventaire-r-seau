@@ -74,7 +74,7 @@ function commandeSante(args) {
     const req = require(protocole).get({ host: hote, port: cfg.serveur.port, path: '/api/v1/sante', timeout: 4000, rejectUnauthorized: false }, res => {
       if (attendu && res.socket.getPeerCertificate().fingerprint256 !== attendu) { res.resume(); return ko(new Error('le certificat présenté n\'est pas celui de ce serveur')); }
       let corps = ''; res.setEncoding('utf8'); res.on('data', c => { corps += c; });
-      res.on('end', () => { let v = null; try { v = JSON.parse(corps); } catch { /* réponse inattendue */ } if (res.statusCode === 200 && v && v.ok) ok(adresse); else ko(new Error(`réponse inattendue (${res.statusCode})`)); });
+      res.on('end', () => { let v = null; try { v = JSON.parse(corps); } catch { /* réponse inattendue */ } if (res.statusCode === 200 && v && v.ok) ok(adresse); else ko(new Error(v && typeof v.base === 'string' ? `le serveur répond, mais ne peut plus servir : ${v.base}` : `réponse inattendue (${res.statusCode})`)); });
     });
     req.on('timeout', () => req.destroy(new Error('pas de réponse en 4 secondes')));
     req.on('error', e => ko(new Error(e.code === 'ECONNREFUSED' ? `rien n'écoute sur ${adresse}` : e.message)));
