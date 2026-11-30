@@ -97,7 +97,7 @@ else
   cp -a "$APP/noeud" "$NOUVEAU/noeud"
 fi
 NOEUD="$NOUVEAU/noeud/bin/node"
-[ -x "$NOEUD" ] && node_convenable "$NOEUD" || echec "ce Node.js ne convient pas : NetCarto demande la version 22.5 ou plus récente, pour ce processeur ($(uname -m))."
+[ -x "$NOEUD" ] && node_convenable "$NOEUD" || echec "ce Node.js ne convient pas : NetCarto demande la version $NODE_MINIMUM ou plus récente, pour ce processeur ($(uname -m))."
 dire "Node.js $("$NOEUD" --version) en place."
 
 etape "Programme"

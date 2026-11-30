@@ -37,7 +37,7 @@ Plusieurs sources peuvent être actives ensemble. Un même équipement vu par de
 
 ## Installation
 
-Il faut Node.js 18 ou plus récent.
+Il faut Node.js 22.23.5 ou plus récent, comme pour le serveur.
 
 ```bash
 cd connecteurs

@@ -107,7 +107,9 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
       methode(req, 'GET', 'PUT');
       if (req.method === 'GET') return depot.lireBase();
       exiger(moi, 'administrateur');
-      return depot.remplacerBase(await lireJson(req, maxConnecte), ctx);
+      // L'état en service est sauvegardé juste avant (sauf base vide) : un import malheureux se rattrape
+      const doc = await lireJson(req, maxConnecte);
+      return sauvegardes ? sauvegardes.remplacer(doc, ctx) : depot.remplacerBase(doc, ctx);
     }
     if (a === 'lots' && !b) { methode(req, 'POST'); exiger(moi, 'technicien', 'administrateur'); return depot.appliquerLot(await lireJson(req, maxConnecte), ctx); }
     if (a === 'supervision' && (b === 'etat' || b === 'sante')) { methode(req, 'GET'); return b === 'etat' ? releveur.etat() : releveur.sante(); }

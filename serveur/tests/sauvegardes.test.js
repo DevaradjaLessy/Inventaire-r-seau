@@ -63,6 +63,35 @@ test('Restauration depuis l\'interface : l\'inventaire revient, comptes et journ
   assert.strictEqual(fichiers(s.dossier).filter(f => f.includes('avant-restauration')).length, 1);
 });
 
+/* Remplacer toute la base (import d'un fichier, « Réinitialiser », chargement de la démonstration) efface le travail de tout le monde :
+   l'état en service est donc sauvegardé juste avant, sans que personne ait à y penser. */
+test('Remplacement de toute la base : l\'état en service est sauvegardé juste avant ; une base vide ne l\'est pas ; un fichier refusé ne laisse rien', async t => {
+  const s = await serveurDeTest(t), jeu = await demo();
+  const motifs = async () => (await requete('GET', s.api + '/sauvegardes', undefined, s.admin)).json.liste.filter(x => x.motif === 'avant-remplacement');
+  // 1. Première mise en service : la base est vide, il n'y a rien à garder
+  let r = await requete('PUT', s.api + '/base', jeu, s.admin);
+  assert.strictEqual(r.code, 200); assert.strictEqual(r.json.avant, null); assert.strictEqual((await motifs()).length, 0);
+  // 2. La base contient maintenant des données : les remplacer en fait d'abord une copie, qui contient bien l'état d'avant
+  const vide = { ...jeu, sites: [], buildings: [], floors: [], rooms: [], racks: [], devices: [], ports: [], outlets: [], cables: [], interventions: [], history: [] };
+  r = await requete('PUT', s.api + '/base', vide, s.admin);
+  assert.strictEqual(r.code, 200); assert.match(r.json.avant, NOM);
+  let liste = await motifs();
+  assert.deepStrictEqual(liste.map(x => x.nom), [r.json.avant]);
+  assert.strictEqual((await requete('GET', s.api + '/base', undefined, s.admin)).json.devices.length, 0);
+  assert.strictEqual((await requete('POST', s.api + '/sauvegardes/restauration', { nom: r.json.avant }, s.admin)).code, 200);
+  assert.strictEqual((await requete('GET', s.api + '/base', undefined, s.admin)).json.devices.length, jeu.devices.length, 'la copie rend l\'état d\'avant le remplacement');
+  // 3. Un fichier refusé ne remplace rien et ne laisse pas de copie inutile
+  const avant = (await motifs()).length;
+  r = await requete('PUT', s.api + '/base', { ...jeu, devices: [{ ...jeu.devices[0], catalogId: 'modele-inconnu' }] }, s.admin);
+  assert.ok(r.code >= 400 && r.code < 500, 'fichier incohérent refusé'); assert.strictEqual((await motifs()).length, avant);
+  // 4. Seules les cinq copies les plus récentes de ce genre sont gardées : des imports répétés ne remplissent pas le disque
+  for (let i = 0; i < 7; i++) assert.strictEqual((await requete('PUT', s.api + '/base', jeu, s.admin)).code, 200);
+  liste = await motifs();
+  assert.strictEqual(liste.length, 5);
+  // 5. Toujours réservé à l'administrateur, et sans copie pour une demande refusée
+  assert.strictEqual((await requete('PUT', s.api + '/base', jeu, s.tech)).code, 403); assert.strictEqual((await motifs()).length, 5);
+});
+
 test('Planification : une sauvegarde par jour à l\'heure dite, rattrapée si le serveur était arrêté ; seules les plus récentes sont gardées', async t => {
   let maintenant = new Date(2026, 0, 10, 1, 0, 0).getTime();
   const s = await serveurDeTest(t, { config: { demo: true, sauvegardes: { heure: '02:30', conserver: 2 } }, options: { horloge: () => maintenant } });

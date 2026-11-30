@@ -56,6 +56,8 @@ docker compose logs netcarto
 
 Il contient le **code d'initialisation**, de la forme `XXXX-XXXX-XXXX`. Ouvrez `https://<adresse-du-serveur>:8443`, acceptez l'avertissement du navigateur (certificat auto-signé), puis créez le compte administrateur avec ce code.
 
+La base d'une installation neuve est vide. L'écran d'accueil propose alors à l'administrateur de créer son premier site, ou de charger la démonstration pour découvrir l'outil ; elle s'efface ensuite par *Réinitialiser*, puis *Base vide*.
+
 ### Commandes utiles
 
 Créer un compte, ou retrouver l'accès (le mot de passe est demandé au clavier) :
@@ -213,7 +215,7 @@ Le script ne supprime un dossier que s'il s'agit bien de l'un des trois dossiers
 
 ### Sans accès à Internet
 
-Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v22.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v22.x/`. Recopiez le tout sur le serveur, puis :
+Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v22.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v22.x/`. Il faut Node.js 22.23.5 ou plus récent : une archive plus ancienne est refusée, car elle porte des failles corrigées depuis. Recopiez le tout sur le serveur, puis :
 
 ```bash
 sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v22.x.y-linux-x64.tar.gz

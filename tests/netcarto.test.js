@@ -1380,6 +1380,42 @@ test('Serveur : un changement fait par un autre poste apparaît sans recharger l
   await page.waitForFunction(() => NetCarto.Store.db.sites[0].name === 'Campus Renommé', null, { timeout: 5000 });
   assert.match(await page.locator('#tree').innerText(), /Campus Renommé/);
 }, S);
+/* Premier lancement d'une installation neuve : la base n'a aucun site. L'administrateur choisit en connaissance de cause. */
+test('Premier lancement (serveur) : accueil d\'une base vide — créer son site ou charger la démonstration, en sachant que c\'est la base de tous', async page => {
+  await page.waitForSelector('.empty-state');
+  const accueil = (await page.locator('.empty-state').innerText()).replace(/\s+/g, ' ');
+  assert.match(accueil, /Bienvenue/); assert.match(accueil, /Créer mon premier site/); assert.match(accueil, /Charger la démonstration/);
+  assert.ok(await page.isHidden('.demo-tag'), 'une base vide n\'est pas une démonstration');
+  // La fenêtre dit vrai : en mode serveur, c'est la base du serveur qui est remplacée, pour tout le monde, et elle est sauvegardée avant
+  await page.click('.empty-state [data-act=reset]'); await page.waitForSelector('.modal');
+  const texte = (await page.locator('.modal').innerText()).replace(/\s+/g, ' ');
+  assert.match(texte, /base du serveur/); assert.match(texte, /tous les utilisateurs/); assert.match(texte, /sauvegard/i);
+  assert.doesNotMatch(texte, /ce navigateur/, 'le texte du mode démonstration ne s\'affiche pas en mode serveur');
+  assert.ok(await page.isChecked('.modal input[value=demo]'));
+  await page.click('[data-act=modal-ok]'); await synchro(page);
+  const b = (await api(page, '/base')).json;
+  assert.ok(b.sites.length === 1 && b.devices.length > 50 && b.meta.demo === true, 'la démonstration est sur le serveur');
+  assert.ok(await page.isHidden('.empty-state')); assert.ok(await page.isVisible('.demo-tag'));
+  // La base était vide : rien à sauvegarder. Revenir à une base vide, en revanche, garde une copie de la démonstration.
+  const avant = async () => (await api(page, '/sauvegardes')).json.liste.filter(x => x.motif === 'avant-remplacement').length;
+  assert.strictEqual(await avant(), 0);
+  await page.click('#topbar [data-act=reset]'); await page.check('.modal input[value=vide]'); await page.click('[data-act=modal-ok]'); await synchro(page);
+  assert.strictEqual(await avant(), 1);
+  await page.waitForSelector('.empty-state');
+}, { serveur: true, baseVide: true });
+
+test('Premier lancement (serveur) : un technicien peut créer le site, mais ne se voit proposer ni la démonstration, ni l\'import, ni la réinitialisation', async page => {
+  await page.waitForSelector('.empty-state');
+  assert.ok(await page.isVisible('.empty-state [data-kind=site]'));
+  assert.strictEqual(await page.locator('[data-act=reset]').count(), 0, 'réinitialiser est réservé à l\'administrateur : le bouton n\'est pas affiché');
+  assert.strictEqual(await page.locator('[data-act=import]').count(), 0, 'importer une base entière aussi');
+  assert.ok(await page.isVisible('[data-act=export]'), 'exporter reste permis');
+  assert.match((await page.locator('.empty-state').innerText()).replace(/\s+/g, ' '), /administrateur/);
+  // Il crée le premier site : l'accueil disparaît
+  await page.click('.empty-state [data-kind=site]'); await page.waitForSelector('.modal'); await page.fill('.modal [name=name]', 'Siège'); await page.click('[data-act=modal-ok]'); await synchro(page);
+  assert.deepStrictEqual((await api(page, '/base')).json.sites.map(x => x.name), ['Siège']);
+}, { serveur: true, baseVide: true, compte: 'tech' });
+
 test('Serveur : base vide, puis création d\'un site, enregistrés sur le serveur', async page => {
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]'); await synchro(page);
   let b = (await api(page, '/base')).json;
@@ -1580,9 +1616,18 @@ test('Écran de connexion : « Mot de passe oublié » explique quoi faire quand
   await page.click('#auth [data-auth=retour]'); await page.waitForSelector('#auth form[data-mode=connexion]');
 }, { serveur: true, compte: null });
 test('Comptes : un technicien modifie, mais ne remplace pas la base', async page => {
-  await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]'); assert.match(await (await page.waitForSelector('.toast.err')).innerText(), /administrateurs/);
+  // Remplacer toute la base est réservé à l'administrateur : la page ne propose ni « Réinitialiser » ni « Importer » à un technicien…
+  await page.waitForSelector('#topbar [data-act=export]');
+  assert.strictEqual(await page.locator('[data-act=reset]').count(), 0); assert.strictEqual(await page.locator('[data-act=import]').count(), 0);
+  // … et le serveur refuse de toute façon, même si la demande lui est envoyée directement
+  const base = (await api(page, '/base')).json, refus = await api(page, '/base', 'PUT', { ...base, sites: [], buildings: [], floors: [], rooms: [], racks: [], devices: [], ports: [], outlets: [], cables: [], interventions: [] });
+  assert.strictEqual(refus.code, 403); assert.match(refus.json.erreur, /administrateurs/);
   assert.strictEqual((await api(page, '/equipements')).json.length, 102);
-}, { serveur: true, compte: 'tech' });
+  // Il garde ses droits de technicien : une modification ordinaire est enregistrée
+  await page.evaluate(() => { const d = NetCarto.Store.db.devices[0]; NetCarto.Store.commit('edit', 'Essai du technicien', () => { d.notes = 'vu par le technicien'; }); });
+  await synchro(page);
+  assert.ok((await api(page, '/equipements')).json.some(e => e.notes === 'vu par le technicien'));
+}, { serveur: true, compte: 'tech', erreursAttendues: /403/ });
 test('Comptes : l\'administrateur crée un utilisateur, le verrou et le rôle se gèrent depuis la fenêtre', async page => {
   await rubrique(page, 'comptes'); await page.waitForSelector('#users-list .u-row');
   assert.strictEqual(await page.locator('#users-list .u-row').count(), 3);
@@ -1704,10 +1749,11 @@ test('Comptes : session expirée en cours de travail → on se reconnecte sans p
     const ctx = await nav.newContext({ viewport: opts.mobile ? { width: 390, height: 800 } : { width: 1600, height: 900 }, hasTouch: !!opts.mobile, isMobile: !!opts.mobile, acceptDownloads: true });
     const page = await ctx.newPage(), erreurs = [];
     // En mode serveur : un vrai serveur NetCarto, sur un dossier de données jetable, avec le jeu de démonstration
+    // (option baseVide : la base de toute installation neuve, sans aucun site)
     let app = null, dossier = null, adresse = base;
     if (opts.serveur) {
       dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-e2e-'));
-      app = await demarrer({ serveur: { hote: '127.0.0.1', port: 0 }, donnees: { dossier }, web: { dossier: RACINE }, https: { actif: false }, supervision: { intervalle: 30, sources: opts.supervision || [] }, securite: { coutMotDePasse: 14 }, demo: true }, { journal: () => {} });
+      app = await demarrer({ serveur: { hote: '127.0.0.1', port: 0 }, donnees: { dossier }, web: { dossier: RACINE }, https: { actif: false }, supervision: { intervalle: 30, sources: opts.supervision || [] }, securite: { coutMotDePasse: 14 }, demo: !opts.baseVide }, { journal: () => {} });
       adresse = `http://127.0.0.1:${app.port}/`;
       // Trois comptes de test ; la page s'ouvre déjà connectée (administrateur par défaut), sauf demande contraire
       if (!opts.sansComptes) {

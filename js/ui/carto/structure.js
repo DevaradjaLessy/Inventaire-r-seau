@@ -7,7 +7,8 @@ import { buildDemo } from '../../demo.js';
 import { Store } from '../../store.js';
 import { byId, labelOf } from '../../services/requetes.js';
 import { addBuilding, addFloor, addRoom, addSite, deleteStructure, deleteVlan, emptyBase, saveVlan, updateStructure, vlanUse } from '../../services/structure.js';
-import { Actions, Changes, Modal, toast, undoAction } from '../socle.js';
+import { Sync } from '../../sync.js';
+import { Actions, Changes, Modal, remplacementPermis, toast, undoAction } from '../socle.js';
 import { Carto, renderCarto, select } from './carto.js';
 import { opt } from './fiches.js';
 
@@ -61,15 +62,30 @@ Actions['plan-draw'] = () => { Carto.draw = !Carto.draw; if (Carto.draw) { Carto
 /* Appelé par le plan quand un rectangle vient d'être tracé (coordonnées en mètres) */
 function roomDrawn(r) { Carto.draw = false; renderCarto(); openAdd('room', Carto.floorId, r); }
 
-/* Écran d'accueil d'une base sans aucun site */
-const emptyState = () => `<div class="empty-state"><div class="dico">${ico('site')}</div><h2>Base vide</h2>
-  <p class="muted">Commencez par créer votre site. Vous ajouterez ensuite ses bâtiments, ses étages et ses pièces, puis les baies et les équipements depuis l'onglet « Matériel disponible ».</p>
-  <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn pri" data-act="st-add" data-kind="site">${ico('plus')}Créer un site</button><button class="btn" data-act="reset">${ico('reset')}Charger la démonstration</button></div></div>`;
+/* Écran d'accueil d'une base sans aucun site. En mode serveur, c'est le premier écran d'une installation neuve :
+   l'administrateur choisit entre décrire son réseau et charger la démonstration ; les autres comptes ne voient que ce qu'ils peuvent faire. */
+function emptyState() {
+  const serveur = Store.mode === 'serveur', lecture = serveur && Sync.utilisateur?.role === 'lecture';
+  const suite = 'Vous ajouterez ensuite ses bâtiments, ses étages et ses pièces, puis les baies et les équipements depuis l\'onglet « Matériel disponible ».';
+  const creer = libelle => `<button class="btn pri" data-act="st-add" data-kind="site">${ico('plus')}${libelle}</button>`;
+  const demo = `<button class="btn" data-act="reset">${ico('reset')}Charger la démonstration</button>`;
+  let titre = 'Base vide', texte = `Commencez par créer votre site. ${suite}`, boutons = creer('Créer un site') + demo;
+  if (serveur && remplacementPermis()) {
+    titre = 'Bienvenue dans NetCarto';
+    texte = `La base de ce serveur est vide. Pour décrire votre réseau, créez votre premier site. ${suite}<br>Pour découvrir l'outil d'abord, chargez la démonstration : un campus fictif complet, que vous effacerez ensuite par « Réinitialiser », puis « Base vide ».`;
+    boutons = creer('Créer mon premier site') + demo;
+  } else if (lecture) { texte = 'La base ne contient encore aucun site. Un technicien ou un administrateur doit d\'abord décrire le réseau.'; boutons = ''; }
+  else if (serveur) { texte = `Commencez par créer votre site. ${suite}<br>Charger la démonstration ou importer une base entière est réservé à un administrateur.`; boutons = creer('Créer un site'); }
+  return `<div class="empty-state"><div class="dico">${ico('site')}</div><h2>${titre}</h2><p class="muted">${texte}</p>
+  ${boutons ? `<div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap">${boutons}</div>` : ''}</div>`;
+}
 
 /* --- Réinitialisation : jeu de démonstration ou base vide --- */
 Actions.reset = () => Modal.open({
   title: 'Réinitialiser les données', ok: 'Réinitialiser', okClass: 'danger',
-  body: `<p style="margin:0 0 12px">Les données de ce navigateur seront remplacées. L'opération reste annulable avec Ctrl+Z, mais pensez à exporter d'abord ce que vous voulez garder.</p>
+  body: `<p style="margin:0 0 12px">${Store.mode === 'serveur'
+    ? 'Toute la base du serveur sera remplacée, pour tous les utilisateurs. Si elle contient déjà des données, le serveur en fait une sauvegarde juste avant : elle se retrouve dans Administration, rubrique Sauvegardes.'
+    : 'Les données de ce navigateur seront remplacées. L\'opération reste annulable avec Ctrl+Z, mais pensez à exporter d\'abord ce que vous voulez garder.'}</p>
     <label class="row" style="margin-bottom:8px;align-items:flex-start"><input type="radio" name="kind" value="demo" checked style="margin-top:3px"> <span><b>Jeu de démonstration</b> — un campus fictif complet, pour découvrir l'outil</span></label>
     <label class="row" style="align-items:flex-start"><input type="radio" name="kind" value="vide" style="margin-top:3px"> <span><b>Base vide</b> — aucun site ni équipement ; le catalogue de modèles est conservé, avec un stock à zéro</span></label>`,
   onOk() {

@@ -1,12 +1,14 @@
 /* Sauvegardes de la base : copies complètes et cohérentes, faites pendant que le serveur tourne.
    Un fichier par sauvegarde : netcarto-AAAA-MM-JJ_HHMMSS-motif.sqlite
-   Motifs : auto (planifiée), manuelle, avant-migration-NNN, avant-restauration.
-   Seules les sauvegardes « auto » sont purgées d'office ; les autres restent jusqu'à ce qu'un administrateur les supprime. */
+   Motifs : auto (planifiée), manuelle, avant-migration-NNN, avant-restauration, avant-remplacement.
+   Les sauvegardes « auto » sont purgées d'office, et seules les dernières « avant-remplacement » sont gardées ;
+   les autres restent jusqu'à ce qu'un administrateur les supprime. */
 'use strict';
 const fs = require('fs'), path = require('path');
 const { ErreurMetier } = require('./erreurs');
 
 const NOM = /^netcarto-(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})-([a-z0-9-]+)\.sqlite$/;
+const REMPLACEMENTS_GARDES = 5;   // copies « avant-remplacement » conservées : des imports répétés ne remplissent pas le disque
 const deux = n => String(n).padStart(2, '0');
 const horodatage = d => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}_${deux(d.getHours())}${deux(d.getMinutes())}${deux(d.getSeconds())}`;
 
@@ -73,7 +75,17 @@ function creerSauvegardes({ pilote, controler, dossier, reglages, horloge = () =
     const r = depot.remplacerBase(doc, ctx, { action: 'restauration', libelle: `Restauration de la sauvegarde ${nom}` });
     return { ...r, avant: avant.nom };
   }
-  return { creer, lister, chemin, supprimer, purger, echeance, restaurer, dossier, reglages: () => ({ actif: reglages.actif, heure: reglages.heure, conserver: reglages.conserver }),
+  /* Remplacement de toute la base (import d'un fichier, réinitialisation) : l'état en service est copié juste avant.
+     Une base sans aucun site n'a rien à garder. Si le document est refusé, la copie devenue inutile est retirée. */
+  function remplacer(doc, ctx = null) {
+    const avant = depot.estVide() ? null : creer('avant-remplacement');
+    let r;
+    try { r = depot.remplacerBase(doc, ctx); }
+    catch (e) { if (avant) fs.rmSync(path.join(dossier, avant.nom), { force: true }); throw e; }
+    for (const s of lister().filter(x => x.motif === 'avant-remplacement').slice(REMPLACEMENTS_GARDES)) fs.rmSync(path.join(dossier, s.nom), { force: true });
+    return { ...r, avant: avant ? avant.nom : null };
+  }
+  return { creer, lister, chemin, supprimer, purger, echeance, restaurer, remplacer, dossier, reglages: () => ({ actif: reglages.actif, heure: reglages.heure, conserver: reglages.conserver }),
     attacher(d, lire) { depot = d; lireSauvegarde = lire; } };
 }
 module.exports = { creerSauvegardes, listerDossier, cheminDans, NOM };

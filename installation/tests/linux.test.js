@@ -26,6 +26,21 @@ test('Garde-fou : la fonction de suppression refuse tout ce qui n\'est pas un do
   assert.ok(fs.existsSync(temoin)); fs.rmSync(d, { recursive: true });
 });
 
+/* La version minimale de Node.js est celle de la dernière version de sécurité connue de la branche 22 : une version plus ancienne
+   fonctionnerait, mais avec des failles corrigées depuis. Le script d'installation, package.json et la documentation disent la même chose. */
+test('Version de Node.js : le minimum exigé est une version corrigée, et il est le même partout', { skip: process.platform === 'win32' && 'bash nécessaire' }, () => {
+  const commun = `. "${RACINE}/installation/linux/commun.sh"`;
+  const minimum = spawnSync('bash', ['-c', `${commun}; printf %s "$NODE_MINIMUM"`], { encoding: 'utf8' }).stdout;
+  assert.match(minimum, /^22\.\d+\.\d+$/, 'NODE_MINIMUM est une version complète de la branche 22');
+  const [, mineure, correctif] = minimum.split('.').map(Number);
+  assert.ok(mineure > 5, 'le minimum ne retombe pas sur 22.5, première version qui fonctionne mais non corrigée');
+  const suffit = v => spawnSync('bash', ['-c', `${commun}; version_node_suffisante "$1"`, 'bash', v], { encoding: 'utf8' }).status === 0;
+  for (const v of [minimum, `22.${mineure}.${correctif + 1}`, `22.${mineure + 1}.0`, '23.0.0', '24.1.0']) assert.ok(suffit(v), `${v} doit convenir`);
+  for (const v of ['22.5.0', `22.${mineure - 1}.99`, ...(correctif > 0 ? [`22.${mineure}.${correctif - 1}`] : []), '21.9.9', '18.20.4', '', 'v22', 'abc', '22.x.1']) assert.ok(!suffit(v), `« ${v} » doit être refusé`);
+  for (const f of ['serveur/package.json', 'connecteurs/package.json']) assert.strictEqual(JSON.parse(fs.readFileSync(path.join(RACINE, f), 'utf8')).engines.node, `>=${minimum}`, `${f} exige la même version`);
+  for (const f of ['serveur/README.md', 'installation/README.md']) assert.ok(fs.readFileSync(path.join(RACINE, f), 'utf8').includes(`Node.js ${minimum}`), `${f} annonce la même version`);
+});
+
 test('Installation Linux : service systemd, compte sans privilège, mise à jour, retour arrière, désinstallation', { skip: !disponible && 'Docker indisponible', timeout: 900000 }, async t => {
   // --- Préparation, sur la machine de test : copie du dépôt avec ses dépendances, archive Node.js vérifiée ---
   const prep = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-linux-')), depot = path.join(prep, 'depot');

@@ -16,6 +16,8 @@ const TABS = [
   { id: 'admin', label: 'Administration', short: 'Admin', icon: 'user', admin: true },   // mode serveur, administrateurs seulement ; adresse /admin
 ];
 const estAdmin = () => Store.mode === 'serveur' && Sync.utilisateur?.role === 'administrateur';
+/* Importer un fichier et réinitialiser remplacent toute la base : en mode serveur, c'est réservé à l'administrateur (le serveur le refuse aux autres) */
+const remplacementPermis = () => Store.mode !== 'serveur' || estAdmin();
 const ongletsVisibles = () => TABS.filter(t => !t.admin || estAdmin());
 /* Vrai sur un écran étroit (téléphone) : même seuil que la feuille de styles */
 const isMobile = () => matchMedia('(max-width: 900px)').matches;
@@ -55,11 +57,11 @@ function renderShell() {
     ${Store.mode === 'serveur' && Sync.utilisateur ? `<button class="btn" id="user-chip" data-act="compte-menu" data-tip="${esc(Sync.utilisateur.nom || Sync.utilisateur.identifiant)}|${{ lecture: 'Lecture seule', technicien: 'Technicien', administrateur: 'Administrateur' }[Sync.utilisateur.role]}|Clic : mon compte, déconnexion">${ico('user')}<span>${esc(Sync.utilisateur.identifiant)}</span></button>` : ''}
     <button class="btn icon" data-act="theme" data-tip="${Theme.get() === 'dark' ? 'Passer au thème clair' : 'Passer au thème sombre'}|Le choix est mémorisé dans ce navigateur">${ico(Theme.get() === 'dark' ? 'sun' : 'moon')}</button>
     <button class="btn icon" data-act="sources" data-tip="Sources de données|${Live.state === 'ok' ? `Supervision active (${esc(Live.source)})` : Live.state === 'error' ? 'Source en erreur : ' + esc(Live.error) : 'Aucune source de supervision : état saisi à la main'}" style="position:relative">${ico('gauge')}<i class="live-dot ${Live.state}"></i></button>
-    <button class="btn icon" data-act="import" data-tip="Importer|Charger un fichier JSON exporté depuis NetCarto">${ico('upload')}</button>
+    ${remplacementPermis() ? `<button class="btn icon" data-act="import" data-tip="Importer|Charger un fichier JSON exporté depuis NetCarto">${ico('upload')}</button>` : ''}
     <button class="btn icon" data-act="export" data-tip="Exporter|Télécharger toute la base au format JSON">${ico('download')}</button>
     <button class="btn icon" data-act="undo" ${Store.undoStack.length ? '' : 'disabled'} data-tip="Annuler (Ctrl+Z)|${esc(Store.undoStack.at(-1)?.text || 'Rien à annuler')}">${ico('undo')}</button>
     ${Store.mode === 'serveur' ? '' : `<button class="btn icon" data-act="copies" data-tip="Copies de secours|États précédents de la base, gardés dans ce navigateur">${ico('history')}</button>`}
-    <button class="btn icon" data-act="reset" data-tip="Réinitialiser|Recharger la démonstration ou repartir d'une base vide">${ico('reset')}</button>`;
+    ${remplacementPermis() ? `<button class="btn icon" data-act="reset" data-tip="Réinitialiser|Recharger la démonstration ou repartir d'une base vide">${ico('reset')}</button>` : ''}`;
 }
 function showTab(id) {
   if (TABS.find(t => t.id === id)?.admin && !estAdmin()) { if (Store.mode === 'serveur') toast('La page d\'administration est réservée aux administrateurs.', 'err'); id = 'carto'; }
@@ -199,4 +201,4 @@ $('#file-import').addEventListener('change', async e => {
     }, 'Importer');
   } catch (err) { toast(`Import impossible : ${err.message}`, 'err'); }
 });
-export { Actions, Changes, estAdmin, Inputs, isMobile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip };
+export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip };

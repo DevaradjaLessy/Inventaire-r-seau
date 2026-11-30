@@ -10,7 +10,11 @@ UNITE=/etc/systemd/system/netcarto.service
 COMMANDE=/usr/local/bin/netcarto
 COMPTE=netcarto
 TEMOIN=.installation-netcarto      # fichier posé dans /opt/netcarto : prouve que le dossier est bien celui de NetCarto
-NODE_BRANCHE=latest-v22.x          # NetCarto demande Node.js 22.5 ou plus récent
+NODE_BRANCHE=latest-v22.x          # la dernière version de la branche 22 est téléchargée
+# Version minimale acceptée : la dernière version de sécurité connue de la branche 22. NetCarto fonctionne dès la 22.5,
+# mais les versions intermédiaires ont des failles corrigées depuis. À relever quand Node.js publie une version de sécurité
+# (serveur/package.json, connecteurs/package.json et les deux README disent la même chose : un essai le vérifie).
+NODE_MINIMUM=22.23.5
 
 dire()   { printf '%s\n' "$*"; }
 etape()  { printf '\n== %s\n' "$*"; }
@@ -71,9 +75,21 @@ somme_correcte() {
   [ "$(sha256sum -- "$fichier" | awk '{ print $1 }')" = "$attendue" ]
 }
 
-# Vrai si le programme Node.js $1 convient (22.5 ou plus récent)
+# Vrai si la version $1 (« 22.23.5 ») est au moins NODE_MINIMUM. Une valeur qui n'a pas cette forme est refusée.
+version_node_suffisante() {
+  local v="${1:-}" a b c x y z
+  [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
+  a=${BASH_REMATCH[1]}; b=${BASH_REMATCH[2]}; c=${BASH_REMATCH[3]}
+  IFS=. read -r x y z <<< "$NODE_MINIMUM"
+  (( a > x )) && return 0
+  (( a < x )) && return 1
+  (( b > y )) && return 0
+  (( b < y )) && return 1
+  (( c >= z ))
+}
+# Vrai si le programme Node.js $1 convient
 node_convenable() {
-  "$1" -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 5) ? 0 : 1)' 2>/dev/null
+  version_node_suffisante "$("$1" -p 'process.versions.node' 2>/dev/null)"
 }
 
 # Le service est-il connu de systemd ? En marche ?

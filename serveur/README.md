@@ -7,7 +7,7 @@ Il n'y a rien d'autre à installer : le moteur SQLite est intégré à Node.js.
 
 ## Lancer le serveur
 
-Il faut Node.js 22.5 ou plus récent.
+Il faut Node.js 22.23.5 ou plus récent. NetCarto fonctionne dès la version 22.5, mais les versions intermédiaires ont des failles de sécurité corrigées depuis : le minimum demandé suit la dernière version de sécurité de la branche 22.
 
 ```bash
 cd serveur
@@ -178,6 +178,7 @@ Les sauvegardes sont rangées dans `sauvegardes/`, à l'intérieur du dossier de
 | Manuelle | bouton *Sauvegarder maintenant*, ou ligne de commande | jusqu'à suppression par un administrateur |
 | Avant mise à jour | avant d'appliquer une migration à une base existante | idem |
 | Avant restauration | juste avant chaque restauration | idem |
+| Avant remplacement | juste avant de remplacer toute la base : import d'un fichier, *Réinitialiser*, chargement de la démonstration. Une base sans aucun site n'est pas sauvegardée | les 5 plus récentes |
 
 Une sauvegarde contient toute la base, y compris les empreintes des mots de passe : gardez ces fichiers à l'abri. Téléchargez-en une régulièrement (page d'administration, rubrique *Sauvegardes*) pour en avoir une copie hors du serveur.
 
