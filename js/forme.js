@@ -66,18 +66,58 @@ function defaut(v, type, existe) {
     case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string')) ? '' : 'liste de textes attendue';
     case 'coul': return absent(v) || v === '' || (typeof v === 'string' && COULEUR.test(v)) ? '' : 'couleur attendue au format #rrggbb';
     case 'img': return absent(v) || v === '' || (typeof v === 'string' && IMAGE.test(v)) ? '' : 'image intégrée attendue (jamais une adresse)';
-    case 'date': return absent(v) || v === '' || (typeof v === 'string' && DATE.test(v)) ? '' : 'date attendue au format AAAA-MM-JJ';
+    // Une vraie date : « 2026-02-31 » a la bonne forme mais n'existe pas (même règle que le serveur)
+    case 'date': return absent(v) || v === '' || (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v) ? '' : 'date attendue au format AAAA-MM-JJ';
     // Liste fermée : la valeur doit être une clé de la liste elle-même (« constructor » ou « toString » n'en sont pas)
     case 'parmi': return typeof v === 'string' && Object.hasOwn(LISTES[cible], v) ? '' : 'valeur hors de la liste permise';
     default: return 'type de champ inconnu';
   }
 }
+/* Noms donnés à l'utilisateur quand une saisie est refusée (à défaut : le nom du champ) */
+const LIBELLES = { threshold: 'seuil d\'alerte', available: 'stock disponible', heightU: 'hauteur en U', installDate: 'date d\'installation', date: 'date', planImage: 'fond de plan', 'visual.frontImage': 'photo de façade',
+  'ports.count': 'nombre de ports', 'ports.start': 'premier numéro de port', 'ports.speed': 'débit des ports', poeBudgetW: 'budget PoE', poeDrawW: 'consommation PoE', powerW: 'puissance', speed: 'débit', length: 'longueur', vlan: 'VLAN',
+  u: 'position en U', hostname: 'nom', name: 'nom', label: 'repère', catalogId: 'modèle', rackId: 'baie', roomId: 'pièce', floorId: 'étage', buildingId: 'bâtiment', siteId: 'site', deviceId: 'équipement', a: 'extrémité', b: 'extrémité',
+  width: 'largeur', height: 'profondeur', w: 'largeur', h: 'profondeur', level: 'niveau', color: 'couleur', status: 'état', usage: 'usage', category: 'catégorie', title: 'titre', id: 'identifiant' };
+const SECTIONS = { vlans: 'VLAN', sites: 'site', buildings: 'bâtiment', floors: 'étage', rooms: 'pièce', catalog: 'modèle', stock: 'stock', racks: 'baie', devices: 'équipement', ports: 'port', outlets: 'prise', cables: 'câble', interventions: 'intervention' };
+
+const prefixeDe = k => Object.keys(PREFIX_TYPE).find(p => PREFIX_TYPE[p] === GENRE[k]);
+/* L'identifiant porte-t-il le préfixe de sa section ? (« dev-… » pour un équipement) */
+const horsPrefixe = (k, v) => !!GENRE[k] && !String(v).startsWith(prefixeDe(k) + '-');
+/* Défaut de la clé d'un élément (identifiant, ou numéro de VLAN), ou '' */
+function defautCle(k, v) {
+  if (k === 'vlans') return Number.isInteger(v) && v >= 1 && v <= 4094 ? '' : 'numéro de VLAN attendu, entre 1 et 4094';
+  return typeof v === 'string' && ID.test(v) ? '' : 'identifiant manquant ou invalide';
+}
+/* Premier défaut d'un élément : { prop, quoi }, ou null. La clé et l'unicité se contrôlent à part. */
+function defautChamps(k, e, existe) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return { prop: '', quoi: 'objet attendu' };
+  for (const [prop, type] of Object.entries(FORME[k])) { const m = defaut(lire(e, prop), type, existe); if (m) return { prop, quoi: m }; }
+  if (k === 'catalog') for (const g of e.ports || []) {
+    if (!g || typeof g !== 'object') return { prop: 'ports', quoi: 'groupe de ports invalide' };
+    for (const [prop, type] of Object.entries(GROUPE)) { const m = defaut(g[prop], type, existe); if (m) return { prop: `ports.${prop}`, quoi: m }; }
+  }
+  return null;
+}
+/* Contrôle d'un élément qu'une saisie vient de créer ou de modifier. Renvoie une phrase pour l'utilisateur, ou ''.
+   nouveau : l'élément vient d'être créé ; son identifiant doit alors porter le préfixe de sa section. */
+function defautSaisie(k, e, existe, nouveau) {
+  if (!FORME[k]) return '';
+  const cle = k === 'stock' ? 'catalogId' : 'id';
+  let d = null;
+  const c = k === 'stock' ? '' : defautCle(k, e?.[cle]);
+  if (c) d = { prop: cle, quoi: c };
+  else if (nouveau && horsPrefixe(k, e[cle])) d = { prop: cle, quoi: `l'identifiant doit commencer par « ${prefixeDe(k)}- »` };
+  else d = defautChamps(k, e, existe);
+  return d ? `${SECTIONS[k] || k}, « ${LIBELLES[d.prop] || d.prop} » : ${d.quoi}.` : '';
+}
 /* Contrôle le contenu de toutes les sections d'une base. Renvoie le premier défaut trouvé, en clair, ou null.
-   sections : les noms de section attendus (toutes doivent déjà être des listes). */
-function controlerContenu(d, sections) {
+   sections : les noms de section attendus (toutes doivent déjà être des listes).
+   admis(section, identifiant) : dit si un identifiant sans le préfixe de sa section est admis quand même — c'est le cas d'un objet
+   déjà en base, créé avant que la règle existe. Sans cette fonction, tout identifiant doit porter son préfixe (fichier venu d'ailleurs). */
+function controlerContenu(d, sections, admis = null) {
   const ou = (k, i, prop, quoi) => `Section « ${k} », élément n° ${i + 1}, « ${prop} » : ${quoi}.`;
   // 1. Identifiants : bien formés, du bon genre, uniques — et relevés pour le contrôle des références
-  const ids = {};
+  const ids = {}, anciens = new Map();
   for (const k of sections) {
     if (!FORME[k]) continue;
     const vus = ids[k] = new Set(), cle = k === 'stock' ? 'catalogId' : 'id';
@@ -86,9 +126,14 @@ function controlerContenu(d, sections) {
       if (!e || typeof e !== 'object' || Array.isArray(e)) return `Section « ${k} », élément n° ${i + 1} : objet attendu.`;
       const v = e[cle];
       if (k === 'history') { if (!absent(v)) vus.add(v); continue; }   // l'historique n'est visé par aucune référence
-      if (k === 'vlans') { if (!Number.isInteger(v) || v < 1 || v > 4094) return ou(k, i, cle, 'numéro de VLAN attendu, entre 1 et 4094'); }
-      else if (typeof v !== 'string' || !ID.test(v)) return ou(k, i, cle, 'identifiant manquant ou invalide');
-      else if (GENRE[k] && PREFIX_TYPE[v.slice(0, v.indexOf('-'))] !== GENRE[k]) return ou(k, i, cle, `l'identifiant ne porte pas le préfixe de sa section (« ${Object.keys(PREFIX_TYPE).find(p => PREFIX_TYPE[p] === GENRE[k])}- »)`);
+      const m = defautCle(k, v);
+      if (m) return ou(k, i, cle, m);
+      if (horsPrefixe(k, v)) {
+        if (!admis || !admis(k, v)) return ou(k, i, cle, `l'identifiant ne porte pas le préfixe de sa section (« ${prefixeDe(k)}- »)`);
+        // Sans préfixe, le genre de l'objet ne se lit plus dans son identifiant : il doit au moins être unique dans toute la base
+        if (anciens.has(v)) return ou(k, i, cle, `identifiant déjà utilisé dans la section « ${anciens.get(v)} »`);
+        anciens.set(v, k);
+      }
       if (vus.has(v)) return ou(k, i, cle, 'identifiant en double');
       vus.add(v);
     }
@@ -97,16 +142,9 @@ function controlerContenu(d, sections) {
   // 2. Chaque champ a la forme attendue ; chaque référence mène à un élément présent
   for (const k of sections) {
     if (!FORME[k]) continue;
-    for (let i = 0; i < d[k].length; i++) {
-      const e = d[k][i];
-      for (const [prop, type] of Object.entries(FORME[k])) { const m = defaut(lire(e, prop), type, existe); if (m) return ou(k, i, prop, m); }
-      if (k === 'catalog') for (const g of e.ports || []) {
-        if (!g || typeof g !== 'object') return ou(k, i, 'ports', 'groupe de ports invalide');
-        for (const [prop, type] of Object.entries(GROUPE)) { const m = defaut(g[prop], type, existe); if (m) return ou(k, i, `ports.${prop}`, m); }
-      }
-    }
+    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe); if (m) return ou(k, i, m.prop, m.quoi); }
   }
   return null;
 }
 
-export { controlerContenu, FORME, GENRE, GROUPE, IMAGE };
+export { controlerContenu, defautSaisie, horsPrefixe, FORME, GENRE, GROUPE, IMAGE };

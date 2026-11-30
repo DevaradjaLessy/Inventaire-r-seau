@@ -51,6 +51,36 @@ test('Identifiants : le serveur impose le même préfixe par collection que l\'i
   assert.strictEqual(depot.lireBase().sites.length, d.sites.length);
 });
 
+test('Identifiants anciens : un objet créé sans préfixe par une version précédente reste lisible, modifiable, supprimable, restaurable — seule une création nouvelle est refusée', async t => {
+  // Audit d'exploitation du 30 novembre 2026 (I01, M02) : la règle du préfixe, ajoutée ce jour-là, s'appliquait aussi aux objets déjà en base.
+  // Un site créé par l'API sous la version précédente ne se modifiait plus, et la sauvegarde d'avant mise à jour ne se restaurait plus.
+  const d = await demo();
+  const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'netcarto.sqlite') }); t.after(() => depot.fermer());
+  const ancien = { id: 'ANCIEN-SITE', name: 'Site d\'avant', code: 'ANC', address: '' }, modele = { ...d.catalog[0], id: 'modele-maison-1', model: 'Modèle maison' };
+  // Une sauvegarde d'avant mise à jour se restaure telle quelle : c'est le chemin « anciens »
+  depot.remplacerBase({ ...d, sites: [...d.sites, ancien], catalog: [...d.catalog, modele], stock: [...d.stock, { catalogId: modele.id, available: 0, threshold: 0, location: '' }] }, null, undefined, { anciens: true });
+  assert.deepStrictEqual(depot.identifiantsHorsNorme(), [{ collection: 'sites', id: 'ANCIEN-SITE' }, { collection: 'catalog', id: 'modele-maison-1' }]);
+  // Modifier
+  let lu = depot.lire('sites', 'ANCIEN-SITE');
+  depot.appliquerLot({ changements: [{ collection: 'sites', op: 'modifier', cle: 'ANCIEN-SITE', avant: lu, apres: { ...lu, name: 'Renommé' } }] });
+  assert.strictEqual(depot.lire('sites', 'ANCIEN-SITE').name, 'Renommé');
+  // Rattacher un objet neuf à l'ancien : permis (le neuf, lui, porte son préfixe)
+  depot.appliquerLot({ changements: [{ collection: 'buildings', op: 'creer', cle: 'bld-neuf', apres: { id: 'bld-neuf', siteId: 'ANCIEN-SITE', code: 'N', name: 'Bâtiment neuf' } }] });
+  // Remplacer la base par son propre export (import, réinitialisation) : les identifiants déjà en base sont admis, pas un nouveau
+  const exportee = depot.lireBase();
+  assert.doesNotThrow(() => depot.remplacerBase(exportee));
+  assert.throws(() => depot.remplacerBase({ ...exportee, sites: [...exportee.sites, { id: 'AUTRE', name: 'X', code: '', address: '' }] }), /doit commencer par « site- »/);
+  assert.strictEqual(depot.lire('sites', 'ANCIEN-SITE').name, 'Renommé', 'le remplacement refusé n\'a rien changé');
+  // Supprimer (le bâtiment d'abord)
+  depot.appliquerLot({ changements: [{ collection: 'buildings', op: 'supprimer', cle: 'bld-neuf', avant: depot.lire('buildings', 'bld-neuf') }] });
+  lu = depot.lire('sites', 'ANCIEN-SITE');
+  depot.appliquerLot({ changements: [{ collection: 'sites', op: 'supprimer', cle: 'ANCIEN-SITE', avant: lu }] });
+  assert.strictEqual(depot.lire('sites', 'ANCIEN-SITE'), null);
+  // Une fois supprimé, il ne se recrée plus sous cette forme
+  assert.throws(() => depot.appliquerLot({ changements: [{ collection: 'sites', op: 'creer', cle: 'ANCIEN-SITE', apres: lu }] }), /doit commencer par « site- »/);
+  assert.deepStrictEqual(depot.identifiantsHorsNorme(), [{ collection: 'catalog', id: 'modele-maison-1' }]);
+});
+
 test('Tout ce que le serveur accepte, l\'interface l\'accepte : aucune valeur écrite par l\'API ne peut bloquer la page', async t => {
   const { controlerContenu, FORME } = await interface_('forme.js');
   const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'netcarto.sqlite') }); t.after(() => depot.fermer());

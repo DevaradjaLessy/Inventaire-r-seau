@@ -1535,6 +1535,76 @@ test('Serveur : un changement fait par un autre poste apparaît sans recharger l
 }, S);
 /* Audit du 30 novembre 2026 (P04) : quand un autre poste écrit, la base entière est relue et tous les objets remplacés. Une fenêtre
    déjà ouverte gardait l'ancien objet ; à la validation, « splice(indexOf(objet), 1) » recevait −1 et retirait le DERNIER élément. */
+test('Serveur : historique plein (400 lignes) — la saisie d\'un poste n\'est pas refusée parce qu\'un collègue a écrit entre-temps', async page => {
+  // Audit d'exploitation (M01) : chaque poste envoyait le retrait de la plus ancienne ligne d'historique ; deux postes retiraient la même, le second était refusé en entier
+  const base = async () => (await api(page, '/base')).json;
+  let b = await base();
+  const vieux = Array.from({ length: 400 - b.history.length }, (_, i) => ({ collection: 'history', op: 'creer', cle: 'h-vieux' + i, apres: { id: 'h-vieux' + i, ts: 1000 + i, type: 'edit', text: 'Ancienne action ' + i, ref: null } }));
+  assert.strictEqual((await api(page, '/lots', 'POST', { changements: vieux })).code, 200);
+  await page.evaluate(() => { NetCarto.Sync.intervalle = 3600000; NetCarto.Sync.surveiller(); return NetCarto.Store.recharger(); });
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.history.length), 400);
+  // Trois tours : un collègue (ici par l'API, exactement comme le ferait sa page) modifie SON équipement ; ce poste, pas encore relu, modifie le sien
+  for (let tour = 0; tour < 3; tour++) {
+    b = await base();
+    const plusAncienne = b.history.at(-1), autre = b.devices[10 + tour], hid = 'h-collegue' + tour;
+    assert.strictEqual((await api(page, '/lots', 'POST', { changements: [{ collection: 'history', op: 'supprimer', cle: plusAncienne.id, avant: plusAncienne },
+      { collection: 'devices', op: 'modifier', cle: autre.id, avant: autre, apres: { ...autre, notes: 'collègue ' + tour } },
+      { collection: 'history', op: 'creer', cle: hid, apres: { id: hid, ts: Date.now(), type: 'edit', text: 'Modification de ' + autre.hostname, ref: autre.id } }] })).code, 200);
+    await page.evaluate(t => NetCarto.Store.commit('edit', 'Saisie du poste ' + t, db => { db.devices[t].notes = 'poste ' + t; }, NetCarto.Store.db.devices[t].id), tour);
+    await synchro(page); await page.waitForTimeout(300); await synchro(page);
+    assert.strictEqual(await page.locator('.toast.warn, .toast.err').count(), 0, `tour ${tour} : aucune saisie refusée`);
+  }
+  b = await base();
+  assert.deepStrictEqual([0, 1, 2].map(t => b.devices[t].notes), ['poste 0', 'poste 1', 'poste 2'], 'les trois saisies du poste sont sur le serveur');
+  assert.deepStrictEqual([0, 1, 2].map(t => b.devices[10 + t].notes), ['collègue 0', 'collègue 1', 'collègue 2']);
+  assert.strictEqual(b.history.length, 400, 'le serveur borne l\'historique lui-même');
+  // Annuler la dernière saisie avec l'historique plein : pas de refus non plus
+  await page.evaluate(() => NetCarto.Store.recharger());
+  await page.evaluate(() => NetCarto.Store.commit('edit', 'Saisie à annuler', db => { db.devices[3].notes = 'à annuler'; }, NetCarto.Store.db.devices[3].id)); await synchro(page);
+  await page.keyboard.press('Control+z'); await synchro(page); await page.waitForTimeout(300);
+  assert.strictEqual(await page.locator('.toast.warn, .toast.err').count(), 0);
+  assert.notStrictEqual((await base()).devices[3].notes, 'à annuler');
+}, S);
+test('Serveur : une base qui contient des identifiants anciens, sans préfixe, s\'ouvre ; l\'objet s\'affiche, se modifie, et le reste de l\'équipe n\'est pas bloqué', async (page, { app }) => {
+  // Audit d'exploitation (I01, M02) : une seule ligne à l'ancien format faisait afficher « Base inaccessible » à tout le monde
+  const d = app.depot.lireBase(), modele = { ...d.catalog[0], id: 'modele-maison-1', brand: 'Maison', model: 'Modèle maison' };
+  app.depot.remplacerBase({ ...d, sites: [...d.sites, { id: 'ANCIEN-SITE', name: 'Site d\'avant', code: 'ANC', address: '' }], catalog: [...d.catalog, modele], stock: [...d.stock, { catalogId: modele.id, available: 2, threshold: 0, location: '' }],
+    interventions: [...d.interventions, { id: 'ticket-4812', ref: 'ANCIEN-SITE', title: 'Ticket repris', note: '', date: '2026-12-01', assignee: '', status: 'planned', createdBy: 'import', createdAt: 1795000000000, doneAt: null }] }, null, undefined, { anciens: true });
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db || document.querySelector('.boot-error'));
+  assert.strictEqual(await page.locator('.boot-error').count(), 0, 'la page s\'ouvre');
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.sites.some(x => x.id === 'ANCIEN-SITE')), true);
+  // L'objet ancien se sélectionne et sa fiche s'affiche comme celle d'un site
+  await page.evaluate(() => NetCarto.select('ANCIEN-SITE')); await page.waitForTimeout(150);
+  assert.match(await page.locator('#detail').innerText(), /Site d'avant/);
+  // On lui ajoute un bâtiment par le formulaire, on le renomme : tout part au serveur
+  await page.evaluate(() => NetCarto.Store.commit('edit', 'Renommage', db => { db.sites.find(x => x.id === 'ANCIEN-SITE').name = 'Site repris'; }, 'ANCIEN-SITE')); await synchro(page);
+  assert.strictEqual(await page.locator('.toast.warn, .toast.err').count(), 0);
+  assert.strictEqual(app.depot.lire('sites', 'ANCIEN-SITE').name, 'Site repris');
+  // Le modèle ancien est au catalogue et s'ouvre
+  await page.click('[data-tab=mat]'); await page.waitForTimeout(150);
+  assert.match(await page.locator('main').innerText(), /Modèle maison/);
+  // Exporter puis réimporter cette base : accepté (les identifiants déjà en base sont admis) ; un NOUVEL identifiant sans préfixe reste refusé
+  assert.deepStrictEqual(await page.evaluate(() => { const S = NetCarto.Store, d = JSON.parse(JSON.stringify(S.db)), e = JSON.parse(JSON.stringify(d)); e.sites.push({ id: 'ENCORE-UN', name: 'X', code: '', address: '' }); return [S.validate(d), /préfixe/.test(S.validate(e) || '')]; }), [null, true]);
+}, S);
+test('Saisie : une valeur que le contrôle des données refuserait est refusée dès l\'enregistrement, avec un message ; la base reste ouvrable', async page => {
+  // Audit d'exploitation (M08) : un seuil de stock à 2,5 était enregistré, puis toute la base était refusée à l'ouverture suivante
+  await page.click('[data-tab=mat]'); await page.waitForSelector('[data-chg=stock-f][data-f=threshold]');
+  const avant = await page.evaluate(() => JSON.stringify(NetCarto.Store.db.stock));
+  await page.fill('[data-chg=stock-f][data-f=threshold]', '2.5'); await page.locator('[data-chg=stock-f][data-f=threshold]').first().dispatchEvent('change');
+  await page.waitForSelector('.toast.err');
+  assert.match(await page.locator('.toast.err').first().innerText(), /seuil d'alerte.*nombre entier/i);
+  assert.strictEqual(await page.evaluate(() => JSON.stringify(NetCarto.Store.db.stock)), avant, 'rien n\'est enregistré');
+  // Par programme aussi, quel que soit le formulaire : hauteur à virgule, date impossible, image qui n'en est pas une, référence vers rien
+  const refus = await page.evaluate(() => { const S = NetCarto.Store, essai = f => { const n = S.undoStack.length, etat = JSON.stringify(S.db); try { S.commit('edit', 'Essai', f); return 'accepté'; } catch (e) { return (S.undoStack.length === n && JSON.stringify(S.db) === etat ? '' : 'ÉTAT MODIFIÉ ') + e.message; } };
+    return [essai(db => { db.catalog[0].heightU = 1.5; }), essai(db => { db.devices[0].installDate = '20266-01-01'; }), essai(db => { db.devices[0].installDate = '2026-02-31'; }), essai(db => { db.floors[0].planImage = 'data:image/bmp;base64,Qk0='; }),
+      essai(db => { db.devices[0].catalogId = 'cat-absent'; }), essai(db => { db.devices.push({ ...db.devices[0] }); }), essai(db => { db.devices[0].hostname = 'NOM-VALIDE'; })]; });
+  assert.match(refus[0], /^Saisie refusée.*hauteur en U.*nombre entier/); assert.match(refus[1], /^Saisie refusée.*date/); assert.match(refus[2], /^Saisie refusée.*date/); assert.match(refus[3], /^Saisie refusée.*image/);
+  assert.match(refus[4], /^Saisie refusée.*élément absent/); assert.match(refus[5], /^Saisie refusée.*double/); assert.strictEqual(refus[6], 'accepté');
+  // À l'ouverture suivante, la base est relue sans avertissement, avec la saisie valide
+  await recharger(page);
+  assert.strictEqual(await page.locator('.modal').count(), 0);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.devices[0].hostname), 'NOM-VALIDE');
+});
 test('Serveur : une fenêtre ouverte pendant qu\'un collègue modifie la base supprime bien l\'objet affiché, pas un autre', async page => {
   const prise = l => page.evaluate(l => { const d = NetCarto.Store.db, o = d.outlets.find(x => x.label === l); return { id: o.id, derniere: d.outlets.at(-1).id, n: d.outlets.length }; }, l);
   const ouvrir = async id => { await page.evaluate(i => NetCarto.select(i), id); await page.click('#detail [data-act=outlet-del]'); await page.waitForSelector('.modal'); };

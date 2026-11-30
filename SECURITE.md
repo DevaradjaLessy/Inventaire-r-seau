@@ -14,6 +14,8 @@ Une **relecture avec des grilles extérieures** (section 9) a ensuite trouvé 6 
 
 Un **audit technique** (section 11, 30 novembre 2026) a ensuite cherché les défauts de robustesse plutôt que les failles d'accès. Il en a trouvé de sérieux : une réponse illisible sur le port SNMP arrêtait tout le serveur, une restauration pouvait remplacer la base sous un serveur en marche, une annulation pouvait perdre des objets. Les huit points de sa première priorité sont corrigés, chacun avec un essai ; dix-sept points de moindre gravité restent ouverts et sont listés. **Tant qu'ils le sont, et tant que l'outil n'a pas tourné contre le matériel réel, NetCarto convient à un essai ou à un pilote, pas encore à un service dont l'équipe dépend.**
 
+Un **audit d'exploitation** (section 12, même jour) a confirmé ce jugement en éprouvant l'outil comme le ferait son exploitant : 59 constats, dont un blocage du travail en équipe, corrigé, et deux défauts introduits par les corrections précédentes, corrigés aussi.
+
 Ce document n'est pas une certification. Il ne remplace ni un test d'intrusion mené par un tiers, ni la revue de votre propre politique de sécurité.
 
 ## 2. Méthode et périmètre
@@ -209,7 +211,8 @@ La campagne confirme les priorités de la section 7 : la **double authentificati
 | Campagne d'attaques complète (40 essais) | `npm run attaques` dans `serveur/` |
 | Réponses mal formées ou démesurées d'une source de supervision ; réponse SNMP illisible, table sans fin | `connecteurs/tests/test.js` |
 | Un seul serveur par dossier de données, restauration refusée sous un serveur en marche, commande inconnue | `serveur/tests/temoin.test.js` |
-| Le serveur et l'interface contrôlent les données de la même façon | `serveur/tests/forme.test.js` |
+| Le serveur et l'interface contrôlent les données de la même façon ; identifiants anciens | `serveur/tests/forme.test.js` |
+| Historique borné par le serveur, saisie à plusieurs avec historique plein | `serveur/tests/depot.test.js`, scénario « Serveur : historique plein… » |
 | Fichier importé piégé ou incohérent ; annulation d'une opération qui crée et supprime ; fenêtre ouverte pendant qu'un collègue modifie | `tests/netcarto.test.js` (scénarios « Import : un fichier piégé… », « Annulation : une opération qui crée et supprime… », « Serveur : une fenêtre ouverte… ») |
 | Somme de contrôle de l'archive Node.js, cloisonnement du service systemd | `installation/tests/linux.test.js` (Docker nécessaire) |
 | Comptes, rôles, récupération | `serveur/tests/comptes.test.js`, `serveur/tests/administration.test.js` |
@@ -232,7 +235,7 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 | 47 | **Zabbix : problèmes jamais rattachés** dès que deux hôtes étaient surveillés : aucun hôte n'apparaissait « dégradé ». | Élevée | Les hôtes de chaque problème sont demandés par leur déclencheur. Vérifié contre un simulateur à deux hôtes ; à confirmer sur un Zabbix réel. |
 | 48 | **Champs numériques non contrôlés à l'import.** Hauteur, puissance, débit, longueur : un texte à la place du nombre entrait dans la page sans être neutralisé. Concerne la démonstration hors ligne ; le serveur refusait déjà ces valeurs. | Moyenne | Chaque champ de chaque section a un type imposé (`js/forme.js`), pendant du schéma du serveur. |
 | 48 bis | **Photo de façade d'un modèle saisie comme une adresse.** Le formulaire proposait « URL ou data URI » ; une adresse extérieure aurait fait appeler un autre site par la page, et la base enregistrée aurait été refusée à l'ouverture suivante. | Moyenne | Le formulaire n'accepte qu'une image intégrée. En démonstration, une base enregistrée que le contrôle refuse n'est plus remplacée en silence : elle est gardée en copie de secours, et une fenêtre le dit. |
-| 49 | **Fichier incohérent accepté à l'import** : référence vers rien, nom absent, identifiant en double ou sans le préfixe de sa section. L'affichage plantait ensuite à chaque ouverture. | Moyenne | Références, unicité et préfixes sont contrôlés avant tout remplacement. Le serveur impose les mêmes préfixes à l'écriture : un essai vérifie que tout ce qu'il accepte, l'interface l'accepte. |
+| 49 | **Fichier incohérent accepté à l'import** : référence vers rien, nom absent, identifiant en double ou sans le préfixe de sa section. L'affichage plantait ensuite à chaque ouverture. | Moyenne | Références, unicité et préfixes sont contrôlés avant tout remplacement. Le serveur impose les mêmes préfixes à la création : un essai vérifie que tout ce qu'il accepte, l'interface l'accepte. *Première version trop stricte : voir le n° 51.* |
 
 ### 11.2 Ce qui reste ouvert
 
@@ -251,4 +254,36 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 | Plusieurs essais d'installation prouvent moins qu'ils ne l'annoncent ; une seule version de Node.js essayée | Moyenne |
 | Table de commutation des Cisco Catalyst lue pour un seul VLAN | Moyenne |
 | Réponse plus rapide pour un compte désactivé que pour un compte inconnu (contredit le point 4) | Faible |
+
+## 12. Audit d'exploitation du 30 novembre 2026
+
+*Le point de vue de l'exploitant d'astreinte. Cinq relectures indépendantes ont installé, mis à jour, provoqué des pannes, fait travailler cinq postes ensemble et simulé 200 switchs. 59 constats : 2 bloquants, 9 élevés, 29 moyens, 19 faibles. Conclusion : prêt pour un pilote à une ou deux personnes, pas encore pour une équipe.*
+
+### 12.1 Corrigé
+
+| # | Défaut | Gravité | Correction |
+|---|---|---|---|
+| 50 | **Passé 400 modifications, les saisies d'une équipe se refusaient entre elles.** Chaque poste envoyait le retrait de la plus ancienne ligne d'historique ; deux postes retiraient la même, et le second lot — la saisie de l'utilisateur — était refusé en entier. Avec cinq postes : 77 saisies refusées sur 99. | Bloquant | Le serveur borne lui-même l'historique. Le retrait d'une ligne d'historique déjà partie n'est plus un conflit. |
+| 51 | **La règle des préfixes (n° 49) s'appliquait aussi aux objets déjà en base.** Un objet créé par l'API sous une version précédente, sans préfixe, ne se modifiait plus ; la sauvegarde d'avant mise à jour ne se restaurait plus ; la page refusait toute la base, pour tout le monde. Défaut introduit par la correction n° 49. | Élevé | Seule une création nouvelle est refusée. Un objet ancien reste lisible, modifiable, supprimable et restaurable ; l'interface reconnaît son genre à sa section ; le serveur en donne la liste au démarrage. Si la base du serveur ne passe plus le contrôle, la page le dit au lieu de rester figée. |
+| 52 | **Une saisie ordinaire pouvait donner une base refusée à l'ouverture suivante** (démonstration hors ligne) : seuil de stock à 2,5, modèle à 1,5 U, date impossible, fond de plan dans un format non admis. Défaut rendu visible par la correction n° 48. | Moyen | Chaque enregistrement contrôle ce qu'il vient de créer ou de modifier : la saisie est refusée tout de suite, avec le nom du champ, et rien n'est écrit. |
+
+### 12.2 Ce qui reste ouvert
+
+Les points de la section 11.2, et :
+
+| Sujet | Gravité |
+|---|---|
+| Le dépôt n'a pas de licence : aucun droit d'usage n'est accordé | Bloquant, hors code |
+| Le contrôle de santé répond « ok » même disque plein, en lecture seule ou base abîmée | Élevée |
+| Supervision : un équipement lent est déclaré en panne dès le premier échec ; une valeur Zabbix ancienne est rendue comme actuelle | Élevée |
+| Journal d'audit nominatif sans durée de conservation ni purge ; un identifiant inconnu saisi à la connexion y est gardé | Élevée |
+| Aucun numéro de version fiable, aucune étiquette de version, aucun retour arrière documenté | Élevée |
+| Node.js 22 n'est plus maintenu après le 30 avril 2027 | Élevée |
+| Les lots confirmés juste avant une coupure du stockage peuvent être perdus (réglage d'écriture de la base) | Moyenne |
+| Démarrage sans alerte sur une base vide ou abîmée ; sauvegarde vide ou tronquée listée comme bonne | Moyenne |
+| Session terminée pendant une saisie : la modification est abandonnée après un message de réussite | Moyenne |
+| Certificat : expiration sans avertissement ; droits de la clé non documentés | Moyenne |
+| Un réglage `intervalle` mal écrit fait relever les sources sans pause | Moyenne |
+| Le fichier d'essai Docker publie le port sur toutes les interfaces | Moyenne |
+| Seul Chromium est essayé | Moyenne |
 

@@ -33,7 +33,7 @@ Actions['copie-restaurer'] = el => {
   const d = dateDe(el);
   Modal.confirm('Restaurer une copie', `Remplacer les données actuelles par la copie du <b>${fmtDateTime(d)}</b> ? La restauration peut être annulée.`, () => {
     Stockage.copie(d).then(base => {
-      const err = base ? Store.validate(base) : 'Copie introuvable.';
+      const err = base ? Store.validate(base, { anciens: true }) : 'Copie introuvable.';
       if (err) return toast(`Restauration impossible : ${err}`, 'err');
       Store.replace(base, `Restauration de la copie du ${fmtDateTime(d)}`); Modal.close(); toast('Copie restaurée', 'ok', undoAction);
     });

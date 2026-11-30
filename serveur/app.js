@@ -86,6 +86,9 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   battement.unref(); aDefaire.push(() => clearInterval(battement));
   const depot = ouvrirBase({ fichier: path.join(cfg.donnees.dossier, 'netcarto.sqlite'), depart: await modeleDeDepart(cfg.web.dossier), sauvegardes: cfg.sauvegardes, horloge });
   aDefaire.push(() => depot.fermer());
+  // Objets créés avant la règle des préfixes : ils restent utilisables, mais l'exploitant doit savoir qu'il y en a
+  const horsNorme = depot.identifiantsHorsNorme();
+  if (horsNorme.length) journal(`Note : ${horsNorme.length} identifiant(s) sans le préfixe de leur famille, créés par une version précédente (${horsNorme.slice(0, 5).map(x => `${x.collection} « ${x.id} »`).join(', ')}${horsNorme.length > 5 ? '…' : ''}). Ils restent utilisables ; tout nouvel objet doit porter son préfixe.`);
   // Option « démonstration » : une base sans aucun site reçoit le jeu de données fictif
   if (cfg.demo && depot.estVide()) { depot.remplacerBase(await jeuDeDemonstration(cfg.web.dossier)); journal('Jeu de démonstration chargé.'); }
   // Sauvegardes planifiées : contrôle au démarrage (rattrapage), puis chaque minute

@@ -1,9 +1,9 @@
 /* Store : état, index, historique, annulation, sauvegarde locale. Toute modification passe par Store.commit(type, texte, mutation). */
 import { APP } from './config.js';
-import { nextId, setRandomIds } from './utils.js';
+import { declarerGenres, nextId, setRandomIds } from './utils.js';
 import { buildDemo, emptyDb } from './demo.js';
-import { controlerContenu } from './forme.js';
-import { defaire, diff, ecartEntre, lotInverse } from './ecarts.js';
+import { controlerContenu, defautSaisie, horsPrefixe, GENRE } from './forme.js';
+import { CLES, defaire, diff, ecartEntre, lotInverse } from './ecarts.js';
 import { Sync } from './sync.js';
 import { Stockage } from './stockage.js';
 
@@ -30,13 +30,16 @@ const Store = {
     Sync.surChangementExterne = async () => {
       if (!this.rechargementPermis()) { this.rechargementAttendu = true; return; }
       this.rechargementAttendu = false;
-      try { await this.recharger(); this.onExternalChange?.(); } catch { /* serveur momentanément injoignable : nouvel essai au prochain passage */ }
+      // Serveur momentanément injoignable : nouvel essai au prochain passage. Base refusée par le contrôle : l'utilisateur doit le savoir,
+      // sinon sa page reste figée sur un état ancien sans rien dire
+      try { await this.recharger(); this.onExternalChange?.(); } catch (e) { if (/^Base reçue du serveur invalide/.test(e.message)) this.onBaseInvalide?.(e.message); }
     };
     Sync.surveiller();
   },
   /* Relit toute la base sur le serveur. L'historique d'annulation, devenu périmé, est vidé. */
   async recharger(prevenir = true) {
-    const d = await Sync.charger(), err = this.validate(d);
+    // Base déjà en service : un identifiant créé avant la règle des préfixes y est admis (le serveur n'en accepte plus de nouveaux)
+    const d = await Sync.charger(), err = this.validate(d, { anciens: true });
     if (err) throw new Error('Base reçue du serveur invalide : ' + err);
     this.db = d; this.undoStack = []; this.generation++;
     this.reindex();
@@ -82,7 +85,7 @@ const Store = {
   async init() {
     let d = null;
     try { d = await Stockage.lire(); } catch { /* stockage illisible */ }
-    const refus = d ? this.validate(d) : null, retrouvee = d && !refus;
+    const refus = d ? this.validate(d, { anciens: true }) : null, retrouvee = d && !refus;
     this.db = retrouvee ? d : buildDemo();
     this.reindex();
     if (retrouvee) { await Stockage.copier(this.db); this.enregistrer(); }
@@ -91,15 +94,18 @@ const Store = {
     // Une modification en attente est écrite avant que la page soit quittée ou mise en arrière-plan
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.saveTimer) this.enregistrer(); });
   },
-  /* Vérifie qu'un objet ressemble à une base NetCarto */
-  validate(d) {
+  /* Vérifie qu'un objet ressemble à une base NetCarto. Renvoie le premier défaut, en clair, ou null.
+     anciens : la base est déjà la nôtre (relue du serveur ou du navigateur) ; ses identifiants sans préfixe sont admis.
+     Sinon (fichier importé), seuls ceux que la base en cours contient déjà le sont. */
+  validate(d, { anciens = false } = {}) {
     if (!d || typeof d !== 'object' || !d.meta || d.meta.app !== APP.name) return 'Ce fichier n\'est pas un export NetCarto.';
     if (d.meta.schemaVersion > APP.schemaVersion) return 'Ce fichier vient d\'une version plus récente de NetCarto.';
     // Sections ajoutées après la première version : un fichier plus ancien, qui ne les a pas, reste accepté
     if (d.interventions === undefined) d.interventions = [];
     for (const k of Object.keys(emptyDb())) if (k !== 'meta' && !Array.isArray(d[k])) return `Section « ${k} » absente ou invalide.`;
     // Contrôle du contenu : types, listes fermées, références, unicité (voir forme.js, pendant du schéma du serveur)
-    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'));
+    const connus = !anciens && this.db ? new Set(Object.keys(GENRE).flatMap(k => (this.db[k] || []).filter(e => horsPrefixe(k, e.id)).map(e => k + ' ' + e.id))) : null;
+    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'), anciens ? () => true : (k, id) => connus?.has(k + ' ' + id));
   },
   /* Sauvegarde locale (IndexedDB), avec un court délai pour regrouper les modifications */
   save() {
@@ -131,6 +137,10 @@ const Store = {
     for (const a of I.floorsByBld.values()) a.sort((x, y) => x.level - y.level);
     for (const a of I.devByRack.values()) a.sort((x, y) => y.u - x.u);
     this.idx = I;
+    // Objets créés avant la règle des préfixes : leur genre ne se lit pas dans leur identifiant, on le déclare d'après leur section
+    const hors = new Map();
+    for (const [k, genre] of Object.entries(GENRE)) for (const e of d[k] || []) if (horsPrefixe(k, e.id)) hors.set(e.id, genre);
+    declarerGenres(hors);
     Cache.clear();
   },
   /* Applique une modification : instantané pour l'annulation, mutation, historique, index, sauvegarde, notification */
@@ -148,13 +158,31 @@ const Store = {
       if (this.db.history.length > this.MAX_HISTORY) this.db.history.length = this.MAX_HISTORY;
     }
     this.db.meta.updatedAt = Date.now();
+    this.reindex();
     // L'annulation garde l'écart avec l'état d'avant, pas une copie de toute la base
-    const { changements, retour } = ecartEntre(JSON.parse(snap), this.db);
+    const avant = JSON.parse(snap), { changements, retour } = ecartEntre(avant, this.db);
+    // Aucune saisie ne doit laisser une base que le contrôle refuserait à l'ouverture suivante : ce qui vient d'être créé ou modifié est contrôlé ici
+    const refus = this.defautDe(avant, changements);
+    if (refus) { this.db = avant; this.generation++; this.reindex(); throw new Error(`Saisie refusée — ${refus} Rien n'a été modifié.`); }
     this.undoStack.push({ retour, text, jeton, hid });
     if (this.undoStack.length > this.MAX_UNDO) this.undoStack.shift();
-    this.reindex(); this.save(); this.emit();
+    this.save(); this.emit();
     if (this.mode === 'serveur' && changements.length) Sync.envoyerLot({ type, texte: text || '', changements }).catch(e => this.surRefus(e, jeton));
     return res;
+  },
+  /* Premier défaut des éléments qu'une modification vient de créer ou de changer, ou '' */
+  defautDe(avant, changements) {
+    const I = this.idx, existe = (collections, id) => collections.some(c => (c === 'catalog' ? I.cat.has(id) : I.id.has(id)));
+    const solde = {};
+    for (const ch of changements) {
+      if (ch.op !== 'modifier') solde[ch.collection] = (solde[ch.collection] || 0) + (ch.op === 'creer' ? 1 : -1);
+      if (ch.op === 'supprimer' || ch.collection === 'history') continue;
+      const m = defautSaisie(ch.collection, ch.apres, existe, ch.op === 'creer');
+      if (m) return m;
+    }
+    // Un élément ajouté avec l'identifiant d'un autre échappe au calcul d'écarts : le nombre de lignes le trahit
+    for (const c of Object.keys(CLES)) if (c !== 'history' && this.db[c].length !== (avant[c] || []).length + (solde[c] || 0)) return `section « ${c} » : identifiant en double.`;
+    return '';
   },
   /* Annule la dernière modification */
   undo() {

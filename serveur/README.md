@@ -317,7 +317,8 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 
 À savoir :
 
-- **Identifiants.** C'est le client qui les choisit. Ils sont uniques et commencent par le préfixe de leur famille : `site-`, `bld-`, `flr-`, `room-`, `rack-`, `dev-`, `p-`, `o-` (prise), `cab-` (câble), `cat-` (modèle du catalogue), `int-` (intervention), `h-` (historique). Le serveur refuse une création dont l'identifiant n'a pas le préfixe de sa famille : l'interface reconnaît le genre d'un objet à ce préfixe.
+- **Identifiants.** C'est le client qui les choisit. Ils sont uniques et commencent par le préfixe de leur famille : `site-`, `bld-`, `flr-`, `room-`, `rack-`, `dev-`, `p-`, `o-` (prise), `cab-` (câble), `cat-` (modèle du catalogue), `int-` (intervention), `h-` (historique). Le serveur refuse une création dont l'identifiant n'a pas le préfixe de sa famille : l'interface reconnaît le genre d'un objet à ce préfixe. Un objet créé avant cette règle, sans préfixe, reste lisible, modifiable et supprimable ; le serveur en donne la liste au démarrage.
+- **Historique.** Le serveur ne garde que les 400 lignes les plus récentes de l'historique affiché ; il les élague lui-même. Le journal d'audit, lui, garde tout.
 - **Ports.** Un équipement se crée avec ses ports, un par port du modèle, numérotés par `idx` à partir de 0 et nommés comme sur le modèle (`ports` du catalogue).
 - **Historique.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.

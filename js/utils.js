@@ -38,7 +38,11 @@ let idsAleatoires = false;
 const setRandomIds = v => { idsAleatoires = !!v; };
 const hasard = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
 const nextId = (db, prefix) => (idsAleatoires ? `${prefix}-${hasard()}` : `${prefix}-${(++db.meta.seq).toString(36)}`);
-const typeOf = id => PREFIX_TYPE[String(id).slice(0, String(id).indexOf('-'))];
+/* Genre d'un objet d'après son identifiant (« dev-… » est un équipement). Les objets créés avant la règle des préfixes
+   n'en portent pas : Store.reindex déclare ici leur genre, d'après la section où ils se trouvent. */
+let horsNorme = new Map();
+const declarerGenres = m => { horsNorme = m; };
+const typeOf = id => horsNorme.get(id) || PREFIX_TYPE[String(id).slice(0, String(id).indexOf('-'))];
 /* Couleur plus claire ou plus sombre (f > 0 éclaircit, f < 0 assombrit) */
 function shade(hex, f) {
   const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
@@ -48,4 +52,4 @@ function shade(hex, f) {
 }
 const luminance = hex => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; };
 
-export { $, $$, clamp, csvCell, download, esc, fmtDate, fmtDateTime, fmtSpeed, groupBy, luminance, mulberry32, nextId, norm, pad2, pct, plural, setRandomIds, shade, sum, today, typeOf };
+export { $, $$, clamp, csvCell, download, esc, fmtDate, fmtDateTime, fmtSpeed, groupBy, luminance, mulberry32, nextId, norm, pad2, pct, plural, setRandomIds, shade, sum, today, declarerGenres, typeOf };

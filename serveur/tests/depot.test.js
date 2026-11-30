@@ -161,3 +161,35 @@ test('les données survivent à la fermeture, dans le dossier indiqué', async t
   assert.strictEqual(b.lireBase().devices.length, 102); assert.strictEqual(b.revision(), rev);
   b.fermer();
 });
+
+test('historique : le serveur le borne lui-même à 400 entrées ; deux postes qui retirent la même entrée ancienne ne se gênent pas', async t => {
+  // Audit d'exploitation du 30 novembre 2026 (M01) : chaque poste envoyait la suppression de la plus ancienne entrée ; passé 400 entrées,
+  // le second poste, pas encore relu, supprimait la même et son lot entier — la saisie de l'utilisateur — était refusé.
+  const { depot } = await baseDemo(t);
+  const n = 400 - depot.lister('history').length;
+  depot.appliquerLot({ changements: Array.from({ length: n }, (_, i) => ({ collection: 'history', op: 'creer', cle: 'h-vieux' + i, apres: { id: 'h-vieux' + i, ts: 1000 + i, type: 'edit', text: 'Ancienne action ' + i, ref: null } })) });
+  assert.strictEqual(depot.lister('history').length, 400);
+  const plusAncienne = depot.lister('history').at(-1);
+  assert.strictEqual(plusAncienne.id, 'h-vieux0');
+  // Deux postes partis du même état : chacun modifie SON équipement, ajoute sa ligne d'historique et retire la plus ancienne
+  const [a, b] = depot.lister('devices');
+  const lot = (dev, hid) => ({ changements: [
+    { collection: 'history', op: 'supprimer', cle: plusAncienne.id, avant: plusAncienne },
+    changer('devices', dev, { notes: 'saisie de ' + hid }),
+    { collection: 'history', op: 'creer', cle: hid, apres: { id: hid, ts: Date.now(), type: 'edit', text: 'Modification de ' + dev.hostname, ref: dev.id } }] });
+  depot.appliquerLot(lot(a, 'h-poste1'));
+  assert.doesNotThrow(() => depot.appliquerLot(lot(b, 'h-poste2')), 'le second poste n\'est pas refusé pour une ligne d\'historique déjà retirée');
+  assert.deepStrictEqual([depot.lire('devices', a.id).notes, depot.lire('devices', b.id).notes], ['saisie de h-poste1', 'saisie de h-poste2']);
+  // Un poste qui n'envoie aucune suppression : le serveur élague seul
+  const c = depot.lister('devices')[2];
+  depot.appliquerLot({ changements: [changer('devices', c, { notes: 'x' }), { collection: 'history', op: 'creer', cle: 'h-poste3', apres: { id: 'h-poste3', ts: Date.now() + 1, type: 'edit', text: 'Autre', ref: c.id } }] });
+  const h = depot.lister('history');
+  assert.strictEqual(h.length, 400); assert.strictEqual(h[0].id, 'h-poste3'); assert.ok(!h.some(x => ['h-vieux0', 'h-vieux1', 'h-vieux2'].includes(x.id)), 'les plus anciennes sont parties');
+  // Annulation d'un poste : il supprime sa ligne et recrée celle qu'il avait retirée ; une ligne d'historique déjà là ne fait pas échouer le lot
+  const dernier = h[1];   // h-poste2
+  assert.doesNotThrow(() => depot.appliquerLot({ changements: [{ collection: 'history', op: 'creer', cle: dernier.id, apres: dernier }, { collection: 'history', op: 'supprimer', cle: 'h-jamais-vue', avant: { id: 'h-jamais-vue', ts: 1, type: 'edit', text: '', ref: null } }] }));
+  assert.strictEqual(depot.lister('history').length, 400);
+  // Les autres collections, elles, gardent leur contrôle strict
+  refuse(() => depot.appliquerLot({ changements: [{ collection: 'devices', op: 'supprimer', cle: 'dev-absent', avant: { ...a, id: 'dev-absent' } }] }), 'conflit', /introuvable/);
+});
+

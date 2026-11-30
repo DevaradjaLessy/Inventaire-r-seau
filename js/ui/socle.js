@@ -84,6 +84,9 @@ Store.onSaveError = () => toast('Sauvegarde locale impossible (stockage plein ou
 Sync.surEtat = () => { if (Store.db) renderShell(); };
 Store.onSyncError = e => toast(e.code === 'conflit' ? e.message : e.code === 'reseau' ? e.message : `Modification refusée par le serveur : ${e.message}`, e.code === 'conflit' ? 'warn' : 'err');
 Store.rechargementPermis = () => !Modal.ouverte();
+/* La base du serveur ne passe plus le contrôle (une ligne écrite par un autre outil) : dit une fois, pas à chaque passage de la surveillance */
+let dernierRefus = '';
+Store.onBaseInvalide = m => { if (m === dernierRefus) return; dernierRefus = m; toast(`${m} Cette page n'affiche plus les changements des autres postes : prévenez l'administrateur.`, 'err'); };
 Store.onExternalChange = () => toast('Données mises à jour : un autre poste a modifié la base.', 'ok');
 Store.on(() => { TABS.filter(t => !t.admin).forEach(t => UI.dirty.add(t.id)); renderShell(); renderActive(); });   // l'administration ne dépend pas de la base : elle n'est pas redessinée sous les doigts
 

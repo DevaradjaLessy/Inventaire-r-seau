@@ -72,7 +72,7 @@ function creerSauvegardes({ pilote, controler, dossier, reglages, horloge = () =
     if (!etat.ok) throw new ErreurMetier('regle', `Sauvegarde illisible ou abîmée : elle ne peut pas être restaurée (${etat.erreur}).`);
     const doc = lireSauvegarde(fichier);
     const avant = creer('avant-restauration');
-    const r = depot.remplacerBase(doc, ctx, { action: 'restauration', libelle: `Restauration de la sauvegarde ${nom}` });
+    const r = depot.remplacerBase(doc, ctx, { action: 'restauration', libelle: `Restauration de la sauvegarde ${nom}` }, { anciens: true });
     return { ...r, avant: avant.nom };
   }
   /* Remplacement de toute la base (import d'un fichier, réinitialisation) : l'état en service est copié juste avant.

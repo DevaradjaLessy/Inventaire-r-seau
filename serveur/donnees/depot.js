@@ -3,11 +3,11 @@
 'use strict';
 const { isDeepStrictEqual } = require('util');
 const { ErreurMetier, traduire } = require('./erreurs');
-const { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, ID, versLigne, versObjet, colonnes, colonneCle } = require('./schema');
+const { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, PREFIXES, ID, versLigne, versObjet, colonnes, colonneCle } = require('./schema');
 const { verifier } = require('./regles');
 const { creerComptes } = require('./comptes');
 
-const APP = 'NetCarto', SCHEMA_JSON = 1, MAX_CHANGEMENTS = 50000;
+const APP = 'NetCarto', SCHEMA_JSON = 1, MAX_CHANGEMENTS = 50000, HISTORIQUE_MAX = 400;   // même borne que l'interface (Store.MAX_HISTORY)
 const LIBELLE = { vlans: 'VLAN', sites: 'site', batiments: 'bâtiment', etages: 'étage', pieces: 'pièce', catalogue: 'modèle du catalogue', catalogue_ports: 'groupe de ports', stock: 'ligne de stock', interventions: 'intervention', baies: 'baie', equipements: 'équipement', ports: 'port', prises: 'prise murale', cables: 'câble', journal: 'entrée du journal' };
 
 function creerDepot(pilote, versionSchema) {
@@ -45,8 +45,9 @@ function creerDepot(pilote, versionSchema) {
     for (const c of ORDRE) b[c] = lister(c);
     return b;
   }
-  function inserer(c, o) {
-    const { ligne, filles: fl } = versLigne(c, o), cols = colonnes(c), s = COLLECTIONS[c];
+  /* existant : l'objet était déjà en base (restauration, remplacement par son propre export) ; son identifiant n'est pas rejugé */
+  function inserer(c, o, existant = false) {
+    const { ligne, filles: fl } = versLigne(c, o, existant), cols = colonnes(c), s = COLLECTIONS[c];
     p.lancer(`INSERT INTO ${s.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, cols.map(k => ligne[k]));
     if (fl) ecrireFilles(ligne.id, fl);
   }
@@ -56,7 +57,8 @@ function creerDepot(pilote, versionSchema) {
     for (const f of fl) p.lancer(`INSERT INTO catalogue_ports (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, [id, f.ordre, ...GROUPE.map(g => f[g[1]])]);
   }
   function modifier(c, cle, o) {
-    const { ligne, filles: fl } = versLigne(c, o), s = COLLECTIONS[c], k = colonneCle(c), cols = colonnes(c).filter(x => x !== k);
+    // L'objet existe et sa clé ne change pas : un identifiant créé par une version précédente reste modifiable
+    const { ligne, filles: fl } = versLigne(c, o, true), s = COLLECTIONS[c], k = colonneCle(c), cols = colonnes(c).filter(x => x !== k);
     p.lancer(`UPDATE ${s.table} SET ${cols.map(x => x + ' = ?').join(', ')} WHERE ${k} = ?`, [...cols.map(x => ligne[x]), cle]);
     if (fl) ecrireFilles(cle, fl);
   }
@@ -85,6 +87,9 @@ function creerDepot(pilote, versionSchema) {
         const c = ch.collection, s = spec(c), cle = cleValide(c, ch.cle), qui = `${LIBELLE[s.table]} ${nomDe(c, ch.apres || ch.avant)}`;
         const courant = lire(c, cle);
         touchees.add(c);
+        // Historique affiché dans l'interface : chaque poste y ajoute sa ligne et retirait la plus ancienne. Deux postes partis du même état
+        // envoient donc les mêmes retraits : une ligne déjà partie, ou déjà là, n'est pas un conflit — sans quoi la saisie entière serait refusée.
+        if (c === 'history' && ((ch.op === 'supprimer' && !courant) || (ch.op === 'creer' && courant))) continue;
         if (ch.op === 'creer') {
           if (courant) throw new ErreurMetier('conflit', `Cet élément existe déjà : ${qui}.`);
           if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé ne correspond pas à l'objet à créer.`);
@@ -100,6 +105,7 @@ function creerDepot(pilote, versionSchema) {
         // Journal d'audit : valeur avant et après (l'historique affiché dans l'interface n'y est pas recopié)
         if (c !== 'history') tracer(ctx, ch.op, c, cle, String(nomDe(c, ch.apres || ch.avant)), ch.op === 'creer' ? null : courant, ch.op === 'supprimer' ? null : ch.apres, r);
       }
+      if (touchees.has('history')) elaguerHistorique();
       ecrire(() => controler(touchees));
       // Ligne de synthèse : le libellé que l'interface donne à l'opération (« Remplacement de… »), écrite en dernier pour être lue en premier
       const titre = lot.changements.find(ch => ch.collection === 'history' && ch.op === 'creer')?.apres?.text, n = lot.changements.filter(ch => ch.collection !== 'history').length;
@@ -109,17 +115,28 @@ function creerDepot(pilote, versionSchema) {
     });
   }
   /* Remplace toute la base par un document JSON (import, réinitialisation), tout ou rien */
-  function remplacerBase(doc, ctx = null, trace = { action: 'remplacement', libelle: 'Remplacement de toute la base' }) {
+  /* Le serveur borne lui-même l'historique affiché : les postes n'ont pas à s'accorder sur la ligne à retirer */
+  function elaguerHistorique() { p.lancer('DELETE FROM journal WHERE rowid NOT IN (SELECT rowid FROM journal ORDER BY date DESC, rowid DESC LIMIT ?)', [HISTORIQUE_MAX]); }
+  /* Identifiants qui ne portent pas le préfixe de leur collection : créés avant que la règle existe. Ils restent utilisables. */
+  function identifiantsHorsNorme() {
+    const liste = [];
+    for (const c of ORDRE) if (PREFIXES[c]) for (const l of p.tous(`SELECT id FROM ${COLLECTIONS[c].table} WHERE substr(id, 1, ?) <> ? ORDER BY rowid`, [PREFIXES[c].length + 1, PREFIXES[c] + '-'])) liste.push({ collection: c, id: l.id });
+    return liste;
+  }
+  /* options.anciens : le document vient d'une sauvegarde de cette base ; aucun identifiant n'est rejugé.
+     Sinon, seuls les identifiants déjà en base avant le remplacement sont admis sans préfixe. */
+  function remplacerBase(doc, ctx = null, trace = { action: 'remplacement', libelle: 'Remplacement de toute la base' }, { anciens = false } = {}) {
     if (!doc || typeof doc !== 'object' || !doc.meta || doc.meta.app !== APP) throw new ErreurMetier('invalide', 'Ce document n\'est pas une base NetCarto.');
     // Un export plus ancien n'a pas les sections ajoutées depuis : elles valent une liste vide
     for (const c of FACULTATIVES) if (doc[c] === undefined) doc = { ...doc, [c]: [] };
     for (const c of ORDRE) if (!Array.isArray(doc[c])) throw new ErreurMetier('invalide', `Section « ${c} » absente ou invalide.`);
     return p.transaction(() => {
+      const connus = new Set(anciens ? [] : identifiantsHorsNorme().map(x => x.collection + ' ' + x.id));
       for (const c of [...ORDRE].reverse()) p.lancer(`DELETE FROM ${COLLECTIONS[c].table}`);
       for (const c of ORDRE) {
         // Le journal est fourni du plus récent au plus ancien : on l'écrit dans l'ordre chronologique
         const liste = c === 'history' ? [...doc[c]].reverse() : doc[c];
-        liste.forEach((o, i) => ecrire(() => inserer(c, o), `${LIBELLE[COLLECTIONS[c].table]} n° ${i + 1} : ${nomDe(c, o)}`));
+        liste.forEach((o, i) => ecrire(() => inserer(c, o, anciens || connus.has(c + ' ' + o?.id)), `${LIBELLE[COLLECTIONS[c].table]} n° ${i + 1} : ${nomDe(c, o)}`));
       }
       ecrire(() => controler(null));
       const r = revision() + 1;
@@ -138,6 +155,6 @@ function creerDepot(pilote, versionSchema) {
     });
     return true;
   }
-  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, initialiser, revision, versionSchema: () => versionSchema, estVide: () => !p.un('SELECT 1 AS x FROM sites LIMIT 1'), sain: () => p.un('SELECT 1 AS ok').ok === 1, fermer: () => p.fermer() };
+  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, identifiantsHorsNorme, initialiser, revision, versionSchema: () => versionSchema, estVide: () => !p.un('SELECT 1 AS x FROM sites LIMIT 1'), sain: () => p.un('SELECT 1 AS ok').ok === 1, fermer: () => p.fermer() };
 }
 module.exports = { creerDepot };
