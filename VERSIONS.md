@@ -2,6 +2,21 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.20.1 — 1er décembre 2026
+
+Supervision SNMP confrontée à des relevés pris sur de vrais Juniper (EX4600 en pile, QFX5100, MX, SRX), rejoués localement. Le schéma de la base ne change pas.
+
+**Corrigé**
+
+- Voisins LLDP et adresses MAC perdus quand le switch les rattache à l'unité logique d'un port (`ge-0/0/0.0`) : ils reviennent au port physique.
+- Port du voisin affiché comme un numéro (« 612 ») entre deux Juniper : c'est maintenant son nom (`ge-0/1/2`), lu dans la description du port.
+- Interfaces internes de Junos (`bme0`, `vlan`, `vme`, `jsrv`) comptées comme des ports du switch.
+- Famille du voisin mal déduite quand l'agent rend ses capacités en texte.
+
+**Ajouté**
+
+- Un rejoueur de relevés SNMP (`connecteurs/tests/rejoueur-snmprec.js`) et un essai qui passe la source SNMP contre un dossier de relevés réels (`installation/tests/snmp-releves.test.js`).
+
 ## 0.20.0 — 1er décembre 2026
 
 Première version numérotée de façon suivie. Elle réunit les corrections des deux audits du 30 novembre 2026 (`SECURITE.md`, sections 11 et 12).

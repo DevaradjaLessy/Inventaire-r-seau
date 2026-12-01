@@ -457,10 +457,12 @@ function agentSimple(port, nom) {
 async function liaisonLente(portAgent, retard) {
   const dgram = require('dgram'), devant = dgram.createSocket('udp4'), derriere = dgram.createSocket('udp4'), etat = { coupe: false };
   let client = null;
-  devant.on('message', (m, de) => { client = de; if (!etat.coupe) setTimeout(() => derriere.send(m, portAgent, '127.0.0.1', () => {}), retard); });
-  derriere.on('message', m => { if (client && !etat.coupe) devant.send(m, client.port, client.address, () => {}); });
+  // Un envoi retardé peut arriver après la fermeture de la liaison : il est alors abandonné, sans erreur
+  const envoyer = (prise, ...args) => { if (!etat.fermee) { try { prise.send(...args, () => {}); } catch { /* liaison fermée entre-temps */ } } };
+  devant.on('message', (m, de) => { client = de; if (!etat.coupe) setTimeout(() => envoyer(derriere, m, portAgent, '127.0.0.1'), retard); });
+  derriere.on('message', m => { if (client && !etat.coupe) envoyer(devant, m, client.port, client.address); });
   await new Promise(ok => devant.bind(0, '127.0.0.1', ok)); await new Promise(ok => derriere.bind(0, '127.0.0.1', ok));
-  return { port: devant.address().port, etat, fermer() { devant.close(); derriere.close(); } };
+  return { port: devant.address().port, etat, fermer() { etat.fermee = true; devant.close(); derriere.close(); } };
 }
 test('SNMP : un relevé sans réponse ne suffit pas à déclarer un switch en panne ; deux de suite, oui ; dès qu\'il répond, le compte repart', async () => {
   // Audit d'exploitation (S01) : 3 % de paquets perdus suffisaient à faire clignoter des alertes « Injoignable » sur des switchs sains
@@ -531,6 +533,31 @@ test('Réglages : une faute dans la configuration de la supervision est refusée
   // Une configuration juste passe, commentaires compris (clés qui commencent par « _ »)
   const r = creerReleveur([{ ...ok, _note: 'switchs du bâtiment A', lldp: false, macs: false, seuilErreurs: 5, echecsAvantPanne: 3, budgetEquipementMs: 10000 }, { type: 'zabbix', url: 'https://zabbix.exemple.interne', apiToken: 'env:ZBX', groupes: ['Switchs'], ageMaxMinutes: 30 }, { type: 'prtg', url: 'https://prtg.exemple.interne', username: 'lecteur', passhash: 'env:PRTG' }, { type: 'json', url: 'https://outil.exemple.interne/etat', jeton: 'env:J' }, { type: 'simulation', devices: [] }], () => {});
   assert.strictEqual(r.nombre, 5);
+});
+test('SNMP : relevé rejoué d\'un switch de la famille Junos — unités logiques, interfaces internes, agrégat, voisins et adresses rattachés au port physique', async () => {
+  // Les relevés SNMP de vrais Juniper (EX4600, QFX5100, SRX) ont montré trois défauts que les agents simulés ne pouvaient pas révéler :
+  // voisins et adresses rattachés par le switch à l'unité logique (« ge-0/0/0.0 ») et donc perdus ; port du voisin annoncé par un numéro,
+  // son nom étant dans la description ; interfaces internes (« bme0 », « vlan ») comptées comme des ports. Ce relevé-ci est fictif, de même structure.
+  const { rejouer } = require('./rejoueur-snmprec');
+  const r = await rejouer(require('path').join(__dirname, 'releves', 'junos-fictif.snmprec'), { communaute: 'essai' });
+  try {
+    const src = require('../sources/snmp')({ type: 'snmp', community: 'essai', timeoutMs: 1500, devices: [{ ip: '127.0.0.1', port: r.port }] });
+    const [d] = await src.relever();
+    assert.deepStrictEqual([d.state, d.hostname, d.message], ['up', 'SW-JUNOS-EXEMPLE', '']);
+    // Ports physiques seulement : ni unité logique, ni agrégat (ae0), ni bouclage, ni interface interne de Junos (bme0, vlan). Le port de gestion me0 est un vrai port.
+    assert.deepStrictEqual(d.ports.map(p => [p.name, p.status, p.speedMbps]), [['ge-0/0/0', 'up', 1000], ['ge-0/0/1', 'up', 1000], ['ge-0/0/2', 'down', 1000], ['ge-0/0/3', 'disabled', 1000], ['ge-1/0/0', 'up', 1000], ['me0', 'up', 1000], ['xe-0/1/0', 'up', 10000]]);
+    const port = n => d.ports.find(p => p.name === n);
+    // Adresses MAC : le port du pont désigne l'unité logique ; l'adresse revient au port physique. Celles de l'agrégat et du port « 0 » ne sont attribuées à personne.
+    assert.deepStrictEqual([port('ge-0/0/0').macs, port('ge-0/0/1').macs, port('ge-1/0/0').macs, port('ge-1/0/0').macCount], [['02:00:00:00:00:01'], ['02:00:00:00:00:02'], ['02:00:00:00:00:09'], 1]);
+    assert.strictEqual(d.ports.reduce((n, p) => n + (p.macCount || 0), 0), 3);
+    // Voisins : rattachés au port physique ; le port distant est son nom quand le voisin ne donne qu'un numéro ; la famille vient des capacités
+    assert.deepStrictEqual(port('ge-0/0/0').voisin, { nom: 'TEL-EXEMPLE-01', port: 'Port 1', description: 'Telephone IP fictif', famille: 'phone' });
+    assert.deepStrictEqual(port('xe-0/1/0').voisin, { nom: 'SW-COEUR-EXEMPLE', port: 'ge-0/1/2', description: 'Commutateur de coeur fictif', famille: 'switch' });
+    assert.strictEqual(d.ports.filter(p => p.voisin).length, 2);
+    // Le rejoueur répond comme un agent : mauvaise communauté, silence
+    const refuse = require('../sources/snmp')({ type: 'snmp', community: 'autre', timeoutMs: 200, echecsAvantPanne: 1, devices: [{ ip: '127.0.0.1', port: r.port }] });
+    assert.strictEqual((await refuse.relever())[0].state, 'down');
+  } finally { await r.fermer(); }
 });
 test('Relais : API en lecture seule, jeton et CORS', async () => {
   const r = demarrer({ port: 18787, webRoot: require('path').join(__dirname, '..', '..'), token: 'secret-test', corsOrigins: ['http://netcarto.test'], sources: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] }, () => {});

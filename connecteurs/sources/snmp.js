@@ -16,7 +16,11 @@
    lldp (true par défaut ; false pour ne pas lire les voisins).
    Ce que la source ne remonte pas : la puissance PoE par port et le VLAN, qui ne sont pas dans une MIB commune à toutes les marques.
 
-   À VÉRIFIER SUR VOS ÉQUIPEMENTS : validé contre un agent SNMP simulé, pas sur du matériel réel. */
+   Sur Junos, la table de commutation et LLDP désignent souvent l'unité logique d'un port (« ge-0/0/0.0 ») : ce qui lui est rattaché
+   est rendu à son port physique. Les interfaces internes (bme0, vlan, vme, jsrv) ne sont pas des ports.
+
+   À VÉRIFIER SUR VOS ÉQUIPEMENTS : validé contre un agent net-snmp réel et contre des relevés de vrais Juniper rejoués
+   (EX4600 en pile, QFX5100, MX, SRX ; voir installation/tests/snmp-releves.test.js), pas encore sur votre propre matériel. */
 'use strict';
 const { secret } = require('../lib/contrat');
 
@@ -30,10 +34,15 @@ const OID = {
   ifHCInOctets: '1.3.6.1.2.1.31.1.1.1.6', ifHCOutOctets: '1.3.6.1.2.1.31.1.1.1.10',
   // LLDP (LLDP-MIB, norme IEEE 802.1AB) : ce que l'appareil branché annonce de lui-même. Voisins indexés par (horodatage, port local, rang).
   lldpLocPortId: '1.0.8802.1.1.2.1.3.7.1.3', lldpLocPortDesc: '1.0.8802.1.1.2.1.3.7.1.4',
+  lldpRemPortIdSubtype: '1.0.8802.1.1.2.1.4.1.1.6', lldpRemPortDesc: '1.0.8802.1.1.2.1.4.1.1.8',
   lldpRemPortId: '1.0.8802.1.1.2.1.4.1.1.7', lldpRemSysName: '1.0.8802.1.1.2.1.4.1.1.9', lldpRemSysDesc: '1.0.8802.1.1.2.1.4.1.1.10', lldpRemSysCapEnabled: '1.0.8802.1.1.2.1.4.1.1.12',
 };
 const big = v => (Buffer.isBuffer(v) ? BigInt('0x' + (v.toString('hex') || '0')) : BigInt(v || 0));
 const ETHERNET = new Set([6, 62, 69, 117]);   // ifType : ethernetCsmacd, fastEther, fastEtherFX, gigabitEthernet
+/* Interfaces internes de Junos que le système déclare de type Ethernet sans qu'elles soient des ports : pont de gestion interne (bme0),
+   interface de routage des VLAN des anciens EX (vlan), gestion virtuelle d'une pile (vme), service interne (jsrv).
+   Les ports de gestion (me0, em0, fxp0) sont de vrais ports : ils restent. Relevé sur de vrais EX4600, QFX5100 et SRX. */
+const INTERNES = /^(bme\d+|vlan|vme|jsrv)$/i;
 /* Texte lisible d'une valeur SNMP : un identifiant binaire de six octets est une adresse MAC */
 function lisible(v) {
   if (v === null || v === undefined) return '';
@@ -45,7 +54,9 @@ function lisible(v) {
 /* Famille d'un voisin d'après ses capacités actives (LldpSystemCapabilitiesMap : bit de poids fort en premier —
    autre, répéteur, pont, borne Wi-Fi, routeur, téléphone, câble, poste). Un téléphone ou une borne ont souvent aussi le bit « pont ». */
 function familleLldp(v) {
-  const o = Buffer.isBuffer(v) && v.length ? v[0] : 0;
+  let o = Buffer.isBuffer(v) && v.length ? v[0] : 0;
+  // Certains agents rendent ce champ de bits en texte (« 28 00 », « 28 2 4 ») : le premier octet est alors écrit en hexadécimal
+  if (Buffer.isBuffer(v) && v.length > 2) { const t = v.toString('latin1'); if (/^[0-9a-f]{2}( |$)/i.test(t)) o = parseInt(t.slice(0, 2), 16); }
   return o & 0x04 ? 'phone' : o & 0x10 ? 'ap' : o & 0x20 ? 'switch' : o & 0x08 ? 'router' : o & 0x01 ? 'poste' : '';
 }
 const MACS_MAX = 8;                           // au-delà, le port mène à un autre switch : on garde le nombre, pas la liste
@@ -138,23 +149,29 @@ module.exports = function creer(cfg) {
       vivant = true;   // il a répondu : quoi qu'il arrive ensuite, il n'est pas éteint
       const [nom, admin, oper, vitesse, entree, sortie] = await Promise.all([OID.ifName, OID.ifAdminStatus, OID.ifOperStatus, OID.ifHighSpeed, OID.ifHCInOctets, OID.ifHCOutOctets].map(o => colonne(s, o)));
       const [type, errIn, errOut] = await Promise.all([OID.ifType, OID.ifInErrors, OID.ifOutErrors].map(o => facultative(s, o)));
+      // Sur Junos (et d'autres), la table de commutation et LLDP désignent souvent l'unité logique d'un port (« ge-0/0/0.0 ») et non le port
+      // lui-même. L'unité n'est pas gardée comme port : ce qui lui est rattaché revient à son port physique, retrouvé par son nom.
+      const parNom = new Map([...nom].map(([i, n]) => [String(n).toLowerCase(), i]));
+      const physique = i => { const m = /^(.+)\.\d+$/.exec(String(nom.get(String(i)) ?? '')); return m && parNom.has(m[1].toLowerCase()) ? parNom.get(m[1].toLowerCase()) : String(i); };
       let macs = new Map(); macs.total = new Map();
       if (cfg.macs !== false) {
         const base = await facultative(s, OID.dot1dBasePortIfIndex);
+        for (const [p, i] of base) base.set(p, physique(i));
         if (base.size) { let fdb = await facultative(s, OID.dot1qTpFdbPort); if (!fdb.size) fdb = await facultative(s, OID.dot1dTpFdbPort); macs = macsParPort(fdb, base); }
       }
       // Voisins annoncés (LLDP). Le numéro de port local de LLDP n'est pas toujours l'index d'interface : le port est retrouvé
       // par son nom (description ou identifiant du port local), puis par un identifiant qui serait l'index, puis par le numéro lui-même.
       const voisins = new Map();
       if (cfg.lldp !== false) {
-        const [rNom, rPort, rDesc, rCap] = await Promise.all([OID.lldpRemSysName, OID.lldpRemPortId, OID.lldpRemSysDesc, OID.lldpRemSysCapEnabled].map(o => facultative(s, o)));
+        const [rNom, rPort, rDesc, rCap, rSous, rPortDesc] = await Promise.all([OID.lldpRemSysName, OID.lldpRemPortId, OID.lldpRemSysDesc, OID.lldpRemSysCapEnabled, OID.lldpRemPortIdSubtype, OID.lldpRemPortDesc].map(o => facultative(s, o)));
         if (rNom.size || rDesc.size) {
           const [lId, lDesc] = await Promise.all([OID.lldpLocPortId, OID.lldpLocPortDesc].map(o => facultative(s, o)));
-          const parNom = new Map([...nom].map(([i, n]) => [String(n).toLowerCase(), i]));
           const interfaceDe = num => { for (const v of [lDesc.get(num), lId.get(num)]) { const t = lisible(v).toLowerCase(); if (t && parNom.has(t)) return parNom.get(t); } const id = lisible(lId.get(num)); return nom.has(id) ? id : nom.has(num) ? num : null; };
           for (const indice of new Set([...rNom.keys(), ...rDesc.keys()])) {
-            const i = interfaceDe(String(indice).split('.')[1]); if (i === null || voisins.has(i)) continue;
-            voisins.set(i, { nom: lisible(rNom.get(indice)), port: lisible(rPort.get(indice)), description: lisible(rDesc.get(indice)), famille: familleLldp(rCap.get(indice)) });
+            const trouvee = interfaceDe(String(indice).split('.')[1]), i = trouvee === null ? null : physique(trouvee); if (i === null || voisins.has(i)) continue;
+            // Port du voisin : un Juniper annonce un simple numéro (identifiant « local », sous-type 7) ; le nom du port est alors dans sa description
+            const idPort = lisible(rPort.get(indice)), descPort = lisible(rPortDesc.get(indice)), portVoisin = descPort && (+rSous.get(indice) === 7 || /^\d+$/.test(idPort)) ? descPort : idPort;
+            voisins.set(i, { nom: lisible(rNom.get(indice)), port: portVoisin, description: lisible(rDesc.get(indice)), famille: familleLldp(rCap.get(indice)) });
           }
         }
       }
@@ -167,7 +184,7 @@ module.exports = function creer(cfg) {
         const name = String(n), a = +admin.get(i), o = +oper.get(i);
         // Ports physiques seulement : type Ethernet quand l'équipement le donne, et jamais une unité logique (« ge-0/0/0.0 »)
         if (type.size && !ETHERNET.has(+type.get(i))) continue;
-        if (/\.\d+$/.test(name)) continue;
+        if (/\.\d+$/.test(name) || INTERNES.test(name)) continue;
         const cIn = big(entree.get(i)), cOut = big(sortie.get(i)), cErr = errIn.has(i) || errOut.has(i) ? big(errIn.get(i)) + big(errOut.get(i)) : null;
         courant.c.set(i, [cIn, cOut, cErr]);
         let inMbps = null, outMbps = null;
