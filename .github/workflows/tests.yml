@@ -76,7 +76,10 @@ jobs:
       - name: Navigateur d'essai
         working-directory: tests
         run: npx playwright install --with-deps chromium
+      # En cas d'échec, le message complet est affiché : sans lui, on ne sait pas quelle vérification a cédé
       - name: Scénarios d'interface
+        env:
+          NETCARTO_TEST_DETAIL: 1
         run: npm test --prefix tests
 
   installation:

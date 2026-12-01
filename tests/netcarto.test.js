@@ -411,8 +411,10 @@ test('Baie 3D : la molette zoome vers l\'endroit visé, sans traverser la façad
   const apres = await etat(), rapport = apres.hauteurBaie / avant.hauteurBaie;
   assert.ok(rapport > 1.05 && rapport < 1.5, `40 petits mouvements de pavé tactile = un zoom doux (×${rapport.toFixed(2)})`);
   // Le bouton « Cadrer » ramène la vue d'ensemble
-  await page.click('[data-act=r3d-fit]'); await page.waitForTimeout(800);
-  const cadre = await etat();
+  // La caméra y revient par un mouvement animé : on attend qu'elle soit arrivée, pas une durée fixe (la machine de GitHub est plus lente)
+  await page.click('[data-act=r3d-fit]');
+  let cadre = null;
+  for (let i = 0; i < 40; i++) { await page.waitForTimeout(200); cadre = await etat(); if (Math.abs(cadre.hauteurBaie - depart.hauteurBaie) < depart.hauteurBaie * 0.08) break; }
   assert.ok(Math.abs(cadre.hauteurBaie - depart.hauteurBaie) < depart.hauteurBaie * 0.08, 'le cadrage revient à la vue d\'ensemble');
 });
 test('Baie 3D : en arrivant sur une baie par un équipement, la vue se rapproche de lui ; un clic dans la vue ne la déplace pas', async page => {
@@ -1170,7 +1172,9 @@ test('Vue 3D en intervention : port choisi isolé et étiqueté, pannes signalé
   await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
   assert.strictEqual(await page.evaluate(() => NetCarto.Store.idx.id.get(NetCarto.Carto.sel).name), 'Gi1/0/9');
   // Vue de face, bien droite ; bouton « Tous les cordons » pour revoir l'ensemble sans perdre le port
-  await page.click('[data-act=r3d-face]'); await page.waitForTimeout(700); assert.ok(Math.abs((await V()).x) < 0.02, 'caméra dans l\'axe');
+  await page.click('[data-act=r3d-face]');
+  for (let i = 0; i < 40 && Math.abs((await V()).x) >= 0.02; i++) await page.waitForTimeout(200);   // mouvement animé : on attend l'arrivée
+  assert.ok(Math.abs((await V()).x) < 0.02, 'caméra dans l\'axe');
   await page.click('[data-act=r3d-isoler]'); assert.strictEqual((await V()).fantomes, 0);
   await page.click('[data-act=r3d-isoler]'); assert.ok((await V()).fantomes > 20);
   // Sélection de la baie : tous les cordons reviennent, l'étiquette disparaît
@@ -1269,7 +1273,9 @@ test('Historique : filtre par texte et par type, retour à l\'état d\'avant une
 });
 
 /* ---------- Sauvegarde locale du mode démonstration ---------- */
-const recharger = async page => { await page.waitForTimeout(600); await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db); };
+/* Recharge la page une fois la base écrite dans le navigateur. Attendre une durée fixe ne suffisait pas sur une machine lente
+   (premier passage des tests sur GitHub) : on attend l'écriture elle-même. */
+const recharger = async page => { await page.waitForTimeout(400); await page.evaluate(() => NetCarto.Store.enregistrer()); await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db); };
 test('Sauvegarde locale : base gardée dans IndexedDB, anciennes données reprises, grand fond de plan accepté', async page => {
   // Données laissées par une ancienne version dans localStorage : elles sont reprises puis déplacées
   await page.evaluate(() => { const d = JSON.parse(JSON.stringify(NetCarto.Store.db)); d.devices[0].hostname = 'ANCIEN-STOCKAGE'; localStorage.setItem('netcarto:db:v1', JSON.stringify(d)); return indexedDB.deleteDatabase('netcarto'); });
