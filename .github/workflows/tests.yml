@@ -1,6 +1,7 @@
-# Tests lancés par GitHub à chaque envoi de code : serveur, campagne d'attaques, supervision.
-# La suite d'interface (Chromium, 15 à 20 minutes) et les essais d'installation (Docker) se lancent à la main :
-# voir CLAUDE.md. Les actions sont désignées par leur commit, tenu à jour par Dependabot.
+# Tests lancés par GitHub à chaque envoi de code : serveur, campagne d'attaques, supervision, interface (Chromium, 20 à 30 minutes)
+# et installation (image Docker, script Debian avec systemd, agent SNMP réel). Les essais contre Zabbix, un serveur de messagerie
+# ou un switch réels demandent un serveur d'essai : ils sont ignorés ici (voir CLAUDE.md).
+# Les actions sont désignées par leur commit, tenu à jour par Dependabot.
 name: Tests
 
 on:
@@ -26,7 +27,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Dépendances
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
@@ -50,8 +51,55 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Dépendances
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
       - name: Tests de la supervision
         run: npm test --prefix connecteurs
+
+  interface:
+    name: Interface (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Dépendances
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
+          npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tests
+      - name: Navigateur d'essai
+        working-directory: tests
+        run: npx playwright install --with-deps chromium
+      - name: Scénarios d'interface
+        run: npm test --prefix tests
+
+  installation:
+    name: Installation (Docker, Debian, agent SNMP réel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Dépendances
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
+          npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
+      # Un véritable agent SNMP sur la machine d'essai : l'essai le lance lui-même, sur son propre port
+      - name: Agent SNMP d'essai
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends snmpd
+          sudo systemctl disable --now snmpd
+      - name: Essais d'installation
+        run: node --test --test-concurrency=1 "installation/tests/*.test.js"
+

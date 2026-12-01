@@ -1,5 +1,7 @@
 /* Configuration et constantes : couleurs, états, VLAN, catégories, types de câble. */
-const APP = { name: 'NetCarto', version: '1.0', schemaVersion: 1, storageKey: 'netcarto:db:v1' };
+/* version : LE numéro de version de NetCarto. Le serveur, la supervision, l'image Docker et les notes de version (VERSIONS.md) portent le même :
+   un essai du serveur le vérifie. À relever à chaque livraison. */
+const APP = { name: 'NetCarto', version: '0.20.0', schemaVersion: 1, storageKey: 'netcarto:db:v1' };
 
 /* Palette de statut (réservée : ne pas l'utiliser pour autre chose) */
 const COL = { up: '#0ca30c', warn: '#fab219', serious: '#ec835a', crit: '#d03b3b', down: '#6b7a8c', dis: '#3b4656', accent: '#38bdf8' };

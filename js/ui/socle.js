@@ -84,6 +84,7 @@ Store.onSaveError = () => toast('Sauvegarde locale impossible (stockage plein ou
 Sync.surEtat = () => { if (Store.db) renderShell(); };
 Store.onSyncError = e => toast(e.code === 'conflit' ? e.message : e.code === 'reseau' ? e.message : `Modification refusée par le serveur : ${e.message}`, e.code === 'conflit' ? 'warn' : 'err');
 Store.rechargementPermis = () => !Modal.ouverte();
+Sync.surNouvelleVersion = v => toast(`Le serveur NetCarto a été mis à jour (version ${v}). Rechargez la page pour utiliser la nouvelle interface.`, 'warn', { label: 'Recharger', fn: () => location.reload() }, true);
 /* La base du serveur ne passe plus le contrôle (une ligne écrite par un autre outil) : dit une fois, pas à chaque passage de la surveillance */
 let dernierRefus = '';
 Store.onBaseInvalide = m => { if (m === dernierRefus) return; dernierRefus = m; toast(`${m} Cette page n'affiche plus les changements des autres postes : prévenez l'administrateur.`, 'err'); };
@@ -91,14 +92,15 @@ Store.onExternalChange = () => toast('Données mises à jour : un autre poste a 
 Store.on(() => { TABS.filter(t => !t.admin).forEach(t => UI.dirty.add(t.id)); renderShell(); renderActive(); });   // l'administration ne dépend pas de la base : elle n'est pas redessinée sous les doigts
 
 /* --- Notifications --- */
-function toast(msg, kind = 'ok', action = null) {
+/* fixe : la notification reste jusqu'à ce qu'on agisse (avis qui ne doit pas passer inaperçu) */
+function toast(msg, kind = 'ok', action = null, fixe = false) {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
   if (kind === 'err') el.setAttribute('role', 'alert');   // une erreur est annoncée tout de suite par un lecteur d'écran
   el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button class="btn sm">${esc(action.label)}</button>` : ''}`;
   if (action) el.querySelector('button').onclick = () => { action.fn(); el.remove(); };
   $('#toasts').appendChild(el);
-  setTimeout(() => el.remove(), action ? 7000 : 4200);
+  if (!fixe) setTimeout(() => el.remove(), action ? 7000 : 4200);
 }
 /* Exécute une action et affiche l'erreur éventuelle au lieu de planter */
 function run(fn) {

@@ -7,7 +7,7 @@ Il n'y a rien d'autre à installer : le moteur SQLite est intégré à Node.js.
 
 ## Lancer le serveur
 
-Il faut Node.js 22.23.5 ou plus récent. NetCarto fonctionne dès la version 22.5, mais les versions intermédiaires ont des failles de sécurité corrigées depuis : le minimum demandé suit la dernière version de sécurité de la branche 22.
+Il faut Node.js 26.13.1 ou plus récent. La branche 26 est maintenue jusqu'en avril 2029 ; le minimum demandé suit sa dernière version de sécurité. Les scripts d'installation et l'image Docker apportent leur propre Node.js : vous n'avez à vous en occuper que pour lancer le serveur à la main.
 
 ```bash
 cd serveur
@@ -90,7 +90,7 @@ Le bouton à votre nom (en haut à droite) ouvre : *Changer mon mot de passe*, *
 ### Accès perdu, ou compte à créer sans passer par la page
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js compte alice --role administrateur
+node netcarto.js compte alice --role administrateur
 ```
 
 La commande crée le compte ; s'il existe déjà, elle change son mot de passe et le déverrouille. Le mot de passe est demandé au clavier, sans s'afficher. Ajoutez `--config` ou `--donnees` si vous n'utilisez pas les réglages par défaut.
@@ -118,7 +118,7 @@ Sans fichier, le serveur écoute sur `127.0.0.1:8443` (ce poste seulement) et ra
 Pour changer cela, copiez `netcarto.exemple.toml`, adaptez-le, puis :
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js --config netcarto.toml
+node netcarto.js --config netcarto.toml
 ```
 
 | Réglage | Fichier TOML | Variable | Argument |
@@ -196,11 +196,11 @@ Une sauvegarde contient toute la base, y compris les empreintes des mots de pass
 **Restaurer toute la base** (panne, changement de machine), comptes et journal d'audit compris : arrêtez le serveur, puis
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js sauvegardes
+node netcarto.js sauvegardes
 ```
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js restaurer netcarto-2026-01-15_023000-auto.sqlite
+node netcarto.js restaurer netcarto-2026-01-15_023000-auto.sqlite
 ```
 
 La commande accepte un nom de la liste ou le chemin d'un fichier. Elle refuse de s'exécuter si le serveur tourne, et ne touche à rien si la sauvegarde est abîmée.
@@ -212,7 +212,7 @@ Le serveur signale qu'il tourne par un fichier témoin, `netcarto.verrou`, dans 
 - dans ce même cas, la commande `restaurer` refuse tant que le témoin a moins de 90 secondes. Si vous êtes certain que rien ne tourne, `restaurer <fichier> --forcer` passe outre. Pour une copie immédiate, serveur en marche ou non :
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js sauvegarde
+node netcarto.js sauvegarde
 ```
 
 Ajoutez `--config` ou `--donnees` à ces commandes si vous n'utilisez pas les réglages par défaut.
@@ -220,7 +220,7 @@ Ajoutez `--config` ou `--donnees` à ces commandes si vous n'utilisez pas les r�
 ## Surveiller le serveur
 
 ```bash
-node --disable-warning=ExperimentalWarning netcarto.js sante
+node netcarto.js sante
 ```
 
 La commande interroge le serveur de ce poste et se termine avec le code 0 s'il peut servir, 1 sinon. En HTTPS, elle n'accepte que le certificat du serveur lui-même. Docker s'en sert pour son contrôle de santé.

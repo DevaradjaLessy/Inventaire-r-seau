@@ -12,7 +12,7 @@
 # et l'ancienne version est remise en place si la nouvelle ne démarre pas.
 #
 # Options :
-#   --node <archive>   utilise cette archive Node.js (node-v22.x-linux-x64.tar.gz, prise sur nodejs.org) au lieu de la télécharger
+#   --node <archive>   utilise cette archive Node.js (node-v26.x.y-linux-x64.tar.gz, prise sur nodejs.org) au lieu de la télécharger
 #   --somme <sha256>   somme de contrôle attendue de l'archive donnée par --node (colonne de gauche de SHASUMS256.txt, sur nodejs.org) :
 #                      l'installation s'arrête si l'archive ne lui correspond pas
 #   --hors-ligne       ne télécharge rien : demande --node, et les dépendances déjà présentes dans la copie du dépôt
@@ -67,12 +67,20 @@ if [ "$HORS_LIGNE" = oui ]; then
   for partie in serveur connecteurs; do
     [ -d "$SOURCE/$partie/node_modules" ] || echec "hors ligne, les dépendances doivent déjà être dans $SOURCE/$partie/node_modules (lancez « npm ci --omit=dev » dans $partie/ sur un poste relié à Internet, puis recopiez le dépôt)."
   done
-elif [ -z "$ARCHIVE_NODE" ] && { ! command -v curl >/dev/null 2>&1 || [ ! -e /etc/ssl/certs/ca-certificates.crt ]; }; then
-  etape "Outils nécessaires"
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq
-  apt-get install -y -qq --no-install-recommends ca-certificates curl >/dev/null
-  dire "curl et certificats installés."
+  # Vérifié ici, avant la moindre écriture : plus loin, l'échec ne dirait que « ce Node.js ne convient pas »
+  libatomic_presente || echec "il manque la bibliothèque libatomic (paquet « libatomic1 »), dont Node.js 26 a besoin. Installez-la, puis relancez : apt-get install libatomic1. Sans accès à Internet : sur un poste relié, de même système, « apt-get download libatomic1 », copiez le fichier .deb ici, puis « dpkg -i libatomic1_*.deb »."
+else
+  PAQUETS=""
+  if [ -z "$ARCHIVE_NODE" ] && { ! command -v curl >/dev/null 2>&1 || [ ! -e /etc/ssl/certs/ca-certificates.crt ]; }; then PAQUETS="ca-certificates curl"; fi
+  libatomic_presente || PAQUETS="$PAQUETS libatomic1"
+  if [ -n "$PAQUETS" ]; then
+    etape "Outils nécessaires"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    # shellcheck disable=SC2086
+    apt-get install -y -qq --no-install-recommends $PAQUETS >/dev/null
+    dire "Installé : ${PAQUETS# }."
+  fi
 fi
 
 # --- Nouvelle version préparée à côté, sans toucher à celle en service ---
@@ -97,7 +105,7 @@ else
   cp -a "$APP/noeud" "$NOUVEAU/noeud"
 fi
 NOEUD="$NOUVEAU/noeud/bin/node"
-[ -x "$NOEUD" ] && node_convenable "$NOEUD" || echec "ce Node.js ne convient pas : NetCarto demande la version $NODE_MINIMUM ou plus récente, pour ce processeur ($(uname -m))."
+[ -x "$NOEUD" ] && node_convenable "$NOEUD" || echec "ce Node.js ne convient pas : NetCarto demande la version $NODE_MINIMUM ou plus récente, pour ce processeur ($(uname -m)). Ce qu'il répond : $("$NOEUD" --version 2>&1 | head -n 1)"
 dire "Node.js $("$NOEUD" --version) en place."
 
 etape "Programme"

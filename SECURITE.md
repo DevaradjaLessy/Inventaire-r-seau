@@ -241,7 +241,6 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 
 | Sujet | Gravité |
 |---|---|
-| Les tests lancés par GitHub ne couvrent ni l'interface ni l'installation | Élevée |
 | Le journal d'audit garde une copie de chaque image de plan modifiée : la base grossit vite | Moyenne |
 | Installation sous un `umask` strict ; dossier de sauvegarde hors du dossier de données | Moyenne |
 | Analyse d'impact qui compte trop de terminaux ; fraîcheur du relevé jugée par l'horloge du poste | Moyenne |
@@ -271,16 +270,18 @@ Réglages ajoutés par cet audit : `securite.tentativesParAdresse` (20), `securi
 | 57 | **Supervision : fausses alertes et états périmés.** Un switch lent ou un paquet perdu donnait « injoignable » ; un switch lent vidait toute la source SNMP ; une valeur Zabbix de la veille s'affichait comme actuelle. | Élevé | Deux relevés de suite sans réponse avant « injoignable » ; budget de temps par équipement ; valeurs Zabbix de plus de 15 minutes écartées et signalées. |
 | 58 | **Réglage mal écrit accepté.** `intervalle = "30s"` lançait des relevés sans pause : 14 000 requêtes par switch en dix secondes. | Moyen | Chaque réglage de la supervision est contrôlé au démarrage ; une faute l'arrête, avec le nom de la clé. |
 
+| 59 | **Aucune version identifiable** : trois livraisons successives s'annonçaient « 0.19.0 », l'interface « 1.0 » ; aucun retour arrière documenté. | Élevé | Un seul numéro, affiché dans la page, écrit au journal, porté par l'image Docker ; un essai vérifie qu'il est le même partout. Notes de version (`VERSIONS.md`). Retour arrière documenté pour Linux et Docker. Une page restée ouverte pendant une mise à jour invite à recharger. |
+| 60 | **Node.js 22 en fin de maintenance le 30 avril 2027.** | Élevé | Passage à la branche 26, maintenue jusqu'en avril 2029 : script d'installation, image Docker, tests. Le module de base de données n'y émet plus d'avertissement : les lanceurs ne masquent plus aucun avertissement. |
+| 61 | **Les tests lancés par GitHub ne couvraient ni l'interface ni l'installation.** | Élevé | Deux tâches ajoutées : les scénarios d'interface dans Chromium, et les essais d'installation (image Docker, script Debian avec systemd, agent SNMP réel). |
+
 ### 12.2 Ce qui reste ouvert
 
-Les points de la section 11.2 (trois d'entre eux sont corrigés ci-dessus et en ont été retirés), et :
+Les points de la section 11.2 (quatre d'entre eux sont corrigés ci-dessus et en ont été retirés), et :
 
 | Sujet | Gravité |
 |---|---|
 | Le dépôt n'a pas de licence : aucun droit d'usage n'est accordé | Bloquant, hors code |
 | Journal d'audit nominatif sans durée de conservation ni purge ; un identifiant inconnu saisi à la connexion y est gardé | Élevée |
-| Aucun numéro de version fiable, aucune étiquette de version, aucun retour arrière documenté | Élevée |
-| Node.js 22 n'est plus maintenu après le 30 avril 2027 | Élevée |
 | Session terminée pendant une saisie : la modification est abandonnée après un message de réussite | Moyenne |
 | Certificat : expiration sans avertissement ; droits de la clé non documentés | Moyenne |
 | Le fichier d'essai Docker publie le port sur toutes les interfaces | Moyenne |

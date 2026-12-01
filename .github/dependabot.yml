@@ -14,7 +14,7 @@ updates:
   - package-ecosystem: docker
     directory: /installation/docker
     schedule: { interval: weekly }
-    # On reste sur la branche Node.js 22 (version à support long) : seul le condensat de l'image est mis à jour
+    # On reste sur la branche 26 de Node.js (version à support long) : seul le condensat de l'image est mis à jour
     ignore:
       - dependency-name: node
         update-types: ["version-update:semver-major", "version-update:semver-minor"]

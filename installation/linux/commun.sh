@@ -10,11 +10,11 @@ UNITE=/etc/systemd/system/netcarto.service
 COMMANDE=/usr/local/bin/netcarto
 COMPTE=netcarto
 TEMOIN=.installation-netcarto      # fichier posé dans /opt/netcarto : prouve que le dossier est bien celui de NetCarto
-NODE_BRANCHE=latest-v22.x          # la dernière version de la branche 22 est téléchargée
-# Version minimale acceptée : la dernière version de sécurité connue de la branche 22. NetCarto fonctionne dès la 22.5,
-# mais les versions intermédiaires ont des failles corrigées depuis. À relever quand Node.js publie une version de sécurité
-# (serveur/package.json, connecteurs/package.json et les deux README disent la même chose : un essai le vérifie).
-NODE_MINIMUM=22.23.5
+NODE_BRANCHE=latest-v26.x          # la dernière version de la branche 26 est téléchargée (branche maintenue jusqu'en avril 2029)
+# Version minimale acceptée : la dernière version de sécurité connue de la branche 26. À relever quand Node.js publie une version
+# de sécurité (les package.json, leurs fichiers de verrouillage, l'image Docker, les tests GitHub et les guides disent la même
+# chose : un essai le vérifie). Changer de branche se fait ici aussi, avant la fin de maintenance de celle-ci.
+NODE_MINIMUM=26.13.1
 
 dire()   { printf '%s\n' "$*"; }
 etape()  { printf '\n== %s\n' "$*"; }
@@ -75,7 +75,7 @@ somme_correcte() {
   [ "$(sha256sum -- "$fichier" | awk '{ print $1 }')" = "$attendue" ]
 }
 
-# Vrai si la version $1 (« 22.23.5 ») est au moins NODE_MINIMUM. Une valeur qui n'a pas cette forme est refusée.
+# Vrai si la version $1 (« 26.13.1 ») est au moins NODE_MINIMUM. Une valeur qui n'a pas cette forme est refusée.
 version_node_suffisante() {
   local v="${1:-}" a b c x y z
   [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
@@ -88,6 +88,11 @@ version_node_suffisante() {
   (( c >= z ))
 }
 # Vrai si le programme Node.js $1 convient
+# Node.js 26 a besoin de la bibliothèque libatomic (paquet « libatomic1 »), qu'une Debian ou une Ubuntu minimale n'a pas
+libatomic_presente() {
+  ldconfig -p 2>/dev/null | grep -q 'libatomic\.so\.1' && return 0
+  ls /usr/lib/*/libatomic.so.1 /lib/*/libatomic.so.1 >/dev/null 2>&1
+}
 node_convenable() {
   version_node_suffisante "$("$1" -p 'process.versions.node' 2>/dev/null)"
 }

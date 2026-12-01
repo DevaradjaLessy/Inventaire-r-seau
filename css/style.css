@@ -54,6 +54,7 @@ a{color:var(--accent)}
 .brand b{color:var(--accent);font-weight:700}
 .demo-tag{font-size:11px;font-weight:600;color:var(--warn);border:1px solid rgba(250,178,25,.4);background:rgba(250,178,25,.08);padding:2px 8px;border-radius:20px;white-space:nowrap}
 .srv-tag{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--txt2);border:1px solid var(--line2);background:var(--panel2);padding:2px 9px;border-radius:20px;white-space:nowrap}
+.version{font-size:11px;color:var(--txt2);white-space:nowrap}
 .srv-tag i{width:7px;height:7px;border-radius:50%;background:var(--up)}
 .srv-tag.envoi i{background:var(--warn)} .srv-tag.horsligne i{background:var(--crit)} .srv-tag.horsligne{color:var(--danger-txt)}
 /* --- Comptes : écran de connexion, utilisateurs, journal d'audit --- */
@@ -635,7 +636,7 @@ svg.plan .draw-txt{fill:var(--accent);font-size:8px;font-weight:700;pointer-even
 /* Barre du haut serrée (cinq onglets pour un administrateur) : libellés courts entre 900 et 1650 px */
 @media (min-width:901px) and (max-width:1650px){#tabs .lg{display:none} #tabs .sh{display:inline} #tabs button{padding:0 9px;gap:6px} #tabs{gap:2px} .gsearch{min-width:130px} .tools{gap:2px}}
 @media (min-width:901px) and (max-width:1340px){#tabs button:not(.on) .sh{display:none}}   /* plus serré encore : seul l'onglet ouvert garde son nom */
-@media (min-width:901px) and (max-width:1120px){.demo-tag{display:none} .gsearch{min-width:0} #tabs button{padding:0 7px}}
+@media (min-width:901px) and (max-width:1120px){.demo-tag,.version{display:none} .gsearch{min-width:0} #tabs button{padding:0 7px}}
 svg.plan,svg.topo{touch-action:none}
 
 /* ============================================================
@@ -746,7 +747,7 @@ svg.plan,svg.topo{touch-action:none}
   .mx td{min-width:44px}
   .csv-l{grid-template-columns:1fr;gap:2px}
 }
-@media (max-width:420px){.demo-tag,.srv-tag{display:none}}
+@media (max-width:420px){.demo-tag,.srv-tag,.version{display:none}}
 /* Mouvement réduit, demandé dans les réglages du système : plus d'animation en boucle ni de glissement ; les changements d'état restent visibles, sans mouvement */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}

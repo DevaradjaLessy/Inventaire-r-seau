@@ -117,7 +117,8 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
     if (a === 'recuperation' && b === 'lien') { methode(req, 'POST'); exiger(moi, 'administrateur'); const v = await lireJson(req, max); return securite.lienReinitialisation(v.id, moi); }
     if (a === 'session' && b === 'mot-de-passe') { methode(req, 'PUT'); const v = await lireJson(req, max); await sensible(() => securite.changerMotDePasse(moi, jeton, v.actuel, v.nouveau, { ip })); return { ok: true }; }
     if (a === 'session' && b === 'preferences') { methode(req, 'PUT'); const v = await lireJson(req, max); return { ok: true, preferences: securite.changerPreferences(moi, v.preferences) }; }
-    if (a === 'revision' && !b) { methode(req, 'GET'); return { revision: depot.revision() }; }
+    // La version accompagne la révision : une page restée ouverte pendant une mise à jour du serveur le voit à son prochain passage
+    if (a === 'revision' && !b) { methode(req, 'GET'); return { revision: depot.revision(), version: VERSION }; }
     if (a === 'base' && !b) {
       methode(req, 'GET', 'PUT');
       if (req.method === 'GET') return depot.lireBase();

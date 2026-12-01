@@ -104,7 +104,29 @@ Récupérez la nouvelle version du dépôt, puis :
 docker compose up -d --build
 ```
 
-Les données et les réglages restent en place. Si la nouvelle version modifie la base, une sauvegarde « avant mise à jour » est faite automatiquement.
+Les données et les réglages restent en place. Si la nouvelle version modifie la base, une sauvegarde « avant mise à jour » est faite automatiquement. Les notes de version (`VERSIONS.md`) disent ce qui change.
+
+Avant de mettre à jour, gardez de quoi revenir en arrière : une sauvegarde, et l'image en service sous un autre nom.
+
+```bash
+docker compose exec netcarto netcarto sauvegarde
+```
+
+```bash
+docker tag netcarto:latest netcarto:precedente
+```
+
+**Revenir à la version précédente.** Remettez l'ancienne image en service :
+
+```bash
+docker tag netcarto:precedente netcarto:latest
+```
+
+```bash
+docker compose up -d
+```
+
+Si la version que vous quittez avait modifié la base (ses notes de version le disent), l'ancienne refuse de démarrer et nomme la sauvegarde « avant-migration » à remettre : arrêtez le service, restaurez-la comme indiqué plus haut, puis relancez. `docker inspect netcarto:latest` et la première ligne du journal donnent le numéro de la version en service.
 
 ### Désinstaller
 
@@ -134,7 +156,7 @@ sudo installation/linux/installer.sh
 
 Le script :
 
-1. télécharge Node.js 22 sur nodejs.org et vérifie sa somme de contrôle ;
+1. télécharge Node.js 26 sur nodejs.org et vérifie sa somme de contrôle ;
 2. copie le programme dans `/opt/netcarto` (modifiable par root seulement) ;
 3. crée le compte système `netcarto`, sans privilège ni interpréteur de commandes ;
 4. pose les réglages par défaut dans `/etc/netcarto/netcarto.toml`, s'ils n'existent pas ;
@@ -195,7 +217,29 @@ Récupérez la nouvelle version du dépôt, puis :
 sudo installation/linux/mettre-a-jour.sh
 ```
 
-Une sauvegarde est faite, puis la nouvelle version remplace l'ancienne. **Si elle ne démarre pas, l'ancienne est remise en service automatiquement.** Les données et les réglages ne sont jamais touchés.
+Une sauvegarde est faite, puis la nouvelle version remplace l'ancienne. **Si elle ne démarre pas, l'ancienne est remise en service automatiquement.** Les réglages ne sont jamais touchés. Les notes de version (`VERSIONS.md`) disent ce qui change, et si la base est modifiée.
+
+**Revenir à la version précédente**, quand la nouvelle démarre mais ne convient pas : gardez le dossier du dépôt de l'ancienne version (ou récupérez-la par son étiquette, `git checkout v0.20.0`), et lancez **son** script de mise à jour. Il remet l'ancien code en service, en quelques secondes :
+
+```bash
+sudo /chemin/vers/ancienne-version/installation/linux/mettre-a-jour.sh
+```
+
+Si la version que vous quittez avait modifié la base, l'ancienne refuse de démarrer sur ce schéma et nomme la sauvegarde « avant-migration » à remettre :
+
+```bash
+sudo systemctl stop netcarto
+```
+
+```bash
+sudo netcarto restaurer netcarto-AAAA-MM-JJ_HHMMSS-avant-migration-NNN.sqlite
+```
+
+```bash
+sudo systemctl start netcarto
+```
+
+Ce qui a été saisi depuis la mise à jour est alors perdu : c'est le prix d'un retour sur un schéma plus ancien. La première ligne du journal (`journalctl -u netcarto`) donne le numéro de la version en service.
 
 ### Désinstaller
 
@@ -215,16 +259,16 @@ Le script ne supprime un dossier que s'il s'agit bien de l'un des trois dossiers
 
 ### Sans accès à Internet
 
-Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v22.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v22.x/`. Il faut Node.js 22.23.5 ou plus récent : une archive plus ancienne est refusée, car elle porte des failles corrigées depuis. Recopiez le tout sur le serveur, puis :
+Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v26.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v26.x/`. Il faut Node.js 26.13.1 ou plus récent : une archive plus ancienne est refusée, car elle porte des failles corrigées depuis. Node.js 26 a aussi besoin du paquet système `libatomic1`, absent d'une installation minimale : avec Internet le script l'installe ; sans Internet, il s'arrête en le demandant (sur un poste relié de même système : `apt-get download libatomic1`, puis `dpkg -i` sur le serveur). Recopiez le tout sur le serveur, puis :
 
 ```bash
-sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v22.x.y-linux-x64.tar.gz
+sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v26.x.y-linux-x64.tar.gz
 ```
 
 Pour être sûr que l'archive est bien celle publiée par Node.js, donnez sa somme de contrôle, lue dans le fichier `SHASUMS256.txt` du même dossier de nodejs.org :
 
 ```bash
-sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v22.x.y-linux-x64.tar.gz --somme <somme SHA-256>
+sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v26.x.y-linux-x64.tar.gz --somme <somme SHA-256>
 ```
 
 Si l'archive ne correspond pas, l'installation s'arrête avant toute écriture. Sans `--somme`, le script affiche la somme de l'archive : comparez-la vous-même.

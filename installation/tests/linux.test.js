@@ -28,17 +28,27 @@ test('Garde-fou : la fonction de suppression refuse tout ce qui n\'est pas un do
 
 /* La version minimale de Node.js est celle de la dernière version de sécurité connue de la branche 22 : une version plus ancienne
    fonctionnerait, mais avec des failles corrigées depuis. Le script d'installation, package.json et la documentation disent la même chose. */
-test('Version de Node.js : le minimum exigé est une version corrigée, et il est le même partout', { skip: process.platform === 'win32' && 'bash nécessaire' }, () => {
-  const commun = `. "${RACINE}/installation/linux/commun.sh"`;
+test('Version de Node.js : le minimum exigé est une version corrigée de la branche 26, et il est le même partout', { skip: process.platform === 'win32' && 'bash nécessaire' }, () => {
+  const commun = `. "${RACINE}/installation/linux/commun.sh"`, lire = f => fs.readFileSync(path.join(RACINE, f), 'utf8');
   const minimum = spawnSync('bash', ['-c', `${commun}; printf %s "$NODE_MINIMUM"`], { encoding: 'utf8' }).stdout;
-  assert.match(minimum, /^22\.\d+\.\d+$/, 'NODE_MINIMUM est une version complète de la branche 22');
+  // Branche 26 : maintenue jusqu'en avril 2029. La branche 22 s'arrêtait le 30 avril 2027 (audit d'exploitation, C04).
+  assert.match(minimum, /^26\.\d+\.\d+$/, 'NODE_MINIMUM est une version complète de la branche 26');
   const [, mineure, correctif] = minimum.split('.').map(Number);
-  assert.ok(mineure > 5, 'le minimum ne retombe pas sur 22.5, première version qui fonctionne mais non corrigée');
   const suffit = v => spawnSync('bash', ['-c', `${commun}; version_node_suffisante "$1"`, 'bash', v], { encoding: 'utf8' }).status === 0;
-  for (const v of [minimum, `22.${mineure}.${correctif + 1}`, `22.${mineure + 1}.0`, '23.0.0', '24.1.0']) assert.ok(suffit(v), `${v} doit convenir`);
-  for (const v of ['22.5.0', `22.${mineure - 1}.99`, ...(correctif > 0 ? [`22.${mineure}.${correctif - 1}`] : []), '21.9.9', '18.20.4', '', 'v22', 'abc', '22.x.1']) assert.ok(!suffit(v), `« ${v} » doit être refusé`);
-  for (const f of ['serveur/package.json', 'connecteurs/package.json']) assert.strictEqual(JSON.parse(fs.readFileSync(path.join(RACINE, f), 'utf8')).engines.node, `>=${minimum}`, `${f} exige la même version`);
-  for (const f of ['serveur/README.md', 'installation/README.md']) assert.ok(fs.readFileSync(path.join(RACINE, f), 'utf8').includes(`Node.js ${minimum}`), `${f} annonce la même version`);
+  for (const v of [minimum, `26.${mineure}.${correctif + 1}`, `26.${mineure + 1}.0`, '27.0.0', '28.1.0']) assert.ok(suffit(v), `${v} doit convenir`);
+  for (const v of ['26.0.0', `26.${mineure - 1}.99`, ...(correctif > 0 ? [`26.${mineure}.${correctif - 1}`] : []), '24.22.3', '22.23.5', '18.20.4', '', 'v26', 'abc', '26.x.1']) assert.ok(!suffit(v), `« ${v} » doit être refusé`);
+  assert.strictEqual(spawnSync('bash', ['-c', `${commun}; printf %s "$NODE_BRANCHE"`], { encoding: 'utf8' }).stdout, 'latest-v26.x', 'le script télécharge la branche 26');
+  for (const f of ['serveur/package.json', 'connecteurs/package.json']) assert.strictEqual(JSON.parse(lire(f)).engines.node, `>=${minimum}`, `${f} exige la même version`);
+  for (const f of ['serveur/package-lock.json', 'connecteurs/package-lock.json']) assert.strictEqual(JSON.parse(lire(f)).packages[''].engines.node, `>=${minimum}`, `${f} suit`);
+  for (const f of ['serveur/README.md', 'installation/README.md', 'connecteurs/README.md']) assert.ok(lire(f).includes(`Node.js ${minimum}`), `${f} annonce la même version`);
+  // L'image Docker et les tests lancés par GitHub tournent sur la même branche
+  const images = lire('installation/docker/Dockerfile').match(/^FROM node:\S+/gm);
+  assert.ok(images.length === 2 && images.every(l => /^FROM node:26-[a-z]+-slim@sha256:[0-9a-f]{64}$/.test(l)), `image de base : ${images.join(' ; ')}`);
+  const versionsCi = [...lire('.github/workflows/tests.yml').matchAll(/node-version: (\S+)/g)].map(m => m[1]);
+  assert.ok(versionsCi.length >= 2 && versionsCi.every(v => v === '26'), `tests GitHub : ${versionsCi.join(', ')}`);
+  // Sur la branche 26, le module de base de données n'émet plus d'avertissement : aucun lanceur de production ne masque les avertissements
+  for (const f of ['installation/linux/netcarto.service', 'installation/netcarto', 'serveur/package.json']) assert.doesNotMatch(lire(f), /disable-warning/, `${f} ne masque plus les avertissements`);
+  for (const ancien of ['Node.js 22', 'node-v22', 'latest-v22', 'node:22']) for (const f of ['README.md', 'serveur/README.md', 'connecteurs/README.md', 'installation/README.md', 'installation/linux/installer.sh', 'installation/linux/commun.sh', '.github/dependabot.yml']) assert.ok(!lire(f).includes(ancien), `${f} cite encore « ${ancien} »`);
 });
 
 test('Installation Linux : service systemd, compte sans privilège, mise à jour, retour arrière, désinstallation', { skip: !disponible && 'Docker indisponible', timeout: 900000 }, async t => {
@@ -49,7 +59,10 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
   execFileSync('bash', ['-c', `cd "${RACINE}" && tar -cf - --exclude=node_modules --exclude=tests --exclude=donnees-locales index.html css js serveur connecteurs installation | tar -xf - -C "${depot}"`]);
   for (const partie of ['serveur', 'connecteurs']) execFileSync('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: path.join(depot, partie), stdio: 'ignore' });
   const archive = execFileSync('bash', ['-c', `. "${RACINE}/installation/linux/commun.sh"; telecharger_node "${prep}" x64`], { encoding: 'utf8' }).trim();
-  assert.match(archive, /^node-v22\.\d+\.\d+-linux-x64\.tar\.gz$/, 'archive Node.js téléchargée et vérifiée par le script');
+  assert.match(archive, /^node-v26\.\d+\.\d+-linux-x64\.tar\.gz$/, 'archive Node.js téléchargée et vérifiée par le script');
+  // La bibliothèque que l'exploitant installerait par son paquet (libatomic1), prise dans l'image Debian de même génération que le Dockerfile
+  const imageNode = /^FROM (node:\S+)/m.exec(fs.readFileSync(path.join(RACINE, 'installation', 'docker', 'Dockerfile'), 'utf8'))[1];
+  fs.writeFileSync(path.join(prep, 'libatomic.so.1'), execFileSync('docker', ['run', '--rm', imageNode, 'sh', '-c', 'cat /usr/lib/*-linux-gnu/libatomic.so.1'], { maxBuffer: 16 * 1048576 }));
   execFileSync('chmod', ['-R', 'a+rX', prep]);
   if (spawnSync('docker', ['run', '-d', '--name', NOM, '--privileged', '--cgroupns=host', '-v', '/sys/fs/cgroup:/sys/fs/cgroup:rw', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--tmpfs', '/tmp:exec', '-v', `${prep}:/src:ro`, IMAGE], { stdio: 'ignore' }).status !== 0) return t.skip('conteneur privilégié refusé');
   for (let i = 0; i < 30 && !/running|degraded/.test(dans('systemctl is-system-running').sortie); i++) await new Promise(r => setTimeout(r, 1000));
@@ -63,13 +76,25 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
     assert.match(dans('bash /src/depot/installation/linux/installer.sh --somme ' + 'a'.repeat(64)).sortie, /accompagne l'option --node/);
   });
 
+  await t.test('bibliothèque système absente (libatomic1) : l\'installation hors ligne s\'arrête avant d\'écrire, et dit quel paquet installer', () => {
+    // Le binaire officiel de Node.js 26 a besoin de libatomic.so.1, qu'une Debian ou une Ubuntu minimale n'a pas (Node.js 22 s'en passait).
+    // Sans ce contrôle, l'installation échouait plus loin sur « ce Node.js ne convient pas », qui ne disait rien de la cause.
+    if (dans('ldconfig -p | grep -q "libatomic\\.so\\.1"').code === 0) return;   // déjà présente sur cette image : rien à vérifier
+    const somme = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(prep, archive))).digest('hex');
+    const r = dans(`${installer} --somme ${somme}`);
+    assert.notStrictEqual(r.code, 0); assert.match(r.sortie, /libatomic1/); assert.match(r.sortie, /apt-get install libatomic1/); assert.match(r.sortie, /dpkg -i/, 'le cas sans Internet est expliqué');
+    assert.strictEqual(ok('ls -d /opt/netcarto* /etc/netcarto /var/lib/netcarto 2>/dev/null | wc -l'), '0', 'aucun dossier créé');
+    // L'exploitant installe le paquet (ici, la bibliothèque est apportée telle quelle : la machine d'essai n'a pas accès aux dépôts de paquets)
+    ok('cp /src/libatomic.so.1 "/usr/lib/$(uname -m)-linux-gnu/libatomic.so.1" && ldconfig');
+  });
+
   await t.test('première installation', () => {
     // La bonne somme est acceptée, en majuscules comme en minuscules
     const somme = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(prep, archive))).digest('hex').toUpperCase();
     const s = ok(`${installer} --somme ${somme}`); assert.match(s, /somme de contrôle vérifiée/);
     assert.match(s, /NetCarto \d+\.\d+\.\d+ est en service/); assert.match(s, /créez le compte administrateur avec ce code[\s\S]*[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/);
     assert.strictEqual(ok('systemctl is-active netcarto'), 'active'); assert.strictEqual(ok('systemctl is-enabled netcarto'), 'enabled');
-    assert.strictEqual(ok('for p in /proc/[0-9]*; do if [ "$(cat $p/comm 2>/dev/null)" = node ]; then stat -c %U $p; fi; done | sort -u'), 'netcarto', 'le serveur tourne sous le compte du service');
+    assert.strictEqual(ok('for p in /proc/[0-9]*; do if tr "\\0" " " < $p/cmdline 2>/dev/null | grep -q "serveur/[n]etcarto\\.js"; then stat -c %U $p; fi; done | sort -u'), 'netcarto', 'le serveur tourne sous le compte du service');
     assert.strictEqual(ok('stat -c "%U:%G %a" /etc/netcarto/netcarto.toml'), 'root:netcarto 640');
     assert.strictEqual(ok('stat -c "%U:%G %a" /etc/netcarto/netcarto.env'), 'root:root 600');
     assert.strictEqual(ok('stat -c "%U:%G %a" /var/lib/netcarto'), 'netcarto:netcarto 750');

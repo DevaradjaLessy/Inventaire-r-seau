@@ -4,6 +4,7 @@
    tout ou rien. Les lots partent un par un, dans l'ordre. */
 
 /* Erreur renvoyée par le serveur : code = conflit | regle | invalide | http | reseau */
+import { APP } from './config.js';
 class ErreurServeur extends Error { constructor(code, message, statut = 0) { super(message); this.code = code; this.statut = statut; } }
 
 const Sync = {
@@ -69,8 +70,10 @@ const Sync = {
     this.minuterie = setInterval(async () => {
       if (!this.api || this.enAttente || document.hidden) return;
       try {
-        const { revision } = await this.appel('GET', '/revision');
+        const { revision, version } = await this.appel('GET', '/revision');
         if (this.etat === 'horsligne') this.poser('ok');
+        // Le serveur a changé de version sous une page ouverte : elle tourne encore avec l'ancienne interface. Dit une seule fois.
+        if (version && version !== APP.version && version !== this.versionVue) { this.versionVue = version; this.surNouvelleVersion?.(version); }
         if (revision !== this.revision && !this.enAttente) this.surChangementExterne?.();
       } catch { this.poser('horsligne'); }
     }, this.intervalle);

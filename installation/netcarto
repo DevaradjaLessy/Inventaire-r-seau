@@ -14,8 +14,8 @@ if [ -x "$NETCARTO_DOSSIER/noeud/bin/node" ]; then NOEUD="$NETCARTO_DOSSIER/noeu
 if [ "$(id -u)" = "0" ]; then
   if command -v setpriv >/dev/null 2>&1; then
     exec setpriv --reuid "$NETCARTO_COMPTE" --regid "$NETCARTO_COMPTE" --init-groups \
-      "$NOEUD" --disable-warning=ExperimentalWarning "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"
+      "$NOEUD" "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"
   fi
-  exec runuser -u "$NETCARTO_COMPTE" -- "$NOEUD" --disable-warning=ExperimentalWarning "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"
+  exec runuser -u "$NETCARTO_COMPTE" -- "$NOEUD" "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"
 fi
-exec "$NOEUD" --disable-warning=ExperimentalWarning "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"
+exec "$NOEUD" "$NETCARTO_DOSSIER/serveur/netcarto.js" "$@"

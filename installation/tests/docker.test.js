@@ -61,7 +61,7 @@ test('Image Docker : démarre sans réglage, tourne sous un compte sans privilè
   // Le code d'initialisation est dans le journal du conteneur
   assert.match(docker(['logs', NOM]), /Aucun compte n'existe encore[\s\S]*[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/);
   // Le serveur tourne sous le compte « netcarto », pas sous root, et ses fichiers lui appartiennent
-  assert.strictEqual(docker(['exec', NOM, 'sh', '-c', 'for p in /proc/[0-9]*; do if [ "$(cat $p/comm 2>/dev/null)" = node ]; then stat -c %u $p; fi; done | sort -u']).trim(), '10001');
+  assert.strictEqual(docker(['exec', NOM, 'sh', '-c', 'for p in /proc/[0-9]*; do if tr "\\0" " " < $p/cmdline 2>/dev/null | grep -q "serveur/[n]etcarto\\.js"; then stat -c %u $p; fi; done | sort -u']).trim(), '10001');
   assert.strictEqual(docker(['exec', NOM, 'stat', '-c', '%u', '/var/lib/netcarto/netcarto.sqlite']).trim(), '10001');
   assert.match(docker(['exec', NOM, 'cat', '/etc/netcarto/netcarto.toml']), /dossier = "\/var\/lib\/netcarto"/);
   // Commandes d'exploitation : compte, sauvegarde, contrôle de santé ; elles n'écrivent jamais en root

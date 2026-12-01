@@ -9,7 +9,7 @@ import { connect, disconnect } from './services/connexion.js';
 import { installFromStock, removeDevice } from './services/installation.js';
 import { showTab, toast, UI, Views } from './ui/socle.js';
 import { Carto, select, Views3D } from './ui/carto/carto.js';
-import './config.js';
+import { APP } from './config.js';
 import './utils.js';
 import './icones.js';
 import './catalogue.js';
@@ -71,6 +71,7 @@ catch (e) {
 }
 if (api && /^\/admin\/?$/.test(location.pathname)) UI.tab = 'admin';   // adresse de la page d'administration
 showTab(UI.tab);
+document.querySelector('#version').textContent = 'v' + APP.version;
 if (!api) prevenirBaseRefusee();   // démonstration : la base enregistrée dans le navigateur n'a pas passé le contrôle
 // Administrateur : l'état de sécurité du serveur alimente les alertes, puis se rafraîchit toutes les cinq minutes
 if (api) { const securite = () => chargerSecurite().catch(() => { /* serveur injoignable : l'étiquette d'état le dit déjà */ }); securite(); setInterval(securite, 300000); }

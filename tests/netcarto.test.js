@@ -1535,6 +1535,20 @@ test('Serveur : un changement fait par un autre poste apparaît sans recharger l
 }, S);
 /* Audit du 30 novembre 2026 (P04) : quand un autre poste écrit, la base entière est relue et tous les objets remplacés. Une fenêtre
    déjà ouverte gardait l'ancien objet ; à la validation, « splice(indexOf(objet), 1) » recevait −1 et retirait le DERNIER élément. */
+test('Version : affichée dans la page ; si le serveur est mis à jour pendant qu\'une page est ouverte, elle invite à recharger, une seule fois', async page => {
+  const version = await page.evaluate(async () => (await import('/js/config.js')).APP.version);
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.strictEqual(await page.locator('#version').innerText(), 'v' + version);
+  assert.strictEqual(await page.locator('.toast').count(), 0, 'même version des deux côtés : aucun avis');
+  // Le serveur passe à une version plus récente : la page ouverte tourne encore avec l'ancienne interface
+  const revision = (await api(page, '/revision')).json.revision;
+  await page.route('**/api/v1/revision', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ revision, version: '99.0.0' }) }));
+  await page.evaluate(() => { NetCarto.Sync.intervalle = 200; NetCarto.Sync.surveiller(); });
+  await page.waitForSelector('.toast');
+  assert.match(await page.locator('.toast').first().innerText(), /mis à jour.*99\.0\.0.*[Rr]echargez/s);
+  await page.waitForTimeout(900);
+  assert.strictEqual(await page.locator('.toast').count(), 1, 'l\'avis reste affiché, et n\'est pas répété à chaque passage');
+}, S);
 test('Serveur : historique plein (400 lignes) — la saisie d\'un poste n\'est pas refusée parce qu\'un collègue a écrit entre-temps', async page => {
   // Audit d'exploitation (M01) : chaque poste envoyait le retrait de la plus ancienne ligne d'historique ; deux postes retiraient la même, le second était refusé en entier
   const base = async () => (await api(page, '/base')).json;

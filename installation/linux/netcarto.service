@@ -14,7 +14,7 @@ Environment=NODE_ENV=production
 Environment=NETCARTO_CONFIG=/etc/netcarto/netcarto.toml
 # Secrets des sources de supervision (jetons PRTG, communautés SNMP) : fichier facultatif, lisible par root seulement
 EnvironmentFile=-/etc/netcarto/netcarto.env
-ExecStart=/opt/netcarto/noeud/bin/node --disable-warning=ExperimentalWarning /opt/netcarto/serveur/netcarto.js
+ExecStart=/opt/netcarto/noeud/bin/node /opt/netcarto/serveur/netcarto.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30
