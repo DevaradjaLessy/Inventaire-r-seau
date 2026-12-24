@@ -20,6 +20,9 @@ const CLES = {
   // La simulation peut se faire passer pour une autre source dans une démonstration : elle admet une adresse et un jeton, qu'elle n'utilise pas
   simulation: { devices: [v => Array.isArray(v), 'une liste d\'équipements'], url: [texte, 'un texte'], apiToken: [texte, 'un texte'] },
 };
+/* Clés qui portent un secret : leur valeur n'est jamais citée dans un message d'erreur, qui part au journal */
+const SECRETES = ['apiToken', 'passhash', 'jeton', 'community', 'authKey', 'privKey', 'user', 'username'];
+const genre = v => (Array.isArray(v) ? 'liste' : typeof v === 'string' ? 'texte' : typeof v === 'number' ? 'nombre' : typeof v === 'boolean' ? 'vrai ou faux' : 'objet');
 const EQUIPEMENT = { 'ip!': [texte, 'l\'adresse de l\'équipement'], hostname: [texte, 'un texte'], port: [v => entier(v, 1, 65535), 'un numéro de port'] };
 
 /* Contrôle un objet contre sa table de clés. ou : « Source n° 2 (snmp) » */
@@ -32,12 +35,12 @@ function controler(o, table, ou) {
   for (const [k, [bon, attendu]] of Object.entries(table)) {
     const v = o[nu(k)];
     if (v === undefined || v === null) { if (k.endsWith('!')) throw new Error(`${ou} : la clé « ${nu(k)} » est obligatoire (${attendu}).`); continue; }
-    if (!bon(v)) throw new Error(`${ou} : valeur refusée pour « ${nu(k)} » (${JSON.stringify(v).slice(0, 40)}). Attendu : ${attendu}.`);
+    if (!bon(v)) throw new Error(`${ou} : valeur refusée pour « ${nu(k)} » (${SECRETES.includes(nu(k)) ? `valeur de type ${genre(v)}, non affichée` : JSON.stringify(v).slice(0, 40)}). Attendu : ${attendu}.`);
   }
 }
 /* Contrôle une source. Lève une erreur en clair à la première faute. */
 function controlerSource(c, rang) {
-  if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`Source n° ${rang} : un objet est attendu ({ type, … }), reçu ${JSON.stringify(c)?.slice(0, 40)}.`);
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`Source n° ${rang} : un objet est attendu ({ type, … }), reçu une valeur de type ${c === null || c === undefined ? 'vide' : genre(c)}.`);
   const table = CLES[c.type];
   if (!table) throw new Error(`Source n° ${rang} : type « ${c.type} » inconnu (attendu : ${Object.keys(CLES).join(', ')}).`);
   const ou = `Source n° ${rang} (${c.type})`;

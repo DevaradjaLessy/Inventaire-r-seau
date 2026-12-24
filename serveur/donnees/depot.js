@@ -15,7 +15,8 @@ function creerDepot(pilote, versionSchema) {
   const meta = cle => p.un('SELECT valeur FROM meta WHERE cle = ?', [cle])?.valeur ?? null;
   const poserMeta = (cle, valeur) => p.lancer('INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur', [cle, String(valeur)]);
   const revision = () => +(meta('revision') || 0);
-  const spec = c => { const s = COLLECTIONS[c]; if (!s) throw new ErreurMetier('invalide', `Collection inconnue : « ${c} ».`); return s; };
+  // Object.hasOwn : « constructor » ou « toString » existent sur tout objet du langage sans être des collections
+  const spec = c => { if (typeof c !== 'string' || !Object.hasOwn(COLLECTIONS, c)) throw new ErreurMetier('invalide', `Collection inconnue : « ${String(c).slice(0, 40)} ».`); return COLLECTIONS[c]; };
   const cleValide = (c, cle) => { if (c === 'vlans' ? !Number.isInteger(cle) : typeof cle !== 'string' || !ID.test(cle)) throw new ErreurMetier('invalide', `${c} : identifiant invalide.`); return cle; };
   const comptes = creerComptes(p);
   /* Ligne d'audit d'un changement. ctx : { utilisateur: { id, identifiant }, ip } */

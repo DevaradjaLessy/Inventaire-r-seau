@@ -37,7 +37,7 @@ Plusieurs sources peuvent être actives ensemble. Un même équipement vu par de
 
 ## Installation
 
-Il faut Node.js 26.13.1 ou plus récent, comme pour le serveur.
+Il faut Node.js 26.15.0 ou plus récent, comme pour le serveur.
 
 ```bash
 cd connecteurs
@@ -78,7 +78,7 @@ Ouvrez ensuite `http://<serveur>:8787/` : c'est NetCarto, servi par le relais. D
 | `host` | Adresse d'écoute. `127.0.0.1` = ce poste seulement. Mettez l'adresse du serveur (ou `0.0.0.0`) pour le rendre accessible aux collègues. |
 | `port` | Port d'écoute. |
 | `intervalSeconds` | Délai entre deux relevés (5 au minimum). |
-| `webRoot` | Dossier de NetCarto à servir. `..` = le dépôt. Retirez la clé pour ne servir que l'API. |
+| `webRoot` | Dossier de NetCarto à servir. `..` = le dépôt. Retirez la clé pour ne servir que l'API. La page est servie avec la même politique de sécurité du contenu que celle du serveur NetCarto : elle n'appelle que l'adresse du relais lui-même. |
 | `token` | Jeton exigé sur `/api/…` (facultatif). À saisir aussi dans NetCarto. |
 | `corsOrigins` | Adresses de pages autorisées à appeler le relais depuis un autre serveur. Inutile si NetCarto est servi par le relais. |
 

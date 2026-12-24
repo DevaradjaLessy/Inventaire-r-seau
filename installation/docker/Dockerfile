@@ -7,7 +7,7 @@
 # --- Étape 1 : dépendances (elles ne sont retéléchargées que si les fichiers package changent) ---
 # L'image de base est désignée par son condensat : c'est toujours la même, octet pour octet.
 # Dependabot propose le nouveau condensat quand l'image officielle est corrigée (.github/dependabot.yml).
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS dependances
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS dependances
 WORKDIR /opt/netcarto
 COPY serveur/package.json serveur/package-lock.json serveur/
 COPY connecteurs/package.json connecteurs/package-lock.json connecteurs/
@@ -18,9 +18,9 @@ RUN --mount=type=secret,id=ca,required=false \
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefix connecteurs
 
 # --- Étape 2 : image finale ---
-FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 # Le numéro de version est celui de js/config.js (un essai vérifie qu'ils sont identiques) : « docker inspect » dit ce qui tourne
-LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.20.1"
+LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.20.2"
 ENV NODE_ENV=production \
     NETCARTO_CONFIG=/etc/netcarto/netcarto.toml
 # Compte du service, sans privilège ni interpréteur de commandes

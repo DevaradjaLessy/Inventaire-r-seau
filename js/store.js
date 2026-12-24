@@ -100,12 +100,17 @@ const Store = {
   validate(d, { anciens = false } = {}) {
     if (!d || typeof d !== 'object' || !d.meta || d.meta.app !== APP.name) return 'Ce fichier n\'est pas un export NetCarto.';
     if (d.meta.schemaVersion > APP.schemaVersion) return 'Ce fichier vient d\'une version plus récente de NetCarto.';
+    // Compteur d'identifiants : un nombre entier positif. Absent (fichier ancien, base du serveur), il repart de zéro. D'une autre forme,
+    // le fichier est refusé : un compteur qui n'est pas un nombre donnait des identifiants « …-NaN » à tout ce qui était créé ensuite.
+    // Dans une base déjà enregistrée, un compteur abîmé est réparé (il repart de l'heure courante, au-dessus de tout compteur réel) plutôt que de faire refuser la base.
+    if (d.meta.seq === undefined || d.meta.seq === null) d.meta.seq = 0;
+    else if (!Number.isSafeInteger(d.meta.seq) || d.meta.seq < 0 || d.meta.seq > 1e15) { if (!anciens) return 'Ce fichier a un compteur d\'identifiants invalide (« meta.seq »).'; d.meta.seq = Date.now(); }
     // Sections ajoutées après la première version : un fichier plus ancien, qui ne les a pas, reste accepté
     if (d.interventions === undefined) d.interventions = [];
     for (const k of Object.keys(emptyDb())) if (k !== 'meta' && !Array.isArray(d[k])) return `Section « ${k} » absente ou invalide.`;
     // Contrôle du contenu : types, listes fermées, références, unicité (voir forme.js, pendant du schéma du serveur)
     const connus = !anciens && this.db ? new Set(Object.keys(GENRE).flatMap(k => (this.db[k] || []).filter(e => horsPrefixe(k, e.id)).map(e => k + ' ' + e.id))) : null;
-    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'), anciens ? () => true : (k, id) => connus?.has(k + ' ' + id));
+    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'), anciens ? () => true : (k, id) => connus?.has(k + ' ' + id), anciens);
   },
   /* Sauvegarde locale (IndexedDB), avec un court délai pour regrouper les modifications */
   save() {

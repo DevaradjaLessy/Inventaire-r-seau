@@ -114,6 +114,12 @@ function fusionner(listes, noms = []) {
   for (const d of sortie) { delete d._etat; delete d._ports; for (const p of d.ports) delete p._etat; }
   return sortie;
 }
+/* Texte venu de l'extérieur, coupé AVANT toute analyse. Une expression régulière appliquée à un texte démesuré peut occuper le
+   processus pendant des secondes, et ce calcul ne s'interrompt pas : il bloquerait tout le serveur. Tout ce qui n'est pas un texte devient vide. */
+const borne = (v, max = 300) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').slice(0, max);
+/* Le même, sur une seule ligne et sans caractère de contrôle : pour le journal. Un retour à la ligne dans un message venu d'une
+   source permettrait d'y écrire une fausse ligne (« SECURITE … »). */
+const uneLigne = (v, max = 300) => String(v ?? '').slice(0, max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim().slice(0, max);
 /* Une valeur « env:NOM » est lue dans la variable d'environnement NOM : aucun secret dans le fichier de configuration */
 function secret(v) {
   if (typeof v !== 'string' || !v.startsWith('env:')) return v;
@@ -121,4 +127,4 @@ function secret(v) {
   if (val === undefined) throw new Error(`Variable d'environnement ${v.slice(4)} absente.`);
   return val;
 }
-module.exports = { equipement, fusionner, nomInterface, secret, STATES, STATUSES };
+module.exports = { equipement, fusionner, nomInterface, secret, borne, uneLigne, STATES, STATUSES };

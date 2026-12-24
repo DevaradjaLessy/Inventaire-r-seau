@@ -1,6 +1,6 @@
 /* Cartographie — création et modification de la structure (sites, bâtiments, étages, pièces),
    dessin d'une pièce à la souris sur le plan, et gestion des VLAN. */
-import { ROOM_TYPES } from '../../config.js';
+import { ROOM_TYPES, sansHeritage } from '../../config.js';
 import { $, esc, typeOf } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { buildDemo } from '../../demo.js';
@@ -14,6 +14,7 @@ import { opt } from './fiches.js';
 
 const fld = (label, name, value, extra = '') => `<label class="f"><span>${label}</span><input type="${/type="number"/.test(extra) ? 'number' : 'text'}" name="${name}" value="${esc(value ?? '')}" ${extra.replace('type="number"', '')}></label>`;
 const KIND = { site: 'site', building: 'bâtiment', floor: 'étage', room: 'pièce' };
+sansHeritage(KIND);
 /* Champs du formulaire selon le type d'élément */
 function form(kind, e = {}, parent = null) {
   if (kind === 'site') return fld('Nom du site', 'name', e.name, 'autofocus') + fld('Code court', 'code', e.code, 'placeholder="SIEGE"') + `<div class="full">${fld('Adresse', 'address', e.address)}</div>`;

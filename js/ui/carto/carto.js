@@ -1,5 +1,5 @@
 /* Cartographie — état, sélection, arbre hiérarchique et fil d'Ariane. */
-import { DEVICE_STATUS } from '../../config.js';
+import { DEVICE_STATUS, sansHeritage } from '../../config.js';
 import { $, esc, norm, typeOf } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
@@ -27,6 +27,7 @@ const Carto = {
 };
 const K = 20;           // unités SVG par mètre sur le plan
 const TYPE_ICON = { site: 'site', building: 'building', floor: 'floor', room: 'room', rack: 'rack', outlet: 'outlet', port: 'switch' };
+sansHeritage(TYPE_ICON);
 const iconOf = id => { const t = typeOf(id); return t === 'device' ? deviceIcon(byId(id)) : t === 'port' ? 'passive' : TYPE_ICON[t] || 'box'; };
 
 /* Sélectionne un objet et met à jour l'arbre, la vue centrale et la fiche.

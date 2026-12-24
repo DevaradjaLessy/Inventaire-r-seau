@@ -1,4 +1,5 @@
 /* Services — installation, déplacement, retrait et mouvements de stock. */
+import { sansHeritage } from '../config.js';
 import { fmtDate, nextId, pad2, plural, today } from '../utils.js';
 import { mkDevice } from '../demo.js';
 import { retirer, Store } from '../store.js';
@@ -8,13 +9,14 @@ import { canAccept } from './connexion.js';
 import { ipValide, verifierUnicite } from './doublons.js';
 
 /* --- Installation, déplacement et retrait --- */
-const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', rack: 'BAIE' };
+const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', rack: 'BAIE' }, PREFIXE_PASSIF = { patch: 'PP', fiber: 'FO', cablemgr: 'PC' };
+sansHeritage(HOST_PREFIX, PREFIXE_PASSIF);
 const stockOf = catId => Store.idx.stock.get(catId) || { catalogId: catId, available: 0, threshold: 0, location: '' };
 const installedCount = catId => (Store.idx.devByCat.get(catId) || []).length + (catId === 'cat-outlet' ? Store.db.outlets.length : 0);
 /* Propose un nom libre : préfixe du type + bâtiment et niveau + numéro */
 function suggestName(cat, roomId) {
   const l = locOf(roomId), zone = l.floor ? `${l.building.code}${l.floor.level}` : 'X0';
-  const pre = cat.category === 'passive' ? ({ patch: 'PP', fiber: 'FO', cablemgr: 'PC' }[cat.template] || 'PAS') : cat.template === 'wallrack' ? 'COFFRET' : HOST_PREFIX[cat.category] || 'EQ';
+  const pre = cat.category === 'passive' ? (PREFIXE_PASSIF[cat.template] || 'PAS') : cat.template === 'wallrack' ? 'COFFRET' : HOST_PREFIX[cat.category] || 'EQ';
   const used = new Set([...Store.db.devices.map(x => x.hostname), ...Store.db.racks.map(x => x.name), ...Store.db.outlets.map(x => x.label)]);
   if (cat.template === 'outlet') { for (let i = 1; ; i++) { const s = `${zone}-${String(i).padStart(3, '0')}`; if (!used.has(s)) return s; } }
   for (let i = 1; ; i++) { const s = `${pre}-${zone}-${pad2(i)}`; if (!used.has(s)) return s; }

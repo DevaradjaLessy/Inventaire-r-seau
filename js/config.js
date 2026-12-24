@@ -1,7 +1,7 @@
 /* Configuration et constantes : couleurs, états, VLAN, catégories, types de câble. */
 /* version : LE numéro de version de NetCarto. Le serveur, la supervision, l'image Docker et les notes de version (VERSIONS.md) portent le même :
    un essai du serveur le vérifie. À relever à chaque livraison. */
-const APP = { name: 'NetCarto', version: '0.20.1', schemaVersion: 1, storageKey: 'netcarto:db:v1' };
+const APP = { name: 'NetCarto', version: '0.20.2', schemaVersion: 1, storageKey: 'netcarto:db:v1' };
 
 /* Palette de statut (réservée : ne pas l'utiliser pour autre chose) */
 const COL = { up: '#0ca30c', warn: '#fab219', serious: '#ec835a', crit: '#d03b3b', down: '#6b7a8c', dis: '#3b4656', accent: '#38bdf8' };
@@ -94,4 +94,10 @@ const U_M = 0.04445;        // hauteur d'une unité de baie, en mètres
 /* Préfixe d'identifiant → type d'objet */
 const PREFIX_TYPE = { site: 'site', bld: 'building', flr: 'floor', room: 'room', rack: 'rack', dev: 'device', p: 'port', o: 'outlet', cab: 'cable', cat: 'catalog', h: 'history', int: 'intervention' };
 
-export { APP, CABLE_TYPES, CATEGORIES, COL, DEVICE_STATUS, FAMILLES_VUES, HISTORY_TYPES, INTERV_STATUS, LAYERS, NOMENCLATURE, OUTLET_USAGE, POE_STEPS, POE_WARN_PCT, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE, RACK_FULL_PCT, RENOUVELLEMENT_ANS, ROOM_TYPES, U_M, VLAN_GREY, VLANS_DEF };
+/* Tables de constantes sans les propriétés héritées du langage. Une valeur libre venue d'un fichier, de la base ou d'une supervision
+   sert parfois de clé (type de pièce, gabarit, état relevé…). Sur un objet ordinaire, TABLE['constructor'] ou TABLE['toString'] « trouve »
+   une fonction du langage : l'affichage devient faux. Sur ces tables, une clé absente est vraiment absente. */
+const sansHeritage = (...tables) => { for (const t of tables) Object.setPrototypeOf(t, null); };
+sansHeritage(PORT_STATUS, DEVICE_STATUS, CATEGORIES, ROOM_TYPES, OUTLET_USAGE, PORT_KIND, PORT_ROLE, CABLE_TYPES, INTERV_STATUS, FAMILLES_VUES, HISTORY_TYPES, LAYERS, PREFIX_TYPE);
+
+export { APP, CABLE_TYPES, CATEGORIES, COL, DEVICE_STATUS, FAMILLES_VUES, HISTORY_TYPES, INTERV_STATUS, LAYERS, NOMENCLATURE, OUTLET_USAGE, POE_STEPS, POE_WARN_PCT, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE, RACK_FULL_PCT, RENOUVELLEMENT_ANS, ROOM_TYPES, U_M, VLAN_GREY, VLANS_DEF, sansHeritage };

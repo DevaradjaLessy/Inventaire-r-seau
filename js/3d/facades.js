@@ -1,5 +1,5 @@
 /* Moteur 3D — registre des gabarits, disposition des ports et dessin des façades sur canvas. */
-import { PORT_KIND, PORT_ROLE, U_M } from '../config.js';
+import { PORT_KIND, PORT_ROLE, U_M, sansHeritage } from '../config.js';
 import { fmtSpeed, luminance, mulberry32, shade, sum, typeOf } from '../utils.js';
 import { byId, cablesOf, labelOf, poeColor, vlanOf } from '../services/requetes.js';
 import { connectedLabel, effStatus, isNetDev, segment, STATE_COL, STATE_LABEL } from '../services/cablage.js';
@@ -32,6 +32,7 @@ const GABARITS = {
   wallrack: { type: 'enclosure', wall: true },
   ap:       { type: 'object' }, phone: { type: 'object' }, camera: { type: 'object' }, outlet: { type: 'object' }, sfp: { type: 'object' }, cable: { type: 'object' },
 };
+sansHeritage(PORT_DIM, GABARITS);
 const gabarit = cat => GABARITS[cat.template] || GABARITS.switch;
 const portNames = cat => (cat.ports || []).flatMap(g => g.names ? g.names : Array.from({ length: g.count }, (_, i) => `${g.prefix || ''}${(g.start ?? 1) + i}`));
 

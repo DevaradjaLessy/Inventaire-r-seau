@@ -259,7 +259,7 @@ Le script ne supprime un dossier que s'il s'agit bien de l'un des trois dossiers
 
 ### Sans accès à Internet
 
-Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v26.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v26.x/`. Il faut Node.js 26.13.1 ou plus récent : une archive plus ancienne est refusée, car elle porte des failles corrigées depuis. Node.js 26 a aussi besoin du paquet système `libatomic1`, absent d'une installation minimale : avec Internet le script l'installe ; sans Internet, il s'arrête en le demandant (sur un poste relié de même système : `apt-get download libatomic1`, puis `dpkg -i` sur le serveur). Recopiez le tout sur le serveur, puis :
+Sur un poste relié à Internet : récupérez le dépôt, lancez `npm ci --omit=dev` dans `serveur/` puis dans `connecteurs/`, et téléchargez l'archive `node-v26.x.y-linux-x64.tar.gz` sur `https://nodejs.org/dist/latest-v26.x/`. Il faut Node.js 26.15.0 ou plus récent : une archive plus ancienne est refusée, car elle porte des failles corrigées depuis. Node.js 26 a aussi besoin du paquet système `libatomic1`, absent d'une installation minimale : avec Internet le script l'installe ; sans Internet, il s'arrête en le demandant (sur un poste relié de même système : `apt-get download libatomic1`, puis `dpkg -i` sur le serveur). Recopiez le tout sur le serveur, puis :
 
 ```bash
 sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v26.x.y-linux-x64.tar.gz

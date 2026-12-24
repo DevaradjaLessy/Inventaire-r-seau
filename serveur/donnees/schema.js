@@ -1,7 +1,7 @@
 /* Correspondance entre le modèle JSON de NetCarto (celui de l'interface et des exports) et les tables.
    Pour chaque collection : la table, la clé, et la liste des champs [propriété JSON, colonne, type].
    Types : id, ref (identifiant d'un autre objet), ref? (ou vide), txt, txt! (non vide), num, num?, int, int?,
-   bool, objet (objet JSON, pas une liste), textes (liste de textes), et trois textes à forme imposée parce qu'ils sont insérés dans la page : coul (couleur #rrggbb, ou vide),
+   bool, objet (objet JSON, pas une liste), textes (liste de textes), et trois textes à forme imposée parce qu'ils sont insérés dans la page : coul (couleur #rrggbb ou #rgb, ou vide),
    img (image intégrée « data:image/… », ou vide), date (AAAA-MM-JJ, ou vide). Un type suivi de « ~ » est facultatif : la propriété est absente du JSON quand la colonne est vide.
    Une propriété « a.b » désigne un objet imbriqué. */
 'use strict';
@@ -9,7 +9,7 @@ const { ErreurMetier } = require('./erreurs');
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /* Formes imposées aux valeurs que l'interface insère dans la page, et longueur maximale d'un texte libre */
-const COULEUR = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/, IMAGE_MAX = 8 * 1048576, TEXTE_MAX = 20000;
+const COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/, IMAGE_MAX = 8 * 1048576, TEXTE_MAX = 20000;
 const COLLECTIONS = {
   vlans:     { table: 'vlans', cle: 'id', ordre: 'id', champs: [['id', 'id', 'int'], ['name', 'nom', 'txt!'], ['color', 'couleur', 'coul'], ['subnet', 'sous_reseau', 'txt']] },
   sites:     { table: 'sites', cle: 'id', champs: [['id', 'id', 'id'], ['name', 'nom', 'txt!'], ['code', 'code', 'txt'], ['address', 'adresse', 'txt']] },
@@ -26,7 +26,7 @@ const COLLECTIONS = {
   ports:     { table: 'ports', cle: 'id', ordre: 'rowid', champs: [['id', 'id', 'id'], ['deviceId', 'equipement_id', 'ref'], ['idx', 'idx', 'int'], ['name', 'nom', 'txt!'], ['kind', 'type', 'txt!'], ['role', 'role', 'txt!'], ['speed', 'debit', 'num'], ['status', 'etat', 'txt!'], ['vlan', 'vlan', 'int?'],
                ['poe.capable', 'poe_possible', 'bool'], ['poe.watts', 'poe_watts', 'num'], ['mac', 'mac', 'txt'], ['connected', 'connecte', 'txt'], ['description', 'description', 'txt']] },
   outlets:   { table: 'prises', cle: 'id', champs: [['id', 'id', 'id'], ['roomId', 'piece_id', 'ref'], ['label', 'repere', 'txt!'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['usage', 'usage', 'txt!']] },
-  cables:    { table: 'cables', cle: 'id', extremites: true, champs: [['id', 'id', 'id'], ['type', 'type', 'txt!'], ['length', 'longueur', 'num'], ['color', 'couleur', 'coul'], ['label', 'libelle', 'txt']] },
+  cables:    { table: 'cables', cle: 'id', extremites: true, champs: [['id', 'id', 'id'], ['type', 'type', 'parmi:cat6a|patch|om3|os2|dac'], ['length', 'longueur', 'num'], ['color', 'couleur', 'coul'], ['label', 'libelle', 'txt']] },
   interventions: { table: 'interventions', cle: 'id', ordre: 'cree_le, rowid', champs: [['id', 'id', 'id'], ['ref', 'ref', 'ref?'], ['title', 'titre', 'txt!'], ['note', 'note', 'txt'], ['date', 'date_prevue', 'date'], ['assignee', 'charge', 'txt'], ['status', 'statut', 'txt!'], ['createdBy', 'auteur', 'txt'], ['createdAt', 'cree_le', 'int'], ['doneAt', 'fait_le', 'int?']] },
   history:   { table: 'journal', cle: 'id', ordre: 'date DESC, rowid DESC', champs: [['id', 'id', 'id'], ['ts', 'date', 'int'], ['type', 'type', 'parmi:add|move|remove|edit|stock|import|catalog'], ['text', 'texte', 'txt'], ['ref', 'ref', 'ref?']] },
 };
@@ -69,7 +69,7 @@ function versColonne(v, type, prop, ou) {
     case 'int': if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
     case 'int?': if (vide) return null; if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
     case 'bool': if (typeof v !== 'boolean') throw refus(ou, prop, 'vrai ou faux attendu'); return v ? 1 : 0;
-    case 'objet': if (vide || typeof v !== 'object' || Array.isArray(v)) throw refus(ou, prop, 'objet attendu'); return JSON.stringify(v);
+    case 'objet': { if (vide || typeof v !== 'object' || Array.isArray(v)) throw refus(ou, prop, 'objet attendu'); const j = JSON.stringify(v); if (j.length > TEXTE_MAX) throw refus(ou, prop, `objet trop volumineux (${TEXTE_MAX} caractères au plus)`); return j; }
     case 'textes': if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || x.length > 100)) throw refus(ou, prop, 'liste de textes attendue'); return JSON.stringify(v);
     default: throw new Error('type de champ inconnu : ' + type);
   }

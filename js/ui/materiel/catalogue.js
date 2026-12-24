@@ -1,5 +1,5 @@
 /* Onglet Matériel disponible : catalogue, fiche technique, aperçu 3D, stock. */
-import { CATEGORIES, COL, PORT_KIND } from '../../config.js';
+import { CATEGORIES, COL, PORT_KIND, sansHeritage } from '../../config.js';
 import { $, esc, fmtSpeed, norm, plural } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
@@ -9,6 +9,10 @@ import { Viewer3D } from '../../3d/viewer.js';
 import { Actions, Changes, Inputs, isMobile, Modal, toast, undoAction, Views } from '../socle.js';
 import { Views3D } from '../carto/carto.js';
 import { dHead, kv, li, sec } from '../carto/fiches.js';
+
+/* Montage d'un modèle → libellé. Le montage est un texte libre de la base : sans libellé connu, il est affiché tel quel. */
+const MONTAGES = { rack: 'Baie 19"', ceiling: 'Plafond', desk: 'Bureau', wall: 'Mural', floor: 'Au sol', none: 'Consommable' };
+sansHeritage(MONTAGES);
 
 const Mat = { cat: '', sel: null, q: '', built: false, shown: '' };
 const stockChip = c => { const s = stockOf(c.id), low = s.threshold > 0 && s.available <= s.threshold; return `<span class="chip" style="${low ? `border-color:${s.available ? COL.warn : COL.serious}` : ''}" data-tip="${low ? 'Stock bas' : 'Stock disponible'}|Seuil d'alerte : ${s.threshold}">${low ? `<span style="color:${s.available ? COL.warn : COL.serious};display:flex">${ico('alert')}</span>` : ''}${s.available} en stock</span>`; };
@@ -54,7 +58,7 @@ function renderMatInfo() {
       <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}">
       <label>Lieu de stockage</label><input type="text" data-chg="stock-f" data-id="${c.id}" data-f="location" value="${esc(s.location)}"></div>`) +
     sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
-      c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', { rack: 'Baie 19"', ceiling: 'Plafond', desk: 'Bureau', wall: 'Mural', floor: 'Au sol', none: 'Consommable' }[c.mount]],
+      c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],
       ...Object.entries(c.specs || {}).map(([k, v]) => [esc(k), esc(v)])]) + (c.description ? `<p class="muted" style="margin:10px 0 0">${esc(c.description)}</p>` : '')) +
     (inst.length ? sec(`Installés (${inst.length})`, inst.slice(0, 12).map(x => li(x.id, x.hostname || x.name, esc(locLabel(x.id, { short: true })))).join('') + (inst.length > 12 ? `<div class="dim" style="padding:4px 7px">… et ${inst.length - 12} autres (voir l'Inventaire)</div>` : '')) : '');
 }

@@ -1,4 +1,6 @@
 /* Icônes SVG dessinées à la main. */
+import { sansHeritage } from './config.js';
+
 const ICONS = {
   carto: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
@@ -54,6 +56,7 @@ const ICONS = {
   moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
   out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 };
+sansHeritage(ICONS);
 /* Renvoie le SVG d'une icône */
 const ico = (name, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24"><path d="${ICONS[name] || ICONS.box}"/></svg>`;
 

@@ -161,11 +161,12 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
       depot.tracer(ctx, 'sauvegarde_supprimer', '', '', `Suppression de la sauvegarde ${nom}`, null, null, null);
       return { ok: true };
     }
-    const collection = RESSOURCES[a];
+    const collection = Object.hasOwn(RESSOURCES, a) ? RESSOURCES[a] : null;   // « constructor » n'est pas une ressource
     if (!collection) throw new ErreurHttp(404, 'Adresse inconnue.');
     methode(req, 'GET');
     if (b === undefined) return depot.lister(collection, Object.fromEntries(recherche));
-    const cle = collection === 'vlans' ? (/^\d+$/.test(b) ? +b : NaN) : decodeURIComponent(b);
+    // Un identifiant mal codé (« %zz ») ne désigne rien : introuvable, comme un identifiant inconnu
+    let cle; try { cle = collection === 'vlans' ? (/^\d+$/.test(b) ? +b : NaN) : decodeURIComponent(b); } catch { cle = NaN; }
     const o = Number.isNaN(cle) ? null : depot.lire(collection, cle);
     if (!o) throw new ErreurHttp(404, 'Élément introuvable.');
     return o;

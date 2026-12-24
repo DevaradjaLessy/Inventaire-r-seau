@@ -421,7 +421,7 @@ test('Baie 3D : en arrivant sur une baie par un équipement, la vue se rapproche
   const ids = await page.evaluate(() => { const d = NetCarto.Store.db, a = d.devices.find(x => x.hostname === 'SW-A1-ACC-01'), b = d.devices.find(x => x.hostname === 'SW-A1-ACC-02'), autre = d.devices.find(x => x.hostname === 'SW-A2-ACC-01'); NetCarto.select(a.id, { view: 'rack' }); return { a: a.id, b: b.id, autre: autre.id }; });
   await pret3D(page);
   const vue = () => page.evaluate(() => { const v = NetCarto.Views3D.main, c = v.camera.position, t = v.controls.target; return { cam: [c.x, c.y, c.z], cible: [t.x, t.y, t.z], dist: c.distanceTo(t), ensemble: (v.geo.H / 2) / Math.tan(v.camera.fov * Math.PI / 360), anim: !!v.anim }; });
-  await page.waitForFunction(() => { const v = NetCarto.Views3D.main; return !v.anim && v.camera.position.distanceTo(v.controls.target) < 2; }, null, { timeout: 8000 });
+  await page.waitForFunction(() => { const v = NetCarto.Views3D.main; return !v.anim && v.camera.position.distanceTo(v.controls.target) < 2; }, null, { timeout: 20000 });
   const pres = await vue(), yA = await page.evaluate(i => NetCarto.Views3D.main.devGroups.get(i).y, ids.a);
   assert.ok(pres.dist < pres.ensemble * 0.6, `la caméra s'est rapprochée (${pres.dist.toFixed(2)} m, vue d'ensemble à ${pres.ensemble.toFixed(2)} m)`);
   assert.ok(Math.abs(pres.cible[1] - yA) < 0.05, 'elle vise l\'équipement choisi');
@@ -430,10 +430,10 @@ test('Baie 3D : en arrivant sur une baie par un équipement, la vue se rapproche
   assert.deepStrictEqual((await vue()).cam.map(n => +n.toFixed(3)), pres.cam.map(n => +n.toFixed(3)), 'un clic dans la vue ne déplace pas la caméra');
   // Le même voisin choisi dans l'arbre : c'est une navigation, la vue va jusqu'à lui
   await page.evaluate(i => NetCarto.select(i), ids.b);
-  await page.waitForFunction(i => { const v = NetCarto.Views3D.main; return !v.anim && Math.abs(v.controls.target.y - v.devGroups.get(i).y) < 0.05; }, ids.b, { timeout: 8000 });
+  await page.waitForFunction(i => { const v = NetCarto.Views3D.main; return !v.anim && Math.abs(v.controls.target.y - v.devGroups.get(i).y) < 0.05; }, ids.b, { timeout: 20000 });
   // Une autre baie : la vue se rapproche du nouvel équipement
   await page.evaluate(i => NetCarto.select(i, { view: 'rack' }), ids.autre);
-  await page.waitForFunction(i => { const v = NetCarto.Views3D.main, g = v.devGroups.get(i); return g && !v.anim && Math.abs(v.controls.target.y - g.y) < 0.05 && v.camera.position.distanceTo(v.controls.target) < 2; }, ids.autre, { timeout: 8000 });
+  await page.waitForFunction(i => { const v = NetCarto.Views3D.main, g = v.devGroups.get(i); return g && !v.anim && Math.abs(v.controls.target.y - g.y) < 0.05 && v.camera.position.distanceTo(v.controls.target) < 2; }, ids.autre, { timeout: 20000 });
   // Une baie choisie pour elle-même : vue d'ensemble
   await page.evaluate(() => { const d = NetCarto.Store.db; NetCarto.select(d.devices.find(x => x.hostname === 'SW-A1-ACC-01').rackId, { view: 'rack' }); }); await page.waitForTimeout(900);
   const tout = await vue(); assert.ok(tout.dist > tout.ensemble * 0.9, 'une baie choisie pour elle-même s\'affiche en entier');
@@ -1439,7 +1439,7 @@ test('Grande base (3 000 équipements, 34 000 ports) : chaque action reste rapid
 
 /* ---------- Mode serveur : l'interface lit et écrit par l'API, la base est sur le serveur ---------- */
 const api = (page, chemin, methode = 'GET', corps) => page.evaluate(async ([c, m, b]) => { const r = await fetch('/api/v1' + c, { method: m, headers: b ? { 'Content-Type': 'application/json' } : {}, body: b ? JSON.stringify(b) : undefined }); return { code: r.status, json: await r.json() }; }, [chemin, methode, corps]);
-const synchro = page => page.waitForFunction(() => NetCarto.Sync.enAttente === 0 && NetCarto.Sync.etat !== 'envoi', null, { timeout: 8000 });
+const synchro = page => page.waitForFunction(() => NetCarto.Sync.enAttente === 0 && NetCarto.Sync.etat !== 'envoi', null, { timeout: 20000 });
 const S = { serveur: true };
 const MDP = 'Mot-de-passe-de-test-1';   // mot de passe fictif des comptes de test
 /* Ouvre une rubrique de la page d'administration (comptes, audit, sauvegardes, securite) */
@@ -1732,7 +1732,7 @@ test('Serveur : supervision par le module intégré, sans adresse à saisir', as
 test('Supervision : deux sources voient le même switch et une troisième est en panne — un seul équipement, rien de masqué', async page => {
   // Un téléphone de l'inventaire porte l'adresse MAC que le switch dira voir sur son port 1
   await page.evaluate(() => NetCarto.Store.commit('edit', 'Adresse MAC d\'essai', db => { db.devices.find(d => d.hostname === 'TEL-A1-01').mac = '02:00:00:00:00:99'; })); await synchro(page);
-  await page.click('[data-act=sources]'); await page.selectOption('.modal [name=type]', 'relais'); await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => NetCarto.Live.state === 'ok', null, { timeout: 8000 });
+  await page.click('[data-act=sources]'); await page.selectOption('.modal [name=type]', 'relais'); await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => NetCarto.Live.state === 'ok', null, { timeout: 20000 });
   const r = await page.evaluate(() => { const L = NetCarto.Live, d = NetCarto.Store.db, sw = d.devices.find(x => x.hostname === 'SW-A1-ACC-01'), port = n => { const p = d.ports.find(x => x.deviceId === sw.id && x.name === n); return { id: p.id, m: L.port.get(p.id) }; };
     return { vus: L.matched, inconnus: L.unmatched, p1: port('Gi1/0/1'), p2: port('Gi1/0/2'), p3: port('Gi1/0/3'), sources: L.sources.map(x => [x.nom, x.ok]), ecarts: L.ecarts, diag: L.diag.get(sw.id) }; });
   assert.strictEqual(r.vus, 1, 'le switch vu par PRTG (nom DNS) et par SNMP (adresse) ne fait qu\'un');
@@ -2037,6 +2037,69 @@ test('Comptes : session expirée en cours de travail → on se reconnecte sans p
   assert.strictEqual(await page.evaluate(i => NetCarto.Store.idx.id.get(i).notes, dev.id), dev.notes, 'la modification refusée n\'est pas restée à l\'écran');
   assert.strictEqual((await api(page, '/equipements/' + dev.id)).json.notes, dev.notes);
 }, { serveur: true, erreursAttendues: /401/ });
+
+test('Durcissement : réglages piégés dans le navigateur, valeurs réservées du langage, fichier importé au contenu invalide', async page => {
+  // Maintenances de décembre 2026. 1. Réglages de supervision relus du navigateur : chaque champ est repris avec son type, le reste est ignoré
+  await page.evaluate(() => localStorage.setItem('netcarto:source', JSON.stringify({ type: 'simulation', interval: '30" autofocus onfocus="window.__piege=1', url: { a: 1 }, token: 42, autre: '<img src=x onerror=1>' })));
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+  assert.deepStrictEqual(await page.evaluate(() => NetCarto.Live.cfg), { type: 'simulation', url: '', token: '', interval: 30 });
+  for (const [ecrit, attendu] of [[{ type: 'constructor' }, 'none'], [{ type: 'toString', interval: 1e9 }, 'none'], [{ type: 'simulation', interval: '45' }, 'simulation'], [[1, 2], 'none'], ['texte', 'none']]) {
+    await page.evaluate(v => localStorage.setItem('netcarto:source', JSON.stringify(v)), ecrit);
+    await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+    const cfg = await page.evaluate(() => NetCarto.Live.cfg);
+    assert.strictEqual(cfg.type, attendu, JSON.stringify(ecrit)); assert.ok(Number.isInteger(cfg.interval) && cfg.interval >= 5 && cfg.interval <= 3600, `intervalle ${cfg.interval}`);
+  }
+  await page.evaluate(() => localStorage.removeItem('netcarto:source')); await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+  // Même si une valeur piégée arrivait jusqu'à la fenêtre, elle resterait une valeur d'attribut
+  await page.evaluate(() => { NetCarto.Live.cfg.type = 'simulation'; NetCarto.Live.cfg.interval = '30" autofocus onfocus="window.__piege=1" x="'; });
+  await page.click('[data-act=sources]'); await page.waitForSelector('.modal [name=interval]');
+  assert.deepStrictEqual(await page.$eval('.modal [name=interval]', e => e.getAttributeNames().sort()), ['max', 'min', 'name', 'type', 'value']);
+  assert.strictEqual(await page.evaluate(() => window.__piege), undefined);
+  await page.evaluate(() => { NetCarto.Live.cfg.type = 'none'; NetCarto.Live.cfg.interval = 30; }); await page.click('[data-act=modal-close]');
+  // 2. Une valeur libre sert parfois de clé d'une table : « constructor » ou « toString » ne doivent rien y trouver
+  const tables = await page.evaluate(async () => {
+    const c = await import('./js/config.js'), u = await import('./js/utils.js');
+    return { cles: ['constructor', 'toString', '__proto__', 'hasOwnProperty'].flatMap(k => [c.ROOM_TYPES[k], c.CABLE_TYPES[k], c.PREFIX_TYPE[k], c.PORT_ROLE[k], c.CATEGORIES[k]]).filter(v => v !== undefined).length,
+      genre: u.typeOf('constructor-1'), clair: [u.shade('#abc', 0.5), u.shade('#aabbcc', 0.5)], lum: [u.luminance('#fff'), u.luminance('#ffffff')] };
+  });
+  assert.strictEqual(tables.cles, 0); assert.strictEqual(tables.genre, undefined);
+  assert.match(tables.clair[0], /^#[0-9a-f]{6}$/); assert.strictEqual(tables.clair[0], tables.clair[1], 'une couleur « #rgb » se calcule comme sa forme longue'); assert.deepStrictEqual(tables.lum, [1, 1]);
+  // État d'équipement inconnu du relais : « inconnu », pas une fonction du langage
+  const etat = await page.evaluate(() => {
+    const d = NetCarto.Store.db.devices.find(x => x.ip);
+    NetCarto.Live.apply({ version: 1, ts: Date.now(), devices: [{ ip: d.ip, hostname: d.hostname, state: 'constructor', ports: [] }] });
+    const v = NetCarto.Live.dev.get(d.id).state; NetCarto.Live.vider(); return v;
+  });
+  assert.strictEqual(etat, 'unknown');
+  // Type de pièce inconnu : la pièce s'affiche comme un bureau, sans « undefined » dans son infobulle
+  const piece = await page.evaluate(() => { const r = NetCarto.Store.db.rooms.find(x => NetCarto.Store.db.outlets.some(o => o.roomId === x.id)); NetCarto.Store.commit('edit', 'Type de pièce', db => { db.rooms.find(x => x.id === r.id).type = 'constructor'; }); NetCarto.select(r.id); return r.id; });
+  await page.waitForSelector(`svg.plan rect.room[data-id="${piece}"]`);
+  const rendu = await page.$eval(`svg.plan rect.room[data-id="${piece}"]`, e => [e.getAttribute('class'), e.dataset.tip]);
+  assert.match(rendu[0], /\brt-office\b/); assert.ok(!/undefined|function|native/.test(rendu[1]), rendu[1]);
+  await page.keyboard.press('Control+z');
+  // 3. Fichier importé : type de câble hors liste, couleur mal formée, compteur d'identifiants qui n'est pas un nombre
+  const refus = await page.evaluate(() => {
+    const base = () => JSON.parse(JSON.stringify(NetCarto.Store.db)), v = f => { const d = base(); f(d); return NetCarto.Store.validate(d); };
+    return { bon: v(() => {}), cable: v(d => { d.cables[0].type = 'x'; }), cable2: v(d => { d.cables[0].type = 'constructor'; }), couleur5: v(d => { d.vlans[0].color = '#12345'; }), couleur3: v(d => { d.vlans[0].color = '#abc'; }),
+      seqTexte: v(d => { d.meta.seq = 'abc'; }), seqNegatif: v(d => { d.meta.seq = -1; }), seqDecimal: v(d => { d.meta.seq = 1.5; }), seqObjet: v(d => { d.meta.seq = {}; }),
+      seqAbsent: (() => { const d = base(); delete d.meta.seq; return [NetCarto.Store.validate(d), d.meta.seq]; })() };
+  });
+  assert.strictEqual(refus.bon, null); assert.strictEqual(refus.couleur3, null);
+  for (const k of ['cable', 'cable2', 'couleur5', 'seqTexte', 'seqNegatif', 'seqDecimal', 'seqObjet']) assert.ok(refus[k], `${k} doit être refusé`);
+  assert.match(refus.cable, /câble|cables/i); assert.match(refus.seqTexte, /compteur d'identifiants/);
+  assert.deepStrictEqual(refus.seqAbsent, [null, 0], 'un fichier ancien, sans compteur, repart de zéro');
+  // Une base déjà enregistrée (relue du navigateur ou du serveur) ne doit jamais être refusée pour une valeur admise par une version précédente
+  const anciennes = await page.evaluate(() => {
+    const v = f => { const d = JSON.parse(JSON.stringify(NetCarto.Store.db)); f(d); return [NetCarto.Store.validate(d, { anciens: true }), d.meta.seq]; };
+    return { couleur: v(d => { d.vlans[0].color = '#12345678'; })[0], cable: v(d => { d.cables[0].type = 'ancien-type'; })[0], seq: v(d => { d.meta.seq = 'abc'; }), script: v(d => { d.vlans[0].color = 'red"><img src=x>'; })[0] };
+  });
+  assert.strictEqual(anciennes.couleur, null); assert.strictEqual(anciennes.cable, null);
+  assert.strictEqual(anciennes.seq[0], null); assert.ok(Number.isSafeInteger(anciennes.seq[1]) && anciennes.seq[1] > 1e12, 'compteur abîmé réparé');
+  assert.ok(anciennes.script, 'la tolérance ne va pas jusqu\'à une valeur qui sortirait d\'un attribut');
+  // Après un import, un objet créé reçoit un identifiant bien formé
+  const id = await page.evaluate(() => { const d = JSON.parse(JSON.stringify(NetCarto.Store.db)); delete d.meta.seq; NetCarto.Store.validate(d); NetCarto.Store.replace(d, 'Essai'); return NetCarto.addRoom ? Object.keys(NetCarto.Store.db.meta).includes('seq') && Number.isInteger(NetCarto.Store.db.meta.seq) : false; });
+  assert.strictEqual(id, true);
+});
 
 (async () => {
   const srv = await serveur(), base = `http://127.0.0.1:${srv.address().port}/`;

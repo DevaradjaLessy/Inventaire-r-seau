@@ -1,5 +1,5 @@
 /* Services — câblage : parcours des segments, état des prises et des ports passifs. */
-import { COL } from '../config.js';
+import { COL, sansHeritage } from '../config.js';
 import { typeOf } from '../utils.js';
 import { Cache, Store } from '../store.js';
 import { byId, cablesOf, catOf, locOf } from './requetes.js';
@@ -72,6 +72,7 @@ function effStatus(p) {
 }
 const STATE_COL = { up: COL.up, down: COL.down, disabled: COL.dis, error: COL.crit, idle: '#44556a', free: '#2a3646' };
 const STATE_LABEL = { up: 'Actif', down: 'Inactif', disabled: 'Désactivé', error: 'Erreur', idle: 'Non brassé', free: 'Libre' };
+sansHeritage(STATE_COL, STATE_LABEL);
 /* Pièce qui contient un point du plan */
 function roomAt(floorId, x, y) {
   return (Store.idx.roomsByFloor.get(floorId) || []).find(r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || null;

@@ -559,6 +559,106 @@ test('SNMP : relevé rejoué d\'un switch de la famille Junos — unités logiqu
     assert.strictEqual((await refuse.relever())[0].state, 'down');
   } finally { await r.fermer(); }
 });
+/* --- Durcissement (maintenances de décembre 2026) --- */
+/* Requête écrite à la main : le client HTTP de Node refuse d'envoyer certaines adresses mal formées, un attaquant non */
+const brut = (port, cible) => new Promise((ok, ko) => { const s = require('net').connect(port, '127.0.0.1', () => s.write(`GET ${cible} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)); let b = ''; s.setEncoding('latin1'); s.on('data', c => { b += c; }); s.on('close', () => ok(b)); s.on('error', ko); });
+const duree = async fn => { const t = Date.now(); await fn(); return Date.now() - t; };
+test('Relais : une adresse mal formée ou piégée reçoit un refus, sans arrêter le relais ; la page servie porte les en-têtes de sécurité', async () => {
+  const r = demarrer({ port: 18788, webRoot: require('path').join(__dirname, '..', '..'), token: 'secret-test', sources: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1'] }] }] }, () => {});
+  await r.pret;
+  try {
+    const base = 'http://127.0.0.1:18788';
+    // Adresses que « new URL » refuse : sans jeton, elles arrêtaient le processus (exception avant le contrôle du jeton)
+    for (const cible of ['//', '//[', '/\\\\[']) assert.match(await brut(18788, cible), /^HTTP\/1\.1 4\d\d /, `« ${cible} » doit recevoir un refus`);
+    // Octet nul et antislash dans un nom de fichier : refusés avant la lecture du disque
+    for (const cible of ['/js/main.js%00.html', '/js%5cmain.js', '/js/..%5cconnecteurs%5cserveur.js', '/index.html%00']) assert.match(await brut(18788, cible), /^HTTP\/1\.1 40[34] /, `« ${cible} » doit être refusé`);
+    assert.strictEqual((await get(base + '/api/etat', { Authorization: 'Bearer secret-test' })).code, 200, 'le relais répond toujours');
+    // La page servie par le relais a la même protection que celle du serveur : rien d'extérieur, pas de script ajouté
+    const entetes = url => new Promise(ok2 => http.get(url, x => { x.resume(); x.on('end', () => ok2(x.headers)); }));
+    const page = await entetes(base + '/');
+    for (const regle of ["default-src 'self'", "connect-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "script-src 'self' 'sha256-"]) assert.ok(String(page['content-security-policy']).includes(regle), `politique de contenu : ${regle}`);
+    assert.deepStrictEqual([page['x-content-type-options'], page['x-frame-options'], page['referrer-policy']], ['nosniff', 'DENY', 'no-referrer']);
+    assert.strictEqual((await entetes(base + '/js/main.js'))['x-content-type-options'], 'nosniff');
+    assert.strictEqual((await get(base + '/api/etat', { Authorization: 'Bearer secret-test' })).headers['x-content-type-options'], 'nosniff');
+  } finally { await r.arreter(); }
+});
+test('Sources : un texte démesuré venu d\'une supervision ne fige pas le relevé (PRTG, Zabbix)', async () => {
+  // Maintenance du 6 décembre : la lecture d'un débit mettait 7,5 s sur 4 000 espaces ; le calcul est synchrone, il bloquait tout le serveur
+  const zabbix = require('../sources/zabbix'), long = 100000;
+  const rapide = async (quoi, fn) => { const ms = await duree(fn); assert.ok(ms < 1500, `${quoi} : ${ms} ms`); };
+  await rapide('débit, espaces', () => assert.strictEqual(prtg.debit(' '.repeat(long)), null));
+  await rapide('débit, chiffres sans unité', () => assert.strictEqual(prtg.debit('1 '.repeat(long / 2)), null));
+  await rapide('nom de capteur', () => prtg.interfaceDe({ sensor: 'x' + ' '.repeat(long) + 'y' }));
+  await rapide('nom d\'élément Zabbix', () => zabbix.interfaceDe({ name: 'Interface ' + 'a('.repeat(long / 2) }));
+  // Les valeurs normales passent toujours
+  assert.strictEqual(prtg.debit('1 234 kbit/s'), 1.234); assert.strictEqual(prtg.interfaceDe({ sensor: '(001) GigabitEthernet1/0/1 Traffic' }), 'GigabitEthernet1/0/1');
+  assert.strictEqual(zabbix.interfaceDe({ name: 'Interface ge-0/0/1(uplink): Bits received' }), 'ge-0/0/1');
+  // Relevé complet contre un PRTG qui renvoie des textes démesurés partout
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'), gros = '<'.repeat(long);
+    const data = u.searchParams.get('content') === 'devices' ? { devices: [{ objid: 1, device: 'SW-GROS', host: '192.0.2.50', status_raw: 5, message_raw: gros }] }
+      : { sensors: [{ objid: 2, parentid: 1, sensor: '(001) Gi1/0/1' + ' '.repeat(long) + 'Traffic', status_raw: 3, lastvalue: ' '.repeat(long), type: 'SNMP Traffic' }, { objid: 3, parentid: 1, sensor: '(002) Gi1/0/2 Traffic', status_raw: 3, lastvalue: '5 Mbit/s', type: 'SNMP Traffic' }] };
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data));
+  });
+  await new Promise(ok => srv.listen(18912, '127.0.0.1', ok));
+  try {
+    let devs;
+    await rapide('relevé PRTG', async () => { devs = await prtg({ type: 'prtg', url: 'http://127.0.0.1:18912', apiToken: 'cle-de-test' }).relever(); });
+    assert.deepStrictEqual([devs[0].state, devs[0].message.length <= 200], ['down', true]);
+    assert.deepStrictEqual(devs[0].ports.filter(p => p.name === 'Gi1/0/2').map(p => p.totalMbps), [5]);
+    assert.ok(devs[0].ports.every(p => p.name.length <= 120), 'nom de port borné');
+  } finally { srv.close(); }
+});
+test('Journal : le message d\'erreur d\'une source ne peut pas y écrire une fausse ligne', async () => {
+  const { creerReleveur } = require('../lib/releveur'), lignes = [];
+  const piege = 'refus\nSECURITE compte_verrouille compte=admin adresse=192.0.2.9 minutes=15\r\nautre\u2028ligne';
+  const r = creerReleveur([{ type: 'piegee' }], l => lignes.push(l), { fabriques: { piegee: () => ({ nom: 'piegee', relever: async () => { throw new Error(piege); } }) } });
+  await r.relever();
+  assert.strictEqual(lignes.length, 1);
+  assert.ok(!/[\u0000-\u001f\u007f\u2028\u2029]/.test(lignes[0]), 'aucun caractère de contrôle dans la ligne du journal');
+  assert.match(lignes[0], /^\[piegee\] refus SECURITE/, 'le texte reste lisible, sur une seule ligne');
+  assert.ok(!/[\u0000-\u001f\u007f\u2028\u2029]/.test(r.sante().sources[0].erreur), 'ni dans l\'état rendu à l\'interface');
+  // Le même message, venu d'un vrai refus de Zabbix
+  const srv = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32602, message: 'Invalid params.', data: piege }, id: 1 })); }); });
+  await new Promise(ok => srv.listen(18913, '127.0.0.1', ok));
+  try {
+    const lignes2 = [], z = creerReleveur([{ type: 'zabbix', url: 'http://127.0.0.1:18913', apiToken: 'jeton-de-test' }], l => lignes2.push(l));
+    await z.relever();
+    const erreurs = lignes2.filter(l => l.includes('Zabbix a refusé'));
+    assert.strictEqual(erreurs.length, 1); assert.ok(!/[\u0000-\u001f\u007f\u2028\u2029]/.test(erreurs[0]));
+  } finally { srv.close(); }
+});
+test('Source HTTP : une source qui répond au compte-gouttes est abandonnée au bout d\'une durée totale, et sa liaison est fermée', async () => {
+  // Le délai ne comptait que l'inactivité : un octet de temps en temps gardait la liaison ouverte sans fin, et elles s'accumulaient
+  const { getJson } = require('../lib/http');
+  let fermees = 0;
+  const srv = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); const t = setInterval(() => res.write(' '), 40); res.on('close', () => { clearInterval(t); fermees++; }); });
+  await new Promise(ok => srv.listen(18914, '127.0.0.1', ok));
+  try {
+    const ms = await duree(() => assert.rejects(getJson('http://127.0.0.1:18914/', { timeoutMs: 400, dureeMaxMs: 700 }), /trop lentement/));
+    assert.ok(ms < 2500, `abandon en ${ms} ms`);
+    await new Promise(ok => setTimeout(ok, 150));
+    assert.strictEqual(fermees, 1, 'la liaison est fermée côté NetCarto');
+  } finally { srv.closeAllConnections?.(); srv.close(); }
+});
+test('Réglages : un secret mal écrit n\'est jamais recopié dans le message d\'erreur', () => {
+  // Un passhash PRTG est numérique : écrit sans guillemets, il était cité dans l'erreur de démarrage, donc au journal
+  const { creerReleveur } = require('../lib/releveur');
+  const message = source => { try { creerReleveur([source], () => {}); } catch (e) { return e.message; } return ''; };
+  for (const [source, cle, secret] of [
+    [{ type: 'prtg', url: 'https://prtg.exemple.interne', username: 'lecteur', passhash: 1234567890 }, 'passhash', '1234567890'],
+    [{ type: 'snmp', community: 20262027, devices: [{ ip: '192.0.2.10' }] }, 'community', '20262027'],
+    [{ type: 'snmp', version: 3, user: 'u', authKey: 987654321, devices: [{ ip: '192.0.2.10' }] }, 'authKey', '987654321'],
+    [{ type: 'zabbix', url: 'https://zabbix.exemple.interne', apiToken: ['jeton-en-liste'] }, 'apiToken', 'jeton-en-liste'],
+    [{ type: 'json', url: 'https://outil.exemple.interne/etat.json', jeton: 55554444 }, 'jeton', '55554444']]) {
+    const m = message(source);
+    assert.match(m, new RegExp(`« ${cle} »`), `la clé « ${cle} » est nommée`);
+    assert.ok(!m.includes(secret), `la valeur de « ${cle} » n'est pas citée : ${m}`);
+    assert.match(m, /non affichée/);
+  }
+  // Une valeur qui n'est pas un secret reste citée : c'est elle qui aide à corriger la faute
+  assert.match(message({ type: 'snmp', community: 'public', timeoutMs: '4s', devices: [{ ip: '192.0.2.10' }] }), /« timeoutMs » \("4s"\)/);
+});
 test('Relais : API en lecture seule, jeton et CORS', async () => {
   const r = demarrer({ port: 18787, webRoot: require('path').join(__dirname, '..', '..'), token: 'secret-test', corsOrigins: ['http://netcarto.test'], sources: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] }, () => {});
   await r.pret;

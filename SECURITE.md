@@ -88,7 +88,7 @@ Aucune ne peut être faite par le logiciel à votre place.
 - Contrôle des rôles fait par le serveur à chaque requête, jamais par l'interface seule.
 - Toutes les requêtes SQL sont paramétrées et confinées à `serveur/donnees/`.
 - Écritures refusées quand elles viennent d'un autre site ; cookie `HttpOnly` et `SameSite=Strict`.
-- Politique de sécurité du contenu stricte, sans script en ligne non déclaré ; aucune requête vers Internet.
+- Politique de sécurité du contenu stricte, sans script en ligne non déclaré. La page ne charge rien et n'appelle rien d'elle-même sur Internet. Seule exception, voulue et annoncée à l'écran : sur la fiche d'un site, deux liens ouvrent Google Maps dans un nouvel onglet, au clic de l'utilisateur ; l'adresse du site lui est alors transmise.
 - Journal d'audit protégé par la base elle-même contre toute modification.
 - Service sous un compte sans privilège, système de fichiers en lecture seule, conteneur sans capacité superflue.
 - Aucun secret dans le dépôt ni dans les fichiers de réglages (`"env:NOM"`).
@@ -287,3 +287,26 @@ Les points de la section 11.2 (quatre d'entre eux sont corrigés ci-dessus et en
 | Le fichier d'essai Docker publie le port sur toutes les interfaces | Moyenne |
 | Seul Chromium est essayé | Moyenne |
 
+## 13. Maintenances hebdomadaires de décembre 2026
+
+*Chaque dimanche, une relecture automatique contrôle les composants, rejoue toutes les suites et relit le code sensible, sans rien modifier. Les passages des 6, 13 et 20 décembre ont relevé les défauts ci-dessous ; ils ont été corrigés ensemble dans la version 0.20.2, chacun avec l'essai qui le rejoue. Aucun ne donnait accès aux données de l'inventaire.*
+
+### 13.1 Corrigé
+
+| # | Défaut | Gravité | Correction |
+|---|---|---|---|
+| 62 | **Le relais de supervision autonome s'arrêtait sur une requête mal formée, sans jeton.** L'adresse était analysée avant le contrôle du jeton, et l'exception n'était pas rattrapée. Un octet nul dans un nom de fichier avait le même effet. Le serveur NetCarto n'était pas touché. | Moyen | Refus `400` ; aucune requête ne peut plus arrêter le relais ; octet nul et antislash refusés avant la lecture du disque. |
+| 63 | **Un texte démesuré venu de PRTG ou de Zabbix figeait le serveur.** L'analyse d'un débit mettait 3,5 s sur 3 000 espaces ; ce calcul ne s'interrompt pas, et pendant ce temps le serveur ne répond à personne. | Moyen | Tout texte reçu d'une source est coupé avant d'être analysé (`borne`, `connecteurs/lib/contrat.js`). 100 000 caractères : moins d'une seconde. |
+| 64 | **Le verrou d'un compte se levait avec une session ouverte.** Un essai raté de changement de mot de passe remettait le verrou à zéro. Et la connexion et le changement de mot de passe, envoyés ensemble, lisaient le même compteur : dix essais par verrouillage au lieu de cinq. Il fallait déjà tenir une session du compte (cas n° 19). | Moyen | Pendant le verrou, aucun essai n'est accepté et le verrou n'est pas touché ; les deux opérations passent par la même file. Le premier défaut a été trouvé en écrivant l'essai du second. |
+| 65 | **Fausse ligne au journal.** Le message d'erreur d'une source de supervision, ou la réponse d'un serveur d'envoi, y était écrit avec ses retours à la ligne : de quoi fabriquer une ligne `SECURITE …`. | Faible | Ces messages sont ramenés à une ligne, sans caractère de contrôle, avant d'aller au journal et à l'interface. |
+| 66 | **Un secret mal écrit dans les réglages finissait au journal.** L'erreur de démarrage citait la valeur refusée, par exemple un `passhash` écrit sans guillemets. | Faible | Pour les clés qui portent un secret, le message donne le type de la valeur, jamais la valeur. |
+| 67 | **Une source au compte-gouttes gardait ses liaisons ouvertes.** Le délai ne comptait que l'inactivité. | Faible | Durée totale par échange (quatre fois `timeoutMs`) ; au-delà, la liaison est fermée. |
+| 68 | **« Erreur interne » au lieu d'un refus.** Une collection nommée `constructor` ou `toString` passait le contrôle ; un identifiant mal codé dans l'adresse (`%zz`) n'était pas rattrapé. Chaque requête écrivait une trace au journal. Aucune écriture en base. | Faible | Refus `400` et `404`, sans trace. |
+| 69 | **Limite par adresse levée par le nombre.** Au-delà de 20 000 adresses suivies, tous les compteurs repartaient de zéro, blocages compris. | Faible | La place est faite sans lever aucun blocage : sortent d'abord les adresses qui n'ont pas atteint le seuil. |
+| 70 | **Le relais autonome servait la page sans politique de sécurité du contenu.** | Faible | Mêmes en-têtes que le serveur, politique de contenu comprise. |
+| 71 | **Interface : valeurs non contrôlées.** Réglages de supervision relus du navigateur sans contrôle de type, et intervalle inséré sans `esc()` ; valeur réservée du langage (`constructor`) prise pour un type de pièce, un état ou un gabarit connu ; type de câble libre, qui cassait la vue 3D en démonstration ; compteur d'identifiants non contrôlé à l'import ; couleur admise sous des formes qui ne sont pas des couleurs. | Faible | Réglages repris champ par champ ; tables de constantes sans propriétés héritées ; type de câble en liste fermée et couleur `#rrggbb` ou `#rgb`, des deux côtés ; compteur contrôlé. Une base déjà enregistrée garde l'ancienne tolérance : elle n'est jamais refusée pour une valeur admise auparavant. |
+| 72 | **Node.js : version de sécurité du 7 décembre 2026 non exigée.** | Moyen | Minimum relevé à 26.15.0 ; image Docker au condensat de la 26.15.1. |
+
+### 13.2 Ce qui reste ouvert
+
+Les points des sections 11.2 et 12.2, inchangés. S'y ajoute : la mise à jour de Playwright (outil des scénarios d'interface) vers la version 1.66.0 échoue sur un scénario de la vue 3D dans les tests lancés par GitHub ; la cause n'est pas établie.

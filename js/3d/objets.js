@@ -1,4 +1,5 @@
 /* Moteur 3D — objets autonomes en géométrie procédurale (borne, téléphone, caméra, prise, module SFP, cordon). */
+import { sansHeritage } from '../config.js';
 import { shade } from '../utils.js';
 import { THREE } from './three.js';
 import { labelCanvas } from './facades.js';
@@ -75,5 +76,6 @@ const OBJECTS = {
     return { g, h: 0.03, size: 0.085 };
   },
 };
+sansHeritage(OBJECTS);
 
 export { OBJECTS };

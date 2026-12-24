@@ -39,7 +39,7 @@ function body() {
       <label class="f full"><span>Source</span><select name="type" data-chg="src-type" autofocus>${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}" ${k === c.type ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label>
       ${relay ? `<label class="f full"><span>Adresse du relais (laisser vide si NetCarto est ouvert depuis le relais lui-même)</span><input type="text" name="url" class="mono" value="${esc(c.url)}" placeholder="vide = même adresse que cette page"></label>
       <label class="f full"><span>Jeton d'accès au relais (facultatif, mémorisé dans ce navigateur)</span><input type="text" name="token" class="mono" value="${esc(c.token)}" autocomplete="off"></label>` : ''}
-      ${c.type !== 'none' ? `<label class="f"><span>Intervalle entre deux relevés (secondes, 5 au minimum)</span><input type="number" name="interval" min="5" max="3600" value="${c.interval}"></label>` : ''}
+      ${c.type !== 'none' ? `<label class="f"><span>Intervalle entre deux relevés (secondes, 5 au minimum)</span><input type="number" name="interval" min="5" max="3600" value="${esc(c.interval)}"></label>` : ''}
     </div>
     ${relay ? '<p class="muted" style="margin:12px 0 0">Le relais est un petit service à installer sur votre réseau (dossier <span class="mono">connecteurs/</span>). Les identifiants de PRTG et des switchs y restent : ils ne sont jamais envoyés à cette page.</p>' : ''}
     <div id="src-state">${stateHtml()}</div>`;

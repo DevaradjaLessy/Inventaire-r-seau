@@ -1,5 +1,5 @@
 /* Matériel — formulaire « Nouveau modèle ». */
-import { CATEGORIES, PORT_KIND, PORT_ROLE } from '../../config.js';
+import { CATEGORIES, PORT_KIND, PORT_ROLE, sansHeritage } from '../../config.js';
 import { $, $$, clamp, esc, fmtSpeed, norm } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { retirer, Store } from '../../store.js';
@@ -14,6 +14,7 @@ import { Mat, portSummary } from './catalogue.js';
 const TPL_BY_CAT = { switch: ['switch'], router: ['router'], firewall: ['firewall'], ap: ['ap'], passive: ['patch', 'fiber', 'cablemgr', 'outlet'], rack: ['rack', 'wallrack'], ups: ['ups'], server: ['server'], phone: ['phone'], camera: ['camera'], consumable: ['sfp', 'cable'] };
 const TPL_LABEL = { switch: 'Switch 19"', router: 'Routeur 19"', firewall: 'Pare-feu 19"', ap: 'Borne Wi-Fi', patch: 'Panneau de brassage', fiber: 'Tiroir optique', cablemgr: 'Passe-câbles', outlet: 'Prise murale', rack: 'Baie au sol', wallrack: 'Coffret mural', ups: 'Onduleur 19"', server: 'Serveur 19"', phone: 'Téléphone', camera: 'Caméra dôme', sfp: 'Module SFP', cable: 'Cordon / câble' };
 const TPL_MOUNT = { ap: 'ceiling', camera: 'ceiling', phone: 'desk', outlet: 'wall', rack: 'floor', wallrack: 'wall', sfp: 'none', cable: 'none' };
+sansHeritage(TPL_BY_CAT, TPL_LABEL, TPL_MOUNT);
 let ModelForm = null;
 function modelGroupsHtml() {
   const F = ModelForm;

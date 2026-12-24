@@ -14,7 +14,7 @@ NODE_BRANCHE=latest-v26.x          # la dernière version de la branche 26 est t
 # Version minimale acceptée : la dernière version de sécurité connue de la branche 26. À relever quand Node.js publie une version
 # de sécurité (les package.json, leurs fichiers de verrouillage, l'image Docker, les tests GitHub et les guides disent la même
 # chose : un essai le vérifie). Changer de branche se fait ici aussi, avant la fin de maintenance de celle-ci.
-NODE_MINIMUM=26.13.1
+NODE_MINIMUM=26.15.0
 
 dire()   { printf '%s\n' "$*"; }
 etape()  { printf '\n== %s\n' "$*"; }
@@ -75,7 +75,7 @@ somme_correcte() {
   [ "$(sha256sum -- "$fichier" | awk '{ print $1 }')" = "$attendue" ]
 }
 
-# Vrai si la version $1 (« 26.13.1 ») est au moins NODE_MINIMUM. Une valeur qui n'a pas cette forme est refusée.
+# Vrai si la version $1 (« 26.15.0 ») est au moins NODE_MINIMUM. Une valeur qui n'a pas cette forme est refusée.
 version_node_suffisante() {
   local v="${1:-}" a b c x y z
   [[ "$v" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1

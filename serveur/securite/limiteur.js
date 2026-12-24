@@ -15,6 +15,7 @@ function cleAdresse(ip) {
   const groupes = a.includes('::') ? [...g, ...Array(Math.max(0, 8 - g.length - d.length)).fill('0'), ...d] : g;
   return groupes.slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(':') + '::/64';
 }
+const PLAFOND = 20000;   // nombre d'adresses suivies en même temps
 function creerLimiteur({ max, fenetreMs, horloge = () => Date.now(), surBlocage = () => {} }) {
   const adresses = new Map();   // adresse → { n, debut, signale }
   const etat = brute => { const ip = cleAdresse(brute), t = horloge(), e = adresses.get(ip); if (e && t - e.debut >= fenetreMs) { adresses.delete(ip); return null; } return e || null; };
@@ -22,7 +23,14 @@ function creerLimiteur({ max, fenetreMs, horloge = () => Date.now(), surBlocage 
     const ip = cleAdresse(brute);
     let e = etat(ip);
     if (!e) {
-      if (adresses.size >= 20000) { const t = horloge(); for (const [k, v] of adresses) if (t - v.debut >= fenetreMs) adresses.delete(k); if (adresses.size >= 20000) adresses.clear(); }
+      if (adresses.size >= PLAFOND) {
+        const t = horloge(); for (const [k, v] of adresses) if (t - v.debut >= fenetreMs) adresses.delete(k);
+        // Toujours plein : on fait de la place sans lever aucun blocage. Sortent d'abord, des plus anciennes aux plus récentes, les adresses
+        // qui n'ont pas atteint le seuil. Tout remettre à zéro, comme avant, permettait de lever son propre blocage en présentant 20 000 adresses.
+        if (adresses.size >= PLAFOND) { let reste = PLAFOND / 10; for (const [k, v] of adresses) { if (reste <= 0) break; if (v.n < max) { adresses.delete(k); reste--; } } }
+        // Que des adresses bloquées (cas extrême) : les plus anciennes sortent, leur fenêtre est la plus proche de sa fin
+        if (adresses.size >= PLAFOND) for (const k of adresses.keys()) { adresses.delete(k); if (adresses.size < PLAFOND * 0.9) break; }
+      }
       e = { n: 0, debut: horloge(), signale: false }; adresses.set(ip, e);
     }
     e.n++;

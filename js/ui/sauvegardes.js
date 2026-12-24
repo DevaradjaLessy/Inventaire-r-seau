@@ -14,7 +14,7 @@ async function charger() {
   const { reglages, liste } = await Sync.appel('GET', '/sauvegardes');
   if (!$('#sv-list')) return;
   $('#sv-reglages').innerHTML = reglages.actif
-    ? `Sauvegarde automatique <b>chaque jour à ${esc(reglages.heure)}</b> ; les ${plural(reglages.conserver, 'dernière')} sont gardées. Les autres sauvegardes restent jusqu'à ce que vous les supprimiez.`
+    ? `Sauvegarde automatique <b>chaque jour à ${esc(reglages.heure)}</b> ; les ${plural(+reglages.conserver || 0, 'dernière')} sont gardées. Les autres sauvegardes restent jusqu'à ce que vous les supprimiez.`
     : 'La sauvegarde automatique est <b>désactivée</b> dans les réglages du serveur.';
   $('#sv-list').innerHTML = liste.map(s => `<div class="sv-row" data-nom="${esc(s.nom)}">
       <b>${fmtDateTime(s.date)}</b><div><span class="chip">${esc(motif(s.motif))}</span> <span class="nom">${esc(s.nom)}</span></div><span class="muted">${taille(s.taille)}</span>

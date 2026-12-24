@@ -10,12 +10,12 @@
    visé a pu être supprimé depuis) · txt (texte, ou absent) · txt! (texte non vide) · num (nombre, ou absent) · num! (nombre) ·
    pos (nombre strictement positif) · int (entier, ou absent) · entpos (entier strictement positif) · bool · objet · liste ·
    textes (liste de textes, ou absent) ·
-   coul (#rrggbb) · img (image intégrée « data:image/… », jamais une adresse) · date (AAAA-MM-JJ) · parmi:NOM (liste fermée).
+   coul (#rrggbb ou #rgb) · img (image intégrée « data:image/… », jamais une adresse) · date (AAAA-MM-JJ) · parmi:NOM (liste fermée).
    Un champ absent est accepté quand son type le permet : un export d'une version plus ancienne reste lisible. */
-import { CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE } from './config.js';
+import { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE } from './config.js';
 
-const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
-const LISTES = { CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS };
+const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, COULEUR_ANCIENNE = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
+const LISTES = { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS };
 /* Genre attendu pour l'identifiant de chaque collection (celui que donne son préfixe : « dev-… » est un équipement) */
 const GENRE = { sites: 'site', buildings: 'building', floors: 'floor', rooms: 'room', racks: 'rack', devices: 'device', ports: 'port', outlets: 'outlet', cables: 'cable', catalog: 'catalog', interventions: 'intervention' };
 
@@ -34,7 +34,7 @@ const FORME = {
   ports: { id: 'id', deviceId: 'ref:devices', idx: 'int', name: 'txt!', kind: 'parmi:PORT_KIND', role: 'parmi:PORT_ROLE', speed: 'num', status: 'parmi:PORT_STATUS', vlan: 'int', poe: 'objet!', 'poe.capable': 'bool', 'poe.watts': 'num',
     mac: 'txt', connected: 'txt', description: 'txt' },
   outlets: { id: 'id', roomId: 'ref:rooms', label: 'txt!', x: 'num', y: 'num', usage: 'parmi:OUTLET_USAGE' },
-  cables: { id: 'id', a: 'ref:ports|outlets', b: 'ref:ports|outlets', type: 'txt!', length: 'num', color: 'coul', label: 'txt' },
+  cables: { id: 'id', a: 'ref:ports|outlets', b: 'ref:ports|outlets', type: 'parmi:CABLE_TYPES', length: 'num', color: 'coul', label: 'txt' },
   interventions: { id: 'id', ref: 'lien?', title: 'txt!', note: 'txt', date: 'date', assignee: 'txt', status: 'parmi:INTERV_STATUS', createdBy: 'txt', createdAt: 'num', doneAt: 'num' },
   history: { id: 'lien?', ts: 'num', type: 'parmi:HISTORY_TYPES', text: 'txt', ref: 'lien?' },
 };
@@ -44,8 +44,11 @@ const GROUPE = { kind: 'parmi:PORT_KIND', count: 'int', speed: 'num', poe: 'bool
 const lire = (o, chemin) => chemin.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 const absent = v => v === null || v === undefined;
 const nombre = v => typeof v === 'number' && Number.isFinite(v);
-/* Renvoie ce qui ne va pas dans la valeur, ou '' si elle convient. existe(collections, id) dit si la référence mène quelque part. */
-function defaut(v, type, existe) {
+/* Renvoie ce qui ne va pas dans la valeur, ou '' si elle convient. existe(collections, id) dit si la référence mène quelque part.
+   ancienne : la valeur vient d'une base déjà enregistrée (serveur ou navigateur). Deux règles resserrées depuis (couleur, type de câble)
+   gardent alors leur ancienne forme : une valeur écrite par une version précédente ne doit jamais faire refuser toute la base à l'ouverture.
+   Elles restent inoffensives à l'affichage ; la règle stricte s'applique à tout ce qui entre (fichier importé, saisie). */
+function defaut(v, type, existe, ancienne = false) {
   const [t, cible] = type.split(':');
   switch (t) {
     case 'id': case 'vlan': return '';   // contrôlés à part, avec l'unicité
@@ -64,12 +67,12 @@ function defaut(v, type, existe) {
     case 'objet!': return v && typeof v === 'object' && !Array.isArray(v) ? '' : 'objet attendu';
     case 'liste': return absent(v) || Array.isArray(v) ? '' : 'liste attendue';
     case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string')) ? '' : 'liste de textes attendue';
-    case 'coul': return absent(v) || v === '' || (typeof v === 'string' && COULEUR.test(v)) ? '' : 'couleur attendue au format #rrggbb';
+    case 'coul': return absent(v) || v === '' || (typeof v === 'string' && (ancienne ? COULEUR_ANCIENNE : COULEUR).test(v)) ? '' : 'couleur attendue au format #rrggbb';
     case 'img': return absent(v) || v === '' || (typeof v === 'string' && IMAGE.test(v)) ? '' : 'image intégrée attendue (jamais une adresse)';
     // Une vraie date : « 2026-02-31 » a la bonne forme mais n'existe pas (même règle que le serveur)
     case 'date': return absent(v) || v === '' || (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v) ? '' : 'date attendue au format AAAA-MM-JJ';
     // Liste fermée : la valeur doit être une clé de la liste elle-même (« constructor » ou « toString » n'en sont pas)
-    case 'parmi': return typeof v === 'string' && Object.hasOwn(LISTES[cible], v) ? '' : 'valeur hors de la liste permise';
+    case 'parmi': return typeof v === 'string' && (Object.hasOwn(LISTES[cible], v) || (ancienne && cible === 'CABLE_TYPES' && v.trim())) ? '' : 'valeur hors de la liste permise';
     default: return 'type de champ inconnu';
   }
 }
@@ -89,9 +92,9 @@ function defautCle(k, v) {
   return typeof v === 'string' && ID.test(v) ? '' : 'identifiant manquant ou invalide';
 }
 /* Premier défaut d'un élément : { prop, quoi }, ou null. La clé et l'unicité se contrôlent à part. */
-function defautChamps(k, e, existe) {
+function defautChamps(k, e, existe, ancienne = false) {
   if (!e || typeof e !== 'object' || Array.isArray(e)) return { prop: '', quoi: 'objet attendu' };
-  for (const [prop, type] of Object.entries(FORME[k])) { const m = defaut(lire(e, prop), type, existe); if (m) return { prop, quoi: m }; }
+  for (const [prop, type] of Object.entries(FORME[k])) { const m = defaut(lire(e, prop), type, existe, ancienne); if (m) return { prop, quoi: m }; }
   if (k === 'catalog') for (const g of e.ports || []) {
     if (!g || typeof g !== 'object') return { prop: 'ports', quoi: 'groupe de ports invalide' };
     for (const [prop, type] of Object.entries(GROUPE)) { const m = defaut(g[prop], type, existe); if (m) return { prop: `ports.${prop}`, quoi: m }; }
@@ -113,8 +116,9 @@ function defautSaisie(k, e, existe, nouveau) {
 /* Contrôle le contenu de toutes les sections d'une base. Renvoie le premier défaut trouvé, en clair, ou null.
    sections : les noms de section attendus (toutes doivent déjà être des listes).
    admis(section, identifiant) : dit si un identifiant sans le préfixe de sa section est admis quand même — c'est le cas d'un objet
-   déjà en base, créé avant que la règle existe. Sans cette fonction, tout identifiant doit porter son préfixe (fichier venu d'ailleurs). */
-function controlerContenu(d, sections, admis = null) {
+   déjà en base, créé avant que la règle existe. Sans cette fonction, tout identifiant doit porter son préfixe (fichier venu d'ailleurs).
+   ancienne : la base est déjà enregistrée ; les règles resserrées depuis gardent leur ancienne forme (voir « defaut »). */
+function controlerContenu(d, sections, admis = null, ancienne = false) {
   const ou = (k, i, prop, quoi) => `Section « ${k} », élément n° ${i + 1}, « ${prop} » : ${quoi}.`;
   // 1. Identifiants : bien formés, du bon genre, uniques — et relevés pour le contrôle des références
   const ids = {}, anciens = new Map();
@@ -142,7 +146,7 @@ function controlerContenu(d, sections, admis = null) {
   // 2. Chaque champ a la forme attendue ; chaque référence mène à un élément présent
   for (const k of sections) {
     if (!FORME[k]) continue;
-    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe); if (m) return ou(k, i, m.prop, m.quoi); }
+    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe, ancienne); if (m) return ou(k, i, m.prop, m.quoi); }
   }
   return null;
 }

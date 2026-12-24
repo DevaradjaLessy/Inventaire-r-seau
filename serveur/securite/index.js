@@ -120,10 +120,19 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   /* Un mauvais « mot de passe actuel » compte comme un échec de connexion : après le seuil, le compte est verrouillé et toutes
      ses sessions sont fermées. Une session volée ne permet donc pas de deviner le mot de passe par essais répétés. */
   async function changerMotDePasse(utilisateur, jeton, actuel, nouveau, { ip = '' } = {}) {
-    return unParUn('mdp:' + utilisateur.id, () => changerSeul(utilisateur, jeton, actuel, nouveau, ip), () => { throw new ErreurMetier('interdit', 'Mot de passe actuel incorrect.'); });
+    // Même file que la connexion (« compte: ») : les deux lisent et écrivent le même compteur d'échecs. Avec deux files, une connexion et
+    // un changement lancés ensemble lisaient la même valeur, et deux essais ne comptaient que pour un.
+    return unParUn('compte:' + utilisateur.id, () => changerSeul(utilisateur, jeton, actuel, nouveau, ip), () => { throw new ErreurMetier('interdit', 'Mot de passe actuel incorrect.'); });
   }
   async function changerSeul(utilisateur, jeton, actuel, nouveau, ip) {
     const u = c.parId(utilisateur.id), t = horloge();
+    // Compte verrouillé : aucun essai n'est accepté tant que le verrou tient, et le verrou n'est pas touché. Sans ce contrôle, un essai raté
+    // fait ici après le verrouillage remettait « verrouillé jusqu'à » à zéro : une session volée suffisait à lever le verrou et à reprendre les essais.
+    if (u && u.verrouille_jusqu_a && u.verrouille_jusqu_a > t) {
+      await verifier(String(actuel || ''), empreinteFactice());   // même temps de calcul que pour un essai normal
+      evenement('echec_mot_de_passe_actuel', { compte: u.identifiant, adresse: ip, motif: 'verrouille' });
+      throw new ErreurMetier('interdit', 'Mot de passe actuel incorrect.');
+    }
     if (!u || !(await verifier(String(actuel || ''), u.mot_de_passe))) {
       if (u) {
         const echecs = u.echecs + 1, verrou = echecs >= regle.echecsMax;

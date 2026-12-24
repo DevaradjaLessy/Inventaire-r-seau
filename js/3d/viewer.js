@@ -20,7 +20,7 @@ class Viewer3D {
     host.classList.add('v3d');
     threeReady.then(ok => {
       if (ok) run(() => this.init());
-      if (!this.ok) host.innerHTML = '<div class="empty">Vue 3D indisponible : Three.js n\'a pas pu être chargé (CDN inaccessible ou WebGL désactivé).<br>Le reste de l\'application fonctionne normalement.</div>';
+      if (!this.ok) host.innerHTML = '<div class="empty">Vue 3D indisponible : Three.js n\'a pas pu être chargé (fichiers manquants ou WebGL désactivé).<br>Le reste de l\'application fonctionne normalement.</div>';
       else if (this.queue) this.queue();
     });
   }
@@ -343,7 +343,7 @@ class Viewer3D {
         // L'autre extrémité est ailleurs : le cordon part par le côté puis vers le haut de la baie
         pts.push(new T.Vector3(sx, a.y + 0.02, a.z + zo * 0.5), new T.Vector3(sx, geo.yTop - 0.06, a.z - 0.02));
       }
-      const tube = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, false, 'catmullrom', 0.25), b ? 26 : 16, fib ? 0.0016 : cab.type === 'dac' ? 0.003 : 0.0027, 7), this.mat(cab.color || CABLE_TYPES[cab.type].color, 0.02, 0.55));
+      const tube = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, false, 'catmullrom', 0.25), b ? 26 : 16, fib ? 0.0016 : cab.type === 'dac' ? 0.003 : 0.0027, 7), this.mat(cab.color || CABLE_TYPES[cab.type]?.color || '#3987e5', 0.02, 0.55));
       tube.userData.cabId = cab.id; tube.userData.base = tube.material; grp.add(tube); this.cableMeshes.set(cab.id, tube);
     }
   }

@@ -16,7 +16,7 @@
    Validée contre un Zabbix 7.0 réel qui surveille un agent SNMP, et contre un simulateur nourri de ses réponses. */
 'use strict';
 const { postJson } = require('../lib/http');
-const { secret } = require('../lib/contrat');
+const { secret, borne } = require('../lib/contrat');
 
 const SEUIL_ERREURS = 1;   // erreurs de trame par seconde au-delà desquelles un port monté est dit « en erreur »
 /* Élément « net.if.* » → champ du port. Les débits arrivent en bits par seconde. */
@@ -24,8 +24,9 @@ const CHAMPS = [[/^net\.if\.status\[/, 'oper'], [/^net\.if\.speed\[/, 'vitesse']
 /* Nom de l'interface d'un élément : l'étiquette « interface » posée par les modèles, à défaut le nom « Interface eth0(…): … » */
 function interfaceDe(item) {
   const tag = (item.tags || []).find(t => t.tag === 'interface' && t.value);
-  if (tag) return tag.value;
-  const m = /^Interface (.+?)\(.*?\):/.exec(String(item.name || ''));
+  if (tag) return borne(tag.value, 200) || null;
+  // Nom coupé avant l'analyse : voir « borne » (lib/contrat.js)
+  const m = /^Interface (.+?)\(.*?\):/.exec(borne(item.name, 300));
   return m ? m[1].trim() : null;
 }
 const mbps = v => (v === undefined || v === null || v === '' || !Number.isFinite(+v) ? null : +(+v / 1e6).toFixed(3));

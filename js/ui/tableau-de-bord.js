@@ -139,6 +139,9 @@ function remplirSecurite() {
   chargerSecurite().then(e => {
     // L'état s'affiche à deux endroits (carte du tableau de bord, rubrique de la page d'administration) : les deux sont remplis
     const hotes = document.querySelectorAll('.sec-etat'); if (!hotes.length || !e) return;
+    // Les compteurs viennent du serveur : ramenés à des nombres avant d'entrer dans la page
+    const nb = v => (Number.isFinite(+v) ? +v : 0);
+    e = { ...e, echecs24h: nb(e.echecs24h), sessions: nb(e.sessions), https: { ...e.https, joursRestants: nb(e.https?.joursRestants) }, comptes: { ...e.comptes, actifs: nb(e.comptes?.actifs), administrateurs: nb(e.comptes?.administrateurs) } };
     const l = (niveau, texte) => `<div class="sec-row"><i style="background:${{ ok: COL.up, warn: COL.warn, crit: COL.crit }[niveau]}"></i><span>${texte}</span></div>`;
     const liste = a => a.map(esc).join(', '), s = e.sauvegarde;
     const html = [

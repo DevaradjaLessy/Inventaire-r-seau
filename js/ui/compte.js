@@ -1,5 +1,6 @@
 /* Interface — comptes (mode serveur) : écran de connexion et de première initialisation,
    menu du compte, gestion des utilisateurs et consultation du journal d'audit. */
+import { sansHeritage } from '../config.js';
 import { $, csvCell, download, esc, fmtDateTime, today } from '../utils.js';
 import { ico } from '../icones.js';
 import { Store } from '../store.js';
@@ -100,7 +101,7 @@ const roleOptions = cur => Object.entries(ROLES).map(([k, v]) => `<option value=
 async function chargerUtilisateurs() {
   const liste = await Sync.appel('GET', '/utilisateurs'), moi = Sync.utilisateur.id, hote = $('#users-list');
   if (!hote) return;
-  hote.innerHTML = liste.map(u => `<div class="u-row" data-id="${u.id}">
+  hote.innerHTML = liste.map(u => `<div class="u-row" data-id="${esc(u.id)}">
     <div><b>${esc(u.identifiant)}</b>${u.id === moi ? ' <span class="chip">vous</span>' : ''}<div class="muted">${esc(u.nom)}${u.courriel ? ` · ${esc(u.courriel)}` : ' · <span class="dim">sans courriel</span>'}${u.derniereConnexion ? ` · vu le ${fmtDateTime(u.derniereConnexion)}` : ' · jamais connecté'}</div></div>
     <select data-chg="user-role" ${u.id === moi ? 'disabled' : ''}>${roleOptions(u.role)}</select>
     <label class="row" style="gap:5px" data-tip="Un compte désactivé ne peut plus se connecter"><input type="checkbox" data-chg="user-actif" ${u.actif ? 'checked' : ''} ${u.id === moi ? 'disabled' : ''}>Actif</label>
@@ -144,6 +145,7 @@ Actions['user-lien'] = el => {
 /* --- Journal d'audit (administrateur) --- */
 const ACTIONS = { operation: 'Opération', sauvegarde_telecharger: 'Sauvegarde téléchargée', lien_reinitialisation: 'Lien de réinitialisation', demande_reinitialisation: 'Mot de passe oublié', mot_de_passe_reinitialise: 'Mot de passe réinitialisé', sauvegarde: 'Sauvegarde', sauvegarde_supprimer: 'Sauvegarde supprimée', restauration: 'Restauration', creer: 'Création', modifier: 'Modification', supprimer: 'Suppression', remplacement: 'Remplacement de la base', connexion: 'Connexion', echec_connexion: 'Échec de connexion', utilisateur_creer: 'Compte créé', utilisateur_modifier: 'Compte modifié', utilisateur_supprimer: 'Compte supprimé', mot_de_passe: 'Mot de passe changé' };
 const OBJETS = { sites: 'site', buildings: 'bâtiment', floors: 'étage', rooms: 'pièce', racks: 'baie', devices: 'équipement', ports: 'port', outlets: 'prise', cables: 'câble', catalog: 'modèle', stock: 'stock', vlans: 'VLAN', interventions: 'intervention', utilisateurs: 'compte' };
+sansHeritage(ROLES, ACTIONS, OBJETS);
 const court = v => { const s = v === null || v === undefined || v === '' ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v); return s.length > 60 ? s.slice(0, 57) + '…' : s; };
 /* Noms des champs les plus courants, tels que l'interface les affiche ; un champ absent d'ici garde son nom technique */
 const CHAMPS = { hostname: 'nom', name: 'nom', label: 'repère', ip: 'adresse IP', mac: 'adresse MAC', serial: 'n° de série', firmware: 'firmware', installDate: 'installé le', status: 'statut', notes: 'notes', description: 'description', u: 'position (U)', rackId: 'baie', roomId: 'pièce', floorId: 'étage', catalogId: 'modèle', vlan: 'VLAN', speed: 'débit', connected: 'terminal', subnet: 'sous-réseau', color: 'couleur', available: 'disponible', threshold: 'seuil d\'alerte', location: 'lieu de stockage', length: 'longueur', type: 'type', usage: 'usage', address: 'adresse', title: 'titre', assignee: 'chargé de', date: 'date prévue', note: 'note', doneAt: 'terminée le' };
@@ -180,7 +182,7 @@ function ligneOperation(g) {
   // Décompte par action : « Création : 28 ports, 6 câbles »
   const parAction = new Map();
   for (const a of ch) { const m = parAction.get(a.action) || parAction.set(a.action, new Map()).get(a.action); m.set(a.collection, (m.get(a.collection) || 0) + 1); }
-  const resume = [...parAction].map(([act, m]) => `${ACTIONS[act] || esc(act)} : ${[...m].map(([c, n]) => compte(c, n)).join(', ')}`).join(' · ');
+  const resume = [...parAction].map(([act, m]) => `${ACTIONS[act] || esc(act)} : ${[...m].map(([c, n]) => esc(compte(c, n))).join(', ')}`).join(' · ');
   const etiquette = parAction.size === 1 ? ACTIONS[ch[0].action] || esc(ch[0].action) : 'Opération';
   const titre = tete ? `<b>${esc(tete.libelle)}</b>` : `<b>${ch.length} changements</b>`;
   // Un seul changement : son détail suit le titre. Plusieurs : le décompte, et le détail se déplie.

@@ -15,6 +15,8 @@ function enTete(valeur) {
   if (morceau) mots.push(morceau);
   return mots.map(m => `=?UTF-8?B?${b64(m)}?=`).join('\r\n ');
 }
+/* Texte venu du serveur d'envoi, ramené à une ligne : un retour à la ligne nu dans sa réponse écrirait une fausse ligne au journal */
+const uneLigne = s => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim();
 const adresseDe = s => (/<([^>]+)>/.exec(s) || [null, s])[1].trim();
 
 function creerCourrier(cfg = {}, journal = () => {}) {
@@ -42,7 +44,7 @@ function creerCourrier(cfg = {}, journal = () => {}) {
           const suite = attente; attente = null; suite(+reponse[n].slice(0, 3), reponse.join(' | '));
         }
       }
-      const dire = (ligne, attendu) => new Promise((oui, non) => { attente = (code, t) => (attendu.includes(code) ? oui(t) : non(new Error(`refus du serveur d'envoi : ${t.slice(0, 160)}`))); if (ligne !== null) sock.write(ligne + '\r\n'); lire(); });
+      const dire = (ligne, attendu) => new Promise((oui, non) => { attente = (code, t) => (attendu.includes(code) ? oui(t) : non(new Error(`refus du serveur d'envoi : ${uneLigne(t).slice(0, 160)}`))); if (ligne !== null) sock.write(ligne + '\r\n'); lire(); });
       brancher(sock);
       (async () => {
         const moi = os.hostname() || 'netcarto';
@@ -67,7 +69,7 @@ function creerCourrier(cfg = {}, journal = () => {}) {
         sock.write('QUIT\r\n');
         finir();
       })().catch(finir);
-    }).catch(e => { journal(`Courriel non envoyé à ${a} : ${e.message}`); throw e; });
+    }).catch(e => { e.message = uneLigne(e.message).slice(0, 300); journal(uneLigne(`Courriel non envoyé à ${a} : ${e.message}`)); throw e; });
   }
   return { actif, adresse: cfg.adresse || '', envoyer };
 }

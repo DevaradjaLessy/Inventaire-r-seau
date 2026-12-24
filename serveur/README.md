@@ -7,7 +7,7 @@ Il n'y a rien d'autre à installer : le moteur SQLite est intégré à Node.js.
 
 ## Lancer le serveur
 
-Il faut Node.js 26.13.1 ou plus récent. La branche 26 est maintenue jusqu'en avril 2029 ; le minimum demandé suit sa dernière version de sécurité. Les scripts d'installation et l'image Docker apportent leur propre Node.js : vous n'avez à vous en occuper que pour lancer le serveur à la main.
+Il faut Node.js 26.15.0 ou plus récent. La branche 26 est maintenue jusqu'en avril 2029 ; le minimum demandé suit sa dernière version de sécurité. Les scripts d'installation et l'image Docker apportent leur propre Node.js : vous n'avez à vous en occuper que pour lancer le serveur à la main.
 
 ```bash
 cd serveur

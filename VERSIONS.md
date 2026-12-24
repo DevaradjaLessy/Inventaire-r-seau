@@ -2,6 +2,35 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.20.2 — 24 décembre 2026
+
+Durcissement : tous les défauts relevés par les maintenances hebdomadaires des 6, 13 et 20 décembre, et les mises à jour de composants qu'elles signalaient. Aucune fonction ne change. Le schéma de la base ne change pas. Détail : `SECURITE.md`, section 13.
+
+**À savoir avant de mettre à jour**
+
+- **Node.js 26.15.0 ou plus récent** est exigé : c'est la version de sécurité du 7 décembre 2026. L'image Docker apporte la 26.15.1 ; `mettre-a-jour.sh` télécharge la dernière version de la branche 26. Sans accès à Internet, apportez une archive `node-v26.15.0` ou plus récente : avec une archive plus ancienne, la mise à jour s'arrête avant de toucher à l'installation en service.
+- Une couleur s'écrit `#rrggbb` ou `#rgb`, et le type d'un câble est l'un des cinq types connus. Rien ne change pour ce qui est saisi dans la page. Une base qui contiendrait une autre forme, écrite par l'API sous une version précédente, s'ouvre toujours ; la valeur est à corriger à la prochaine modification de l'objet.
+- Un compte verrouillé ne peut plus changer son mot de passe tant que le verrou tient (15 minutes par défaut), même avec le bon mot de passe actuel.
+- La page servie par le relais de supervision autonome (`connecteurs/`, option `webRoot`) porte désormais la même politique de sécurité du contenu que celle du serveur : elle n'appelle que l'adresse du relais lui-même.
+
+**Corrigé**
+
+- Relais de supervision autonome : une adresse mal formée, envoyée sans jeton, arrêtait le processus ; un octet nul dans un nom de fichier aussi.
+- Un texte démesuré venu de PRTG ou de Zabbix pouvait occuper le serveur pendant des secondes, sans qu'il réponde à personne. Chaque texte reçu est coupé avant d'être analysé.
+- Verrou de compte : un essai raté de changement de mot de passe levait le verrou ; la connexion et le changement de mot de passe, envoyés ensemble, ne comptaient que pour un échec.
+- Journal : un message d'erreur venu d'une source de supervision ou d'un serveur d'envoi pouvait y écrire une fausse ligne.
+- Un secret mal écrit dans les réglages de la supervision était recopié dans l'erreur de démarrage, donc au journal.
+- Une source qui répond au compte-gouttes gardait sa liaison ouverte sans fin. Chaque échange a maintenant une durée totale (quatre fois `timeoutMs`).
+- « Erreur interne » au lieu d'un refus propre pour une collection au nom réservé du langage (`constructor`…) ou un identifiant mal codé dans l'adresse.
+- Limite par adresse : au-delà de 20 000 adresses suivies, tous les blocages étaient levés.
+- Interface : réglages de supervision relus du navigateur sans contrôle ; valeur réservée du langage prise pour un type connu ; type de câble libre qui cassait la vue 3D en démonstration ; compteur d'identifiants non contrôlé à l'import.
+
+**Composants**
+
+- Image Docker : `node:26-bookworm-slim` au condensat du 24 décembre 2026 (Node.js 26.15.1).
+- Tests lancés par GitHub : `actions/setup-node` 7.2.0.
+- Playwright reste en 1.63.0 : la version 1.66.0 proposée par Dependabot échoue sur un scénario de la vue 3D et n'a pas pu être essayée ici. Les attentes de ces scénarios ont reçu plus de marge.
+
 ## 0.20.1 — 1er décembre 2026
 
 Supervision SNMP confrontée à des relevés pris sur de vrais Juniper (EX4600 en pile, QFX5100, MX, SRX), rejoués localement. Le schéma de la base ne change pas.

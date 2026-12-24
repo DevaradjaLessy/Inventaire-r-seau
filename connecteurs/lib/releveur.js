@@ -1,7 +1,7 @@
 /* Releveur : interroge les sources configurées à intervalle régulier et garde leur dernier état.
    Utilisé par le relais autonome (serveur.js) et par le serveur NetCarto, dont il est le module de supervision. */
 'use strict';
-const { fusionner } = require('./contrat');
+const { fusionner, uneLigne } = require('./contrat');
 const { controlerSource, controlerIntervalle } = require('./reglages');
 
 const TYPES = { simulation: '../sources/simulation', prtg: '../sources/prtg', snmp: '../sources/snmp', zabbix: '../sources/zabbix', json: '../sources/json' };
@@ -40,7 +40,11 @@ function creerReleveur(configs = [], journal = () => {}, options = {}) {
         const devices = await borne(s.src.relever());
         if (!Array.isArray(devices)) throw new Error('réponse inattendue (liste d\'équipements attendue)');
         s.devices = devices; s.ok = true; s.erreur = '';
-      } catch (e) { s.ok = false; s.erreur = e.message; s.devices = []; journal(`[${s.nom}] ${e.message}`); }
+      } catch (e) {
+        // Le message vient de la source (réponse de Zabbix, de PRTG…) : ramené à une ligne avant d'aller au journal et à l'interface
+        const message = uneLigne(e && e.message ? e.message : e) || 'erreur sans message';
+        s.ok = false; s.erreur = message; s.devices = []; journal(`[${s.nom}] ${message}`);
+      }
       s.ts = Date.now();
     })).finally(() => { enCours = null; });
     return enCours;

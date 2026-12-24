@@ -9,6 +9,7 @@
    state  : up | warning | down | unknown
    status : up | down | disabled | error
    Ajouter une source = ajouter une entrée dans SOURCES. */
+import { sansHeritage } from '../config.js';
 import { norm } from '../utils.js';
 import { Cache, Store } from '../store.js';
 import { Sync } from '../sync.js';
@@ -18,6 +19,7 @@ const DEV_STATE = {
   up: { label: 'Joignable', color: '#0ca30c' }, warning: { label: 'Dégradé', color: '#fab219' },
   down: { label: 'Injoignable', color: '#d03b3b' }, unknown: { label: 'Inconnu', color: '#6b7a8c' },
 };
+sansHeritage(DEV_STATE);   // l'état vient du relais : « constructor » n'est pas un état
 /* Nom d'interface ramené à une forme courte et comparable : « GigabitEthernet1/0/1 » → « gi1/0/1 ».
    La même règle existe dans le module de supervision (nomInterface, connecteurs/lib/contrat.js) : les deux doivent rester d'accord. */
 const IF_ABBR = [['tengigabitethernet', 'te'], ['twentyfivegige', 'twe'], ['fortygigabitethernet', 'fo'], ['hundredgige', 'hu'], ['gigabitethernet', 'gi'], ['fastethernet', 'fa']];
@@ -74,6 +76,7 @@ const SOURCES = {
     },
   },
 };
+sansHeritage(SOURCES);
 const Live = {
   KEY: 'netcarto:source',
   cfg: { type: 'none', url: '', token: '', interval: 30 },   // url vide : le relais est à la même adresse que la page
@@ -83,7 +86,19 @@ const Live = {
   ecarts: [],            // désaccords entre sources, tels que le relais les signale
   diag: new Map(),       // par équipement reconnu : { reconnus, inconnus: [noms d'interface sans port correspondant] }
   subs: new Set(), timer: 0, busy: false,
-  load() { try { Object.assign(this.cfg, JSON.parse(localStorage.getItem(this.KEY) || '{}')); } catch { /* réglages illisibles : valeurs par défaut */ } if (!SOURCES[this.cfg.type]) this.cfg.type = 'none'; },
+  /* Réglages relus du navigateur. Ce stockage peut avoir été écrit par autre chose que NetCarto (autre page de la même adresse, extension,
+     poste partagé) : chaque champ est repris un par un, avec son type. Tout le reste est ignoré. */
+  load() {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.KEY) || '{}');
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+      if (typeof v.type === 'string' && SOURCES[v.type]) this.cfg.type = v.type;
+      if (typeof v.url === 'string') this.cfg.url = v.url.slice(0, 500);
+      if (typeof v.token === 'string') this.cfg.token = v.token.slice(0, 500);
+      const n = typeof v.interval === 'number' ? v.interval : typeof v.interval === 'string' && /^\d{1,5}$/.test(v.interval) ? +v.interval : NaN;
+      if (Number.isFinite(n)) this.cfg.interval = Math.min(3600, Math.max(5, Math.round(n)));
+    } catch { /* réglages illisibles : valeurs par défaut */ }
+  },
   save() { try { localStorage.setItem(this.KEY, JSON.stringify(this.cfg)); } catch { /* stockage indisponible */ } },
   on(fn) { this.subs.add(fn); },
   emit() { Cache.clear(); for (const fn of this.subs) fn(); },

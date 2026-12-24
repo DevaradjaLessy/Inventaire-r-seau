@@ -43,13 +43,16 @@ const nextId = (db, prefix) => (idsAleatoires ? `${prefix}-${hasard()}` : `${pre
 let horsNorme = new Map();
 const declarerGenres = m => { horsNorme = m; };
 const typeOf = id => horsNorme.get(id) || PREFIX_TYPE[String(id).slice(0, String(id).indexOf('-'))];
+/* Une couleur de la base est « #rrggbb » ou « #rgb » (forme imposée par forme.js) ; les calculs se font sur six chiffres.
+   Une base ancienne peut en porter une de 4, 5, 7 ou 8 chiffres : elle est ramenée à six, sans erreur. */
+const sixChiffres = hex => (hex.length === 4 || hex.length === 5 ? '#' + [...hex.slice(1, 4)].map(c => c + c).join('') : hex.slice(0, 7).padEnd(7, '0'));
 /* Couleur plus claire ou plus sombre (f > 0 éclaircit, f < 0 assombrit) */
 function shade(hex, f) {
-  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  const n = parseInt(sixChiffres(hex).slice(1), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
   const t = f < 0 ? 0 : 255, k = Math.abs(f);
   r = Math.round(r + (t - r) * k); g = Math.round(g + (t - g) * k); b = Math.round(b + (t - b) * k);
   return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 }
-const luminance = hex => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; };
+const luminance = hex => { const n = parseInt(sixChiffres(hex).slice(1), 16); return (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; };
 
 export { $, $$, clamp, csvCell, download, esc, fmtDate, fmtDateTime, fmtSpeed, groupBy, luminance, mulberry32, nextId, norm, pad2, pct, plural, setRandomIds, shade, sum, today, declarerGenres, typeOf };
