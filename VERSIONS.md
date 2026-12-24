@@ -29,7 +29,7 @@ Durcissement : tous les défauts relevés par les maintenances hebdomadaires des
 
 - Image Docker : `node:26-bookworm-slim` au condensat du 24 décembre 2026 (Node.js 26.15.1).
 - Tests lancés par GitHub : `actions/setup-node` 7.2.0.
-- Playwright reste en 1.63.0 : la version 1.66.0 proposée par Dependabot échoue sur un scénario de la vue 3D et n'a pas pu être essayée ici. Les attentes de ces scénarios ont reçu plus de marge.
+- Scénarios d'interface : Playwright 1.66.1. La version 1.66.0 échouait sur un scénario de la vue 3D, dont l'attente (8 s) était trop courte pour les machines de GitHub ; les cinq attentes de ce genre passent à 20 s et s'arrêtent dès que le résultat est là.
 
 ## 0.20.1 — 1er décembre 2026
 

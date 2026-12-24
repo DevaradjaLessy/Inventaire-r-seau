@@ -309,4 +309,4 @@ Les points de la section 11.2 (quatre d'entre eux sont corrigés ci-dessus et en
 
 ### 13.2 Ce qui reste ouvert
 
-Les points des sections 11.2 et 12.2, inchangés. S'y ajoute : la mise à jour de Playwright (outil des scénarios d'interface) vers la version 1.66.0 échoue sur un scénario de la vue 3D dans les tests lancés par GitHub ; la cause n'est pas établie.
+Les points des sections 11.2 et 12.2, inchangés.
