@@ -164,7 +164,7 @@ a.btn{text-decoration:none}
 .adm-corps>h2{font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:14px}
 .adm-corps #audit-list,.adm-corps #sv-list{max-height:none}
 /* Compte en lecture seule : les boutons d'action ne sont pas proposés */
-.role-lecture :is([data-act=dev-edit],[data-act=dev-move],[data-act=dev-replace],[data-act=dev-remove],[data-act=dev-restock],[data-act=rack-edit],[data-act=rack-del],[data-act=connect],[data-act=disconnect],[data-act=port-couper],[data-act=port-retablir],[data-act=outlet-del],[data-act=install],[data-act=palette],[data-act=plan-edit],[data-act=plan-draw],[data-act=plan-img],[data-act=csv-import],[data-act=etage-import],[data-act=import],[data-act=reset],[data-act=undo],[data-act=st-add],[data-act=st-edit],[data-act=st-del],[data-act=hist-retour],[data-act=stock-in],[data-act=stock-rapide],[data-act=stock-out],[data-act=interv-new],[data-act=interv-edit],[data-act=interv-etat],[data-act=interv-del],[data-act=cat-new],[data-act=cat-edit]){display:none!important}
+.role-lecture :is([data-act=dev-edit],[data-act=dev-move],[data-act=dev-replace],[data-act=dev-remove],[data-act=dev-restock],[data-act=rack-edit],[data-act=rack-del],[data-act=connect],[data-act=disconnect],[data-act=port-couper],[data-act=port-retablir],[data-act=outlet-del],[data-act=install],[data-act=palette],[data-act=plan-edit],[data-act=plan-draw],[data-act=plan-img],[data-act=csv-import],[data-act=etage-import],[data-act=piece-modele],[data-act=import],[data-act=reset],[data-act=undo],[data-act=st-add],[data-act=st-edit],[data-act=st-del],[data-act=hist-retour],[data-act=stock-in],[data-act=stock-rapide],[data-act=stock-out],[data-act=interv-new],[data-act=interv-edit],[data-act=interv-etat],[data-act=interv-del],[data-act=cat-new],[data-act=cat-edit]){display:none!important}
 .cp-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .sv-row{display:grid;grid-template-columns:130px minmax(0,1fr) 80px auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .sv-row .nom{font-family:var(--mono);font-size:12px;color:var(--txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -405,6 +405,8 @@ svg.plan .trace-halo{fill:var(--hl-bg);stroke:var(--hl);stroke-width:1.6;pointer
 .eu.dev .ico{width:12px;height:12px;color:var(--txt2)}
 .eu.dev span{overflow:hidden;text-overflow:ellipsis}
 .r3d{position:relative;min-width:0;min-height:0;background:var(--canvas2)}
+.pieceview{display:grid;grid-template-columns:minmax(0,1fr);width:100%;height:100%;position:relative}
+#modele-rapport{margin-top:12px}
 .v3d{position:absolute;inset:0}
 .v3d canvas{outline:none}
 .v3d canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}

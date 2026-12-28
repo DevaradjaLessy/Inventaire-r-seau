@@ -109,6 +109,12 @@ Un étage déjà présent est mis à jour ; l'import ne supprime jamais rien. *T
 
 NetCarto ne contient pas d'IA et n'appelle aucun service extérieur : l'IA travaille de son côté, NetCarto reçoit un fichier.
 
+## Voir une pièce en 3D
+
+La vue *Pièce 3D* de la Cartographie montre la pièce en volume, avec ses baies, ses prises et ses équipements à leur place. Elle s'ouvre depuis la fiche d'une pièce (*Vue 3D*) ou par l'onglet de la vue.
+
+Un **fichier 3D** peut habiller la pièce : cloisons, mobilier fixe. *Importer un fichier 3D*, sur la fiche de la pièce, affiche la règle de ce fichier (format OBJ, en texte) et la donne à télécharger en Markdown, avec un exemple. Le fichier doit tenir dans la pièce : c'est ce qui le fait coïncider avec ce que NetCarto y pose. Sans fichier 3D, la pièce s'affiche avec des murs simples.
+
 ## Supervision en direct
 
 NetCarto peut afficher l'état **mesuré** des équipements et des ports à la place de l'état saisi : LEDs de la vue 3D, ports, plan, alertes. La base n'est pas modifiée ; la fiche d'un port montre les deux états et signale un écart.
@@ -149,9 +155,9 @@ js/catalogue.js       catalogue par défaut
 js/demo.js            jeu de données fictif
 js/store.js           état, annulation, sauvegarde
 js/forme.js           forme imposée à chaque donnée (contrôle d'un fichier importé)
-js/services/etage-fichier.js, regle-import.js   fichier « étage » : lecture, contrôle, téléchargement, et la règle affichée
+js/services/etage-fichier.js, modele-obj.js, regle-import.js   fichiers d'import (étage, fichier 3D d'une pièce) : lecture, contrôle, et leurs règles affichées
 js/services/          logique métier (câblage, topologie, traçage, stock…)
-js/3d/                moteur 3D (Three.js)
+js/3d/                moteur 3D (Three.js) : baie, objet seul, pièce
 js/ui/                interface : socle, cartographie, inventaire, matériel, tableau de bord
 ```
 

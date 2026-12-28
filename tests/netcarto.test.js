@@ -2188,6 +2188,107 @@ test('Téléphone : la fenêtre d\'import d\'un étage tient dans l\'écran, rè
   assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'règle dépliée');
 }, { mobile: true });
 
+/* --- Vue « Pièce 3D » et fichier 3D d'une pièce --- */
+const pretPiece = page => page.waitForFunction(() => NetCarto.Views3D.piece?.ok && NetCarto.Views3D.piece.kind === 'room' && !NetCarto.Views3D.piece.anim, null, { timeout: 20000 });
+const fichierModele = (page, contenu, nom = 'piece.obj') => page.setInputFiles('#modele-file', { name: nom, mimeType: 'text/plain', buffer: Buffer.from(contenu) });
+/* Position à l'écran du centre de la zone de clic d'un objet, dans la vue de la pièce */
+const ecranDe = (page, id) => page.evaluate(i => { const v = NetCarto.Views3D.piece, z = v.zones.find(c => c.userData.objId === i); z.updateWorldMatrix(true, false); const p = z.getWorldPosition(z.position.clone()).project(v.camera), r = v.renderer.domElement.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; }, id);
+test('Pièce 3D : la pièce s\'affiche en volume avec ses baies, ses prises et ses équipements à leur place ; un clic choisit l\'objet', async page => {
+  const piece = await page.evaluate(() => { const d = NetCarto.Store.db, r = d.rooms.find(x => d.racks.some(k => k.roomId === x.id) && d.outlets.some(o => o.roomId === x.id)); NetCarto.select(r.id);
+    return { id: r.id, nom: r.name, w: r.w, h: r.h, baies: d.racks.filter(k => k.roomId === r.id).map(k => k.id), prises: d.outlets.filter(o => o.roomId === r.id).map(o => o.id), equipements: d.devices.filter(x => x.roomId === r.id && !x.rackId && Number.isFinite(x.x)).map(x => x.id) }; });
+  // La fiche de la pièce mène à sa vue 3D
+  await page.click('#detail [data-act=c-view][data-v=piece]'); await pretPiece(page);
+  const scene = await page.evaluate(() => { const v = NetCarto.Views3D.piece; return { ids: v.zones.map(z => z.userData.objId).sort(), coupe: v.coupe, modele: v.modele, plans: v.matsCoupe.map(m => m.clippingPlanes.length), nonVide: v.root.children.at(-1).children.length > 5 }; });
+  assert.deepStrictEqual(scene.ids, [...piece.baies, ...piece.prises, ...piece.equipements].sort(), 'une zone de clic par baie, par prise et par équipement de la pièce');
+  assert.deepStrictEqual([scene.coupe, scene.modele, scene.nonVide], [true, null, true]); assert.ok(scene.plans.length && scene.plans.every(n => n === 1), 'murs en coupe');
+  assert.match(await page.locator('#p3d-legend').innerText(), new RegExp(`${piece.nom}.*Murs simples : aucun fichier 3D`, 's'));
+  // Chaque objet est à sa place : la zone d'une baie est à la position de la baie sur le plan, ramenée au repère de la pièce
+  const ecart = await page.evaluate(i => { const d = NetCarto.Store.db, k = d.racks.find(x => x.id === i), r = d.rooms.find(x => x.id === k.roomId), z = NetCarto.Views3D.piece.zones.find(c => c.userData.objId === i); return [Math.abs(z.position.x - (k.x - r.x)), Math.abs(z.position.z - (k.y - r.y))]; }, piece.baies[0]);
+  assert.ok(ecart[0] < 1e-6 && ecart[1] < 1e-6, `baie décalée de ${ecart}`);
+  // Survol : le nom de l'objet ; clic : il est choisi, sa fiche s'affiche, la vue reste sur la pièce
+  const pt = await ecranDe(page, piece.baies[0]);
+  await page.mouse.move(pt.x, pt.y); await page.waitForSelector('#tip.on, #tip:not(:empty)');
+  assert.match(await page.locator('#tip').innerText(), /BAIE-.*Baie · \d+ U/s);
+  await page.mouse.click(pt.x, pt.y);
+  await page.waitForFunction(i => NetCarto.Carto.sel === i, piece.baies[0]);
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Carto.view, NetCarto.Views3D.piece.selBox.visible]), ['piece', true]);
+  assert.match(await page.locator('#detail').innerText(), /BAIE-/);
+  // Coupe désactivée : la pièce entière ; le bouton dit son état
+  await page.click('[data-act=piece-coupe]');
+  assert.deepStrictEqual(await page.evaluate(() => { const v = NetCarto.Views3D.piece; return [v.coupe, v.matsCoupe.every(m => m.clippingPlanes.length === 0)]; }), [false, true]);
+  assert.strictEqual(await page.getAttribute('[data-act=piece-coupe]', 'aria-pressed'), 'false');
+  // Changer de pièce par la liste : une autre scène, toujours dans la vue 3D
+  const autre = await page.evaluate(i => { const d = NetCarto.Store.db, r = d.rooms.find(x => x.id === i); return d.rooms.find(x => x.floorId === r.floorId && x.id !== i).id; }, piece.id);
+  await page.selectOption('[data-chg=piece-pick]', autre); await pretPiece(page);
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Views3D.piece.roomId, NetCarto.Carto.view]), [autre, 'piece']);
+  // Le thème clair reconstruit la scène avec ses couleurs, sans erreur
+  await page.click('[data-act=theme]'); await pretPiece(page);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Views3D.piece.roomId), autre);
+});
+test('Fichier 3D d\'une pièce : la règle s\'affiche et se télécharge ; un fichier est contrôlé, importé, affiché, téléchargé, retiré', async page => {
+  // Une pièce assez grande pour l'exemple de la règle (6 m sur 5)
+  const piece = await page.evaluate(() => { const r = NetCarto.Store.db.rooms.find(x => x.w >= 6 && x.h >= 5 && x.type === 'office'); NetCarto.select(r.id); return { id: r.id, nom: r.name, w: r.w, h: r.h }; });
+  await page.click('#detail [data-act=piece-modele]'); await page.waitForSelector('.modal #modele-file');
+  // La fenêtre dit les dimensions de la pièce, affiche la règle et la donne en Markdown : le même texte
+  assert.match(await page.locator('.modal').innerText(), new RegExp(`${String(piece.w).replace('.', ',')} m de large, ${String(piece.h).replace('.', ',')} m de profondeur`));
+  const affichee = await page.locator('#modele-regle-texte').textContent();
+  assert.match(affichee, /^# NetCarto — le fichier 3D d'une pièce/); assert.match(affichee, /usemtl/); assert.match(affichee, /Consigne à donner à une IA/);
+  const [dlRegle] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=modele-regle]')]);
+  assert.strictEqual(dlRegle.suggestedFilename(), 'netcarto-regle-fichier-3d.md'); assert.strictEqual(fs.readFileSync(await dlRegle.path(), 'utf8'), affichee);
+  const [dlExemple] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=modele-exemple]')]);
+  assert.strictEqual(dlExemple.suggestedFilename(), 'netcarto-piece-exemple.obj');
+  const exemple = fs.readFileSync(await dlExemple.path(), 'utf8');
+  assert.strictEqual(await page.isDisabled('[data-act=modal-ok]'), true);
+  // Refusés : un modèle qui dépasse de la pièce, une ligne qui n'est pas de l'OBJ, un texte piégé
+  await fichierModele(page, `v 0 0 0\nv ${piece.w + 3} 0 0\nv 0 0 1\nf 1 2 3\n`);
+  await page.waitForSelector('#modele-rapport .avert');
+  assert.match(await page.locator('#modele-rapport').innerText(), /Fichier refusé.*dépasse de la pièce sur l'axe X/s); assert.strictEqual(await page.isDisabled('[data-act=modal-ok]'), true);
+  await fichierModele(page, 'o <img src=x onerror="window.__piege=1">\nv 0 0 0\n');
+  await page.waitForFunction(() => /Ligne 1/.test(document.querySelector('#modele-rapport')?.innerText || ''));
+  assert.strictEqual(await page.locator('#modele-rapport img').count(), 0); assert.strictEqual(await page.evaluate(() => window.__piege), undefined);
+  // L'exemple de la règle est accepté : l'aperçu dit ce qu'il contient
+  await fichierModele(page, exemple, 'bureau.obj');
+  await page.waitForFunction(() => /Fichier accepté/.test(document.querySelector('#modele-rapport')?.innerText || ''));
+  const apercu = await page.locator('#modele-rapport').innerText();
+  assert.match(apercu, /48 triangles/); assert.match(apercu, /4 objets/); assert.match(apercu, /mur, bois, metal/); assert.match(apercu, /Armoire/);
+  await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => !document.querySelector('.modal'));
+  // Importé : la base le porte, la vue 3D de la pièce l'affiche
+  await pretPiece(page);
+  assert.deepStrictEqual(await page.evaluate(i => { const r = NetCarto.Store.db.rooms.find(x => x.id === i), v = NetCarto.Views3D.piece; return [r.model3d.includes('o Armoire'), NetCarto.Carto.view, v.roomId === i, v.modele]; }, piece.id), [true, 'piece', true, { triangles: 48, objets: 4 }]);
+  assert.match(await page.locator('#p3d-legend').innerText(), /Fichier 3D : 48 triangles/);
+  assert.match(await page.locator('#detail').innerText(), /Un fichier 3D habille cette pièce/);
+  // Le fichier en place se télécharge tel qu'il a été importé, puis se retire
+  await page.click('#p3d-tools [data-act=piece-modele]'); await page.waitForSelector('.modal [data-act=modele-dl]');
+  const [dlActuel] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=modele-dl]')]);
+  assert.match(dlActuel.suggestedFilename(), /^netcarto-piece-.*\.obj$/); assert.strictEqual(fs.readFileSync(await dlActuel.path(), 'utf8'), exemple);
+  await page.click('[data-act=modele-del]'); await page.waitForFunction(() => !document.querySelector('.modal'));
+  await pretPiece(page);
+  assert.deepStrictEqual(await page.evaluate(i => ['model3d' in NetCarto.Store.db.rooms.find(x => x.id === i), NetCarto.Views3D.piece.modele], piece.id), [false, null]);
+  // Annulable : le fichier revient
+  await page.keyboard.press('Control+z');
+  assert.strictEqual(await page.evaluate(i => NetCarto.Store.db.rooms.find(x => x.id === i).model3d.includes('o Armoire'), piece.id), true);
+});
+test('Fichier 3D d\'une pièce : enregistré par le serveur, il est toujours là après un rechargement', async page => {
+  const piece = await page.evaluate(async () => {
+    const { exempleModele } = await import('./js/services/regle-import.js'), r = NetCarto.Store.db.rooms.find(x => x.w >= 6 && x.h >= 5);
+    NetCarto.Store.commit('edit', 'Fichier 3D', () => { r.model3d = exempleModele().texte; }, r.id); return r.id;
+  });
+  await recharger(page);
+  assert.strictEqual(await page.evaluate(i => NetCarto.Store.db.rooms.find(x => x.id === i).model3d?.includes('o Armoire'), piece), true);
+  await page.evaluate(i => NetCarto.select(i, { view: 'piece' }), piece); await pretPiece(page);
+  assert.deepStrictEqual(await page.evaluate(() => NetCarto.Views3D.piece.modele), { triangles: 48, objets: 4 });
+}, { serveur: true });
+test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans l\'écran', async page => {
+  await page.evaluate(() => { const d = NetCarto.Store.db; NetCarto.select(d.rooms.find(x => d.outlets.some(o => o.roomId === x.id)).id, { view: 'piece' }); });
+  await pretPiece(page);
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.strictEqual(await page.locator('#c-views button').count(), 4);
+  const barre = await page.locator('#c-views').boundingBox(); assert.ok(barre.x >= 0 && barre.x + barre.width <= 390.5, 'les quatre vues tiennent sur une ligne');
+  await page.tap('#p3d-tools [data-act=tl-plus]'); await page.tap('#p3d-tools [data-act=piece-modele]'); await page.waitForSelector('.modal #modele-file');
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  const boite = await page.locator('.modal').boundingBox(); assert.ok(boite.x >= 0 && boite.x + boite.width <= 390.5);
+}, { mobile: true });
+
 (async () => {
   const srv = await serveur(), base = `http://127.0.0.1:${srv.address().port}/`;
   const nav = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

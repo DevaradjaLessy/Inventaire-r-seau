@@ -9,11 +9,12 @@ import { Actions, Inputs, showTab, UI, Views } from '../socle.js';
 import { initPlanEvents, renderPlan } from './plan.js';
 import { renderDetail } from './fiches.js';
 import { renderRackView, View3D } from './baie.js';
+import { renderPieceView } from './piece.js';
 import { renderTopo } from './topologie.js';
 
 const Carto = {
   sel: null,            // identifiant de l'objet sélectionné
-  view: 'plan',         // plan | rack | topo
+  view: 'plan',         // plan | rack | piece | topo
   floorId: null, rackId: null,
   open: new Set(),      // nœuds ouverts de l'arbre
   filter: '',
@@ -84,7 +85,7 @@ Views.carto = {
         <aside class="c-tree"><div class="c-tree-h"><input type="search" data-inp="tree-filter" placeholder="Filtrer l'arborescence…"><button class="btn icon" data-act="st-add" data-kind="site" data-tip="Nouveau site">${ico('plus')}</button><button class="btn icon m-only" data-act="m-panel" data-p="" aria-label="Fermer">${ico('x')}</button></div><div id="tree"></div></aside>
         <div class="c-main">
           <div class="c-bar"><button class="btn icon d-only" data-act="panneau" data-p="arbre">${ico('list')}</button><button class="btn m-only" data-act="m-panel" data-p="tree">${ico('list')}Arbre</button><div id="crumb"></div><div class="seg" id="c-views"></div><button class="btn m-only" data-act="m-panel" data-p="detail">${ico('info')}Fiche</button><button class="btn icon d-only" data-act="panneau" data-p="fiche">${ico('info')}</button></div>
-          <div id="c-view"><div class="cv" id="v-plan"></div><div class="cv" id="v-rack"></div><div class="cv" id="v-topo"></div></div>
+          <div id="c-view"><div class="cv" id="v-plan"></div><div class="cv" id="v-rack"></div><div class="cv" id="v-piece"></div><div class="cv" id="v-topo"></div></div>
         </div>
         <aside class="c-detail" id="detail"></aside></div>`;
       Carto.built = true;
@@ -117,10 +118,11 @@ function renderCarto() {
   // Le chemin tracé est recalculé si la base a changé
   if (Carto.trace && Carto.trace.rev !== Store.rev) { const tr = byId(Carto.trace.start) ? trace(Carto.trace.start) : null; Carto.trace = tr && tr.nodes.length > 1 ? tr : null; }
   renderTree(); renderCrumb();
-  $('#c-views').innerHTML = [['plan', 'plan', 'Plan 2D'], ['rack', 'cube', 'Baie 3D'], ['topo', 'topo', 'Topologie']].map(([v, i, l]) => `<button data-act="c-view" data-v="${v}" class="${Carto.view === v ? 'on' : ''}">${ico(i)}${l}</button>`).join('');
-  for (const v of ['plan', 'rack', 'topo']) $('#v-' + v).classList.toggle('on', Carto.view === v);
+  $('#c-views').innerHTML = [['plan', 'plan', 'Plan 2D'], ['rack', 'cube', 'Baie 3D'], ['piece', 'room', 'Pièce 3D'], ['topo', 'topo', 'Topologie']].map(([v, i, l]) => `<button data-act="c-view" data-v="${v}" class="${Carto.view === v ? 'on' : ''}">${ico(i)}${l}</button>`).join('');
+  for (const v of ['plan', 'rack', 'piece', 'topo']) $('#v-' + v).classList.toggle('on', Carto.view === v);
   if (Carto.view === 'plan') renderPlan();
   else if (Carto.view === 'rack') renderRackView();
+  else if (Carto.view === 'piece') renderPieceView();
   else renderTopo();
   renderDetail();
 }

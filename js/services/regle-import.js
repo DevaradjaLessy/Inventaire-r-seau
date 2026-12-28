@@ -4,6 +4,7 @@
    Le texte est produit ici, à partir des listes du code (types de pièce, usages de prise) : il ne peut pas annoncer une valeur que
    NetCarto refuserait. Un essai (serveur/tests/etage-fichier.test.js) importe l'exemple qu'il contient. Toutes les valeurs sont inventées. */
 import { OUTLET_USAGE, ROOM_TYPES } from '../config.js';
+import { boitesVersObj, MATIERES } from './modele-obj.js';
 
 /* L'exemple de la règle : un étage complet, que le bouton « Télécharger un exemple » donne aussi */
 const exempleEtage = () => ({
@@ -155,8 +156,100 @@ Pour **améliorer un étage existant**, téléchargez-le depuis sa fiche (« Té
 
 - Les pièces aux contours libres (murs en biais, arrondis).
 - Les portes et les fenêtres.
-- Le mobilier.
+- Le mobilier et les cloisons intérieures : ils se décrivent à part, dans le fichier 3D d'une pièce, qui s'importe depuis la fiche de la pièce et a sa propre règle.
 `;
 }
 
-export { exempleEtage, regleImport, texteExemple };
+/* --- Le fichier 3D d'une pièce --- */
+/* L'exemple de la règle : une pièce de 6 m sur 5, deux cloisons, un bureau, une armoire */
+function exempleModele() {
+  const piece = { w: 6, h: 5, hauteur: 2.7 };
+  const texte = boitesVersObj([
+    { nom: 'Cloison nord', matiere: 'mur', x: 0, y: 0, z: 0, l: 6, h: 2.7, p: 0.1 },
+    { nom: 'Cloison ouest', matiere: 'mur', x: 0, y: 0, z: 0.1, l: 0.1, h: 2.7, p: 4.9 },
+    { nom: 'Plateau du bureau', matiere: 'bois', x: 1.2, y: 0.72, z: 1.5, l: 1.6, h: 0.04, p: 0.8 },
+    { nom: 'Armoire', matiere: 'metal', x: 4.9, y: 0, z: 0.15, l: 1, h: 1.9, p: 0.45 },
+  ], ['Bureau 301 : exemple de fichier 3D pour NetCarto', `Piece de ${piece.w} m de large (X), ${piece.h} m de profondeur (Z), ${piece.hauteur} m sous plafond (Y)`]);
+  return { piece, texte };
+}
+
+function regleModele() {
+  const ex = exempleModele(), matieres = Object.entries(MATIERES).map(([k, v]) => `| \`${k}\` | ${v} |`).join('\n');
+  return `# NetCarto — le fichier 3D d'une pièce
+
+Ce fichier habille la vue 3D d'une pièce : ses cloisons, son mobilier fixe, tout ce qui aide à s'y repérer. NetCarto y pose ensuite lui-même les baies, les prises et les équipements, à la place qu'il leur connaît.
+
+Il s'écrit à la main, sort d'un logiciel de dessin 3D, ou se fait écrire par une IA à partir d'un plan ou d'une description. Cette règle dit exactement ce que NetCarto accepte.
+
+## 1. Le format
+
+- **OBJ**, en texte : une ligne par sommet, une ligne par face. Extension \`.obj\`.
+- 512 Ko au plus, 60 000 sommets et 120 000 triangles au plus.
+- **Aucun autre fichier** : ni fichier de matières (\`.mtl\`), ni texture, ni image. Les couleurs viennent des noms de matière de la section 4.
+
+## 2. Le repère
+
+- **Unité : le mètre.**
+- **L'origine est le coin en haut à gauche de la pièce, au sol**, la pièce étant vue de dessus comme sur le plan.
+- **X** va vers la droite du plan, **Z** vers le bas du plan, **Y** vers le haut.
+- Un point du plan situé à \`x\` mètres du bord gauche et \`y\` mètres du bord haut de la pièce, à la hauteur \`h\`, s'écrit donc \`v x h y\`.
+- **Le modèle tient dans la pièce** : X de 0 à sa largeur, Z de 0 à sa profondeur, Y de 0 à la hauteur sous plafond de l'étage (2,7 m si l'étage n'en a pas). Cinq centimètres de dépassement sont tolérés. C'est ce qui fait coïncider le modèle avec les baies et les prises.
+
+## 3. Les lignes admises
+
+| Ligne | Rôle |
+|---|---|
+| \`v x y z\` | Un sommet. Le point décimal, jamais la virgule |
+| \`f a b c\` | Une face, par les numéros de ses sommets (le premier sommet du fichier porte le numéro 1). De 3 à 32 sommets, dans l'ordre du contour ; une face de plus de trois sommets doit être plane et convexe |
+| \`o nom\` ou \`g nom\` | Le nom de l'objet qui suit (lettres, chiffres, espaces, points, tirets) |
+| \`usemtl nom\` | La matière des faces qui suivent |
+| \`# texte\` | Un commentaire |
+
+Les lignes \`vn\`, \`vt\`, \`s\`, \`l\` et \`mtllib\`, que les logiciels de dessin écrivent, sont acceptées et ignorées. **Toute autre ligne fait refuser le fichier.**
+
+## 4. Les matières
+
+| \`usemtl\` | Signifie |
+|---|---|
+${matieres}
+
+NetCarto choisit la couleur de chaque matière, dans le thème clair comme dans le thème sombre. Un autre nom est accepté et prend la couleur de \`mur\`.
+
+## 5. Ce qu'il faut dessiner, et ce qu'il ne faut pas
+
+1. **Pas de plafond**, pas de toit : ils cacheraient la pièce.
+2. **Les cloisons sont facultatives.** Sans fichier 3D, NetCarto dessine des murs simples aux dimensions de la pièce ; avec un fichier, il affiche ce que le fichier contient.
+3. **Pas de baie, de prise ni d'équipement réseau** : NetCarto les pose lui-même, à leur place réelle.
+4. Des formes simples : une boîte pour un bureau, une armoire, un poteau. Le détail n'apporte rien à cette échelle.
+5. Les faces regardent vers l'extérieur de l'objet. En cas d'erreur, NetCarto affiche quand même les deux côtés.
+
+La vue 3D coupe le modèle à 1,20 m par défaut, pour voir dans la pièce ; un bouton l'affiche en entier.
+
+## 6. Un exemple complet
+
+Une pièce de ${ex.piece.w} m de large sur ${ex.piece.h} m de profondeur, ${String(ex.piece.hauteur).replace('.', ',')} m sous plafond : deux cloisons, un plateau de bureau, une armoire. Chaque objet est une boîte : huit sommets, six faces.
+
+\`\`\`
+${ex.texte.trimEnd()}
+\`\`\`
+
+## 7. Consigne à donner à une IA
+
+À copier, avec cette règle entière, les dimensions de la pièce, et le plan ou la description.
+
+> Tu dessines l'intérieur d'une pièce pour le logiciel NetCarto, au format OBJ. Je te donne la règle du fichier, les dimensions de la pièce (largeur, profondeur, hauteur sous plafond) et ce qu'elle contient.
+>
+> Écris le contenu du fichier \`.obj\`, et rien d'autre, en respectant exactement cette règle.
+>
+> - Tout est en mètres. L'origine est le coin en haut à gauche de la pièce, au sol : X vers la droite du plan, Z vers le bas du plan, Y vers le haut.
+> - Rien ne dépasse de la pièce.
+> - Chaque objet est une boîte, nommée par une ligne \`o\`, avec sa matière (\`usemtl\`) prise dans la liste de la règle.
+> - N'écris que des lignes \`v\`, \`f\`, \`o\`, \`usemtl\` et des commentaires. Pas de fichier de matières, pas de texture.
+> - Ne dessine ni plafond, ni baie, ni prise, ni équipement réseau.
+> - Si une dimension ou une position me manque, ne l'invente pas : demande-la-moi.
+>
+> Avant de répondre, vérifie que chaque face cite des sommets qui existent et que tout tient dans la pièce, et dis-moi en une ligne ce que tu as supposé.
+`;
+}
+
+export { exempleEtage, exempleModele, regleImport, regleModele, texteExemple };

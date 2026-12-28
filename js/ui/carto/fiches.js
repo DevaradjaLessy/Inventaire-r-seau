@@ -103,6 +103,7 @@ const Detail = {
     const st = groupBy(outs, o => outletInfo(o.id).status);
     return dHead('room', e.name, `${ROOM_TYPES[e.type]?.label || ''} · ${esc(locLabel(e.floorId))}`) +
       sec('', structButtons(e)) +
+      sec('Vue 3D', `<p class="muted" style="margin:0 0 8px">${e.model3d ? 'Un fichier 3D habille cette pièce.' : 'Aucun fichier 3D : la pièce s\'affiche avec des murs simples.'}</p><div class="btns"><button class="btn sm pri" data-act="c-view" data-v="piece">${ico('room')}Vue 3D</button><button class="btn sm" data-act="piece-modele" data-id="${e.id}" data-tip="Fichier 3D de la pièce|Un fichier OBJ qui habille la pièce : cloisons, mobilier. La fenêtre donne la règle du fichier.">${ico('upload')}${e.model3d ? 'Remplacer le fichier 3D' : 'Importer un fichier 3D'}</button></div>`) +
       sec('Résumé', kv([['Surface', `${Math.round(e.w * e.h)} m²`], ['Dimensions', `${e.w} × ${e.h} m`], ['Baies', racks.length], ['Équipements', devs.length], ['Prises murales', outs.length], outs.length ? ['Prises actives', `${(st.get('up') || []).length} / ${outs.length}`] : null])) +
       sec('Baies', racks.map(r => li(r.id, r.name, `${rackUsage(r.id).pct} %`)).join('')) +
       sec('Équipements', devs.map(d => li(d.id, d.hostname, esc(catOf(d).model))).join('')) +

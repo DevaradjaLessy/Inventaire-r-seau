@@ -24,6 +24,7 @@ import './3d/objets.js';
 import './ui/carto/plan.js';
 import './ui/carto/fiches.js';
 import './ui/carto/baie.js';
+import './ui/carto/piece.js';
 import './ui/carto/tracage.js';
 import './ui/carto/connexion.js';
 import './ui/carto/topologie.js';

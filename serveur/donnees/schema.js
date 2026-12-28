@@ -1,6 +1,6 @@
 /* Correspondance entre le modèle JSON de NetCarto (celui de l'interface et des exports) et les tables.
    Pour chaque collection : la table, la clé, et la liste des champs [propriété JSON, colonne, type].
-   Types : id, ref (identifiant d'un autre objet), ref? (ou vide), txt, txt! (non vide), num, num?, int, int?,
+   Types : id, ref (identifiant d'un autre objet), ref? (ou vide), obj (fichier 3D au format OBJ, ou vide), txt, txt! (non vide), num, num?, int, int?,
    bool, objet (objet JSON, pas une liste), textes (liste de textes), et trois textes à forme imposée parce qu'ils sont insérés dans la page : coul (couleur #rrggbb ou #rgb, ou vide),
    img (image intégrée « data:image/… », ou vide), date (AAAA-MM-JJ, ou vide). Un type suivi de « ~ » est facultatif : la propriété est absente du JSON quand la colonne est vide.
    Une propriété « a.b » désigne un objet imbriqué. */
@@ -15,7 +15,7 @@ const COLLECTIONS = {
   sites:     { table: 'sites', cle: 'id', champs: [['id', 'id', 'id'], ['name', 'nom', 'txt!'], ['code', 'code', 'txt'], ['address', 'adresse', 'txt']] },
   buildings: { table: 'batiments', cle: 'id', champs: [['id', 'id', 'id'], ['siteId', 'site_id', 'ref'], ['code', 'code', 'txt!'], ['name', 'nom', 'txt!']] },
   floors:    { table: 'etages', cle: 'id', champs: [['id', 'id', 'id'], ['buildingId', 'batiment_id', 'ref'], ['level', 'niveau', 'int'], ['name', 'nom', 'txt!'], ['width', 'largeur', 'num'], ['height', 'profondeur', 'num'], ['planImage', 'image_plan', 'img'], ['ceiling', 'hauteur_plafond', 'num~']] },
-  rooms:     { table: 'pieces', cle: 'id', champs: [['id', 'id', 'id'], ['floorId', 'etage_id', 'ref'], ['name', 'nom', 'txt!'], ['type', 'type', 'txt!'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['w', 'largeur', 'num'], ['h', 'profondeur', 'num']] },
+  rooms:     { table: 'pieces', cle: 'id', champs: [['id', 'id', 'id'], ['floorId', 'etage_id', 'ref'], ['name', 'nom', 'txt!'], ['type', 'type', 'txt!'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['w', 'largeur', 'num'], ['h', 'profondeur', 'num'], ['model3d', 'modele_3d', 'obj~']] },
   catalog:   { table: 'catalogue', cle: 'id', enfants: 'ports', champs: [['id', 'id', 'id'], ['category', 'categorie', 'txt!'], ['brand', 'marque', 'txt'], ['model', 'modele', 'txt!'], ['ref', 'reference', 'txt'], ['template', 'gabarit', 'txt!'], ['mount', 'montage', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['layer', 'niveau', 'txt?'],
                ['poeBudgetW', 'budget_poe_w', 'num'], ['poeDrawW', 'conso_poe_w', 'num'], ['powerW', 'puissance_w', 'num'], ['firmware', 'firmware', 'txt'], ['specs', 'caracteristiques', 'objet'],
                ['visual.color', 'couleur', 'coul'], ['visual.accent', 'accent', 'coul'], ['visual.logo', 'logo', 'txt'], ['visual.frontImage', 'image_facade', 'img'], ['visual.width', 'largeur_m', 'num~'], ['visual.depth', 'profondeur_m', 'num~'], ['description', 'description', 'txt']] },
@@ -44,6 +44,15 @@ const RESSOURCES = { sites: 'sites', batiments: 'buildings', etages: 'floors', p
 
 const lire = (o, chemin) => chemin.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 function ecrire(o, chemin, v) { const ks = chemin.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = x[k] || (x[k] = {}); x[ks.at(-1)] = v; }
+/* Fichier 3D d'une pièce, au format OBJ : du texte, une ligne par sommet ou par face. La même forme de ligne est écrite dans
+   js/services/modele-obj.js (LIGNE) : un essai vérifie que les deux s'accordent. Ni lien, ni image, ni code ne passent cette forme. */
+const OBJ_MAX = 512000, OBJ_LIGNE_MAX = 500, NB = '-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?', REF = '-?\\d+(?:/-?\\d*){0,2}', NOM = '[\\w.\\-][\\w .\\-]{0,59}';
+const OBJ_LIGNE = new RegExp(`^(?:#.*|v(?:[ \\t]+${NB}){3,6}|vn(?:[ \\t]+${NB}){3}|vt(?:[ \\t]+${NB}){1,3}|f(?:[ \\t]+${REF}){3,32}|l(?:[ \\t]+${REF}){2,32}|[og][ \\t]+${NOM}|s[ \\t]+(?:off|on|\\d+)|usemtl[ \\t]+${NOM}|mtllib[ \\t]+${NOM})$`);
+function formeObj(texte) {
+  if (typeof texte !== 'string' || !texte || texte.length > OBJ_MAX) return false;
+  for (const brute of texte.split('\n')) { const l = brute.trim(); if (l && (l.length > OBJ_LIGNE_MAX || !OBJ_LIGNE.test(l))) return false; }
+  return true;
+}
 /* Un nombre de la base tient dans la plage des entiers exacts de JavaScript (2^53). Au-delà, la base le range mais ne sait plus le rendre :
    toute lecture de la table échoue, pour tout le monde. Aucune grandeur de l'inventaire n'approche cette limite. */
 const nombre = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
@@ -66,6 +75,7 @@ function versColonne(v, type, prop, ou) {
     case 'txt?': if (vide) return null; if (typeof v !== 'string') throw refus(ou, prop, 'texte attendu'); return court(v, prop, ou);
     case 'coul': if (vide || v === '') return ''; if (typeof v !== 'string' || !COULEUR.test(v)) throw refus(ou, prop, 'couleur attendue au format #rrggbb'); return v;
     case 'img': if (vide || v === '') return ''; if (typeof v !== 'string' || !IMAGE.test(v) || v.length > IMAGE_MAX) throw refus(ou, prop, 'image intégrée attendue (PNG, JPEG, WebP, GIF ou SVG, 8 Mo au plus)'); return v;
+    case 'obj': if (vide || v === '') return null; if (!formeObj(v)) throw refus(ou, prop, 'fichier 3D attendu au format OBJ (texte, 512 Ko au plus ; lignes v, vn, vt, f, l, o, g, s, usemtl, mtllib)'); return v;
     case 'date': if (vide || v === '') return ''; if (typeof v !== 'string' || !DATE.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw refus(ou, prop, 'date attendue au format AAAA-MM-JJ'); return v;
     case 'num': if (!nombre(v)) throw refus(ou, prop, 'nombre attendu (dans les limites admises)'); return v;
     case 'num?': if (vide) return null; if (!nombre(v)) throw refus(ou, prop, 'nombre attendu (dans les limites admises)'); return v;

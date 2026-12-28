@@ -1,4 +1,5 @@
-/* Moteur 3D — classe Viewer3D : scène, baie, équipements, ports cliquables, LEDs, cordons, caméra. */
+/* Moteur 3D — classe Viewer3D : scène, baie, équipements, ports cliquables, LEDs, cordons, caméra.
+   La scène d'une pièce (sol, murs ou fichier 3D, objets posés) est construite par piece.js. */
 import { CABLE_TYPES, COL, DEVICE_STATUS, PORT_KIND, PORT_ROLE, U_M } from '../config.js';
 import { clamp, fmtSpeed, mulberry32, shade } from '../utils.js';
 import { Store } from '../store.js';
@@ -7,6 +8,7 @@ import { effStatus, isPassiveNode, otherEnd, segment } from '../services/cablage
 import { OrbitControls, RoomEnvironment, THREE, threeReady } from './three.js';
 import { drawFacade, facadeLayout, FACE_W, gabarit, labelCanvas, portModeColor, portNames, portTip } from './facades.js';
 import { OBJECTS } from './objets.js';
+import { montrerPiece } from './piece.js';
 import { run, Tip } from '../ui/socle.js';
 
 /* Zoom de la vue 3D : distance minimale au point visé (en mètres) et recul maximal (en multiple de la vue d'ensemble) */
@@ -16,7 +18,7 @@ const mouvementReduit = () => window.matchMedia?.('(prefers-reduced-motion: redu
 
 class Viewer3D {
   constructor(host, o = {}) {
-    Object.assign(this, { host, o, ok: false, mode: 'none', cablesOn: true, kind: null, key: '', ports: [], portIdx: new Map(), devGroups: new Map(), cableMeshes: new Map(), bodies: [], texCache: new Map(), matCache: new Map(), hl: null, anim: null, dirty: true, lastLed: 0, queue: null, selId: null, hover: null });
+    Object.assign(this, { host, o, ok: false, mode: 'none', cablesOn: true, kind: null, key: '', ports: [], portIdx: new Map(), devGroups: new Map(), cableMeshes: new Map(), bodies: [], texCache: new Map(), matCache: new Map(), hl: null, anim: null, dirty: true, lastLed: 0, queue: null, selId: null, hover: null, zones: [], coupe: true });
     host.classList.add('v3d');
     threeReady.then(ok => {
       if (ok) run(() => this.init());
@@ -31,6 +33,7 @@ class Viewer3D {
     r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.1;
     // Ombres portées douces, recalculées seulement quand la scène change (pas à chaque clignotement de LED)
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
+    r.localClippingEnabled = true;   // vue en coupe d'une pièce
     this.host.appendChild(r.domElement);
     const s = this.scene = new T.Scene();
     s.background = new T.Color('#0a100f'); s.fog = new T.Fog('#0a100f', 7, 16);
@@ -136,7 +139,7 @@ class Viewer3D {
     });
     for (const m of this.cableMeshes?.values() || []) if (m.userData.base && m.userData.base !== m.material && !m.userData.base.userData.keep) m.userData.base.dispose();
     this.root.clear();
-    Object.assign(this, { errMesh: null, nFantomes: 0, ports: [], portIdx: new Map(), devGroups: new Map(), cableMeshes: new Map(), bodies: [], overlay: null, leds: null, glow: null, hlMesh: null, cableGroup: null, ledPorts: [] });
+    Object.assign(this, { errMesh: null, nFantomes: 0, ports: [], portIdx: new Map(), devGroups: new Map(), cableMeshes: new Map(), bodies: [], overlay: null, leds: null, glow: null, hlMesh: null, cableGroup: null, ledPorts: [], zones: [], matsCoupe: [], vueEnsemble: null, modele: null });
     this.hoverFrame.visible = this.selFrame.visible = this.selBox.visible = false;
     this.controls.autoRotate = false;
   }
@@ -157,13 +160,36 @@ class Viewer3D {
       g2.addColorStop(0, 'rgba(0,0,0,.75)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); s2.fillStyle = g2; s2.fillRect(0, 0, 128, 128);
       this.shadowMat = new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false }); this.shadowMat.userData.keep = true;
     }
-    const fl = new T.Mesh(new T.PlaneGeometry(18, 18), this.floorMat); fl.rotation.x = -Math.PI / 2; fl.userData.noCast = true; this.root.add(fl);
+    // Le sol s'étend avec la scène (une pièce est plus grande qu'une baie) ; les dalles gardent leurs 60 cm
+    const S = this.solTaille || 18; this.floorMat.map.repeat.set(S / 0.6, S / 0.6);
+    const fl = new T.Mesh(new T.PlaneGeometry(S, S), this.floorMat); fl.rotation.x = -Math.PI / 2; fl.userData.noCast = true; this.root.add(fl);
     const sd = new T.Mesh(new T.PlaneGeometry(shadowW, shadowD), this.shadowMat); sd.rotation.x = -Math.PI / 2; sd.position.y = 0.002; sd.userData.noShadow = true; this.root.add(sd);
     // Mur du fond et plinthe : donnent un repère de pièce et reçoivent l'ombre
     if (wallZ != null) {
       const wl = new T.Mesh(new T.PlaneGeometry(18, 4.2), this.wallMat); wl.position.set(0, 2.1, wallZ); wl.userData.noCast = true; this.root.add(wl);
       const pl = this.box(this.root, 18, 0.09, 0.015, 0, 0.045, wallZ + 0.008, this.plinthMat); pl.userData.noCast = true;
     }
+  }
+  /* Met l'éclairage, les ombres, la brume, la portée de la caméra et le sol à l'échelle de la scène.
+     R : rayon de la scène en mètres. 1,9 est celui d'une baie, pour lequel tout le reste de ce fichier est réglé. */
+  echelle(R = 1.9) {
+    const k = Math.max(1, R / 1.9), dl = this.key;
+    this.scene.fog.near = 7 * k; this.scene.fog.far = 16 * k;
+    dl.position.set(1.9 * k, 3.6 * k, 4.4 * k);
+    Object.assign(dl.shadow.camera, { left: -1.9 * k, right: 1.9 * k, top: 1.9 * k, bottom: -1.9 * k, near: 0.5, far: 14 * k }); dl.shadow.camera.updateProjectionMatrix();
+    this.camera.near = 0.01 * k; this.camera.far = 60 * k; this.camera.updateProjectionMatrix();
+    this.solTaille = 18 * k;
+  }
+  /* --- Pièce : voir piece.js --- */
+  showRoom(roomId, keepCam = false) {
+    if (!this.ok) { this.queue = () => this.showRoom(roomId); return; }
+    montrerPiece(this, roomId, keepCam);
+  }
+  /* Vue en coupe d'une pièce (murs et mobilier coupés à hauteur de table), ou vue entière */
+  setCoupe(on) {
+    this.coupe = on;
+    for (const m of this.matsCoupe || []) { m.clippingPlanes = on ? [this.planCoupe] : []; m.needsUpdate = true; }
+    if (this.ok) { this.renderer.shadowMap.needsUpdate = true; this.dirty = true; }
   }
   /* --- Baie ou coffret --- */
   buildEnclosure(rc, HU, name) {
@@ -259,7 +285,7 @@ class Viewer3D {
   showRack(rackId, keepCam) {
     if (!this.ok) { this.queue = () => this.showRack(rackId); return; }
     const T = THREE, rack = byId(rackId);
-    this.clear(); this.kind = 'rack'; this.rackId = rackId;
+    this.clear(); this.kind = 'rack'; this.rackId = rackId; this.echelle();
     const rc = catOf(rack), { g, geo } = this.buildEnclosure(rc, rack.heightU, rack.name);
     this.geo = geo; this.root.add(g); this.addFloor(geo.W * 2.2, geo.D * 1.9, -geo.D / 2 - (geo.wall ? 0.004 : 0.75));
     this.key.target.position.set(0, geo.yBase + geo.H / 2, 0);
@@ -351,7 +377,7 @@ class Viewer3D {
   showObject(cat, dev = null) {
     if (!this.ok) { this.queue = () => this.showObject(cat, dev); return; }
     const T = THREE, tpl = gabarit(cat);
-    this.clear(); this.kind = 'object'; this.rackId = null;
+    this.clear(); this.kind = 'object'; this.rackId = null; this.echelle();
     let size = 0.3, cy = 0.1;
     if (tpl.type === 'enclosure') {
       const { g, geo } = this.buildEnclosure(cat, cat.heightU || 42, cat.model.split(' ').slice(0, 2).join(' '));
@@ -464,6 +490,13 @@ class Viewer3D {
   placeFrame(fr, e) { if (!e) { fr.visible = false; return; } fr.position.set(e.x, e.y, e.z + 0.0025); fr.scale.set(e.w, e.h, 1); fr.visible = true; }
   setSelected(id) {
     this.selId = id; if (!this.ok) return;
+    if (this.kind === 'room') {
+      // Dans une pièce : un cadre autour de l'objet choisi (baie, prise, équipement)
+      const z = this.zones.find(c => c.userData.objId === id);
+      this.selFrame.visible = false; this.selBox.visible = !!z;
+      if (z) { z.updateWorldMatrix(true, false); z.getWorldPosition(this.selBox.position); this.selBox.scale.copy(z.scale); }
+      this.dirty = true; return;
+    }
     const i = this.portIdx.get(id), dg = this.devGroups.get(id);
     this.placeFrame(this.selFrame, i != null ? this.ports[i] : null);
     this.selBox.visible = !!dg;
@@ -475,6 +508,7 @@ class Viewer3D {
   pick(ev) {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), this.camera);
+    if (this.kind === 'room') { const z = this.ray.intersectObjects(this.zones, false)[0]; return z ? { objId: z.object.userData.objId, tip: z.object.userData.tip } : null; }
     const hit = this.ray.intersectObjects([this.overlay, ...this.bodies].filter(Boolean), false)[0];
     if (!hit) return null;
     if (hit.object === this.overlay) return { port: this.ports[hit.instanceId] };
@@ -482,6 +516,7 @@ class Viewer3D {
   }
   onHover(ev) {
     const h = this.pick(ev);
+    if (h?.objId) { this.setHover(null); this.host.style.cursor = 'pointer'; Tip.show(Tip.fmt(h.tip), ev.clientX, ev.clientY); return; }
     if (h?.port) {
       this.setHover(h.port);
       const e = h.port;
@@ -497,6 +532,7 @@ class Viewer3D {
     const h = this.pick(ev);
     if (h?.port?.p) this.o.onPort?.(h.port.p.id);
     else if (h?.devId) this.o.onDevice?.(h.devId);
+    else if (h?.objId) this.o.onObject?.(h.objId);
   }
   /* --- Caméra --- */
   /* Point de la scène visé à l'écran (x, y en pixels) : la première surface visible sous la souris.
@@ -557,6 +593,7 @@ class Viewer3D {
     this.dirty = true; if (k >= 1) this.anim = null;
   }
   frameAll(animate = true) {
+    if (this.kind === 'room' && this.vueEnsemble) { this.flyTo(this.vueEnsemble.pos.clone(), this.vueEnsemble.cible.clone(), animate); return; }
     const g = this.geo; if (!g) return;
     const yc = g.yBase + g.H / 2 - 0.05, dist = (g.H / 2) / Math.tan(this.camera.fov * Math.PI / 360) * 1.12;
     this.flyTo(new THREE.Vector3(dist * 0.3, yc + dist * 0.08, g.zF + dist * 0.95), new THREE.Vector3(0, yc, 0), animate);

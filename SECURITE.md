@@ -319,6 +319,12 @@ Le passage du 27 décembre, premier sur la version 0.20.2, a relevé sept défau
 | 78 | **Opérations de compte hors transaction** : mot de passe, sessions et ligne d'audit étaient des écritures séparées. | Faible | Une transaction par opération ; un essai simule une panne au milieu et vérifie que rien n'a changé. |
 | 79 | **Requête coupée en cours d'envoi : « Erreur interne » au journal**, sans session. De quoi le remplir de fausses pannes. | Faible | Refus `400`, sans trace de panne. |
 
+Les versions 0.21.0 et 0.22.0 ajoutent deux fichiers que l'utilisateur prépare hors de NetCarto, au besoin avec une IA : la description d'un étage (JSON) et le fichier 3D d'une pièce (OBJ). NetCarto n'appelle aucune IA ni aucune adresse extérieure : il reçoit un fichier. Ce qui les encadre :
+
+- le fichier d'étage est contrôlé en entier contre la base avant toute écriture (clés connues, types, listes fermées, limites, pièces dans l'étage et sans chevauchement) ; refusé, il n'est jamais importé à moitié ; importé, c'est une seule opération annulable, qui ne supprime rien ;
+- le fichier 3D est du texte dont chaque ligne a une forme imposée, la même dans l'interface et au serveur ; il ne peut porter ni lien, ni image, ni code ; il n'est jamais inséré dans la page, seulement lu comme une suite de nombres ; sa taille, son nombre de sommets et de triangles sont bornés ;
+- les noms venus de ces fichiers passent par `esc()` à l'affichage ; les scénarios importent un nom piégé et vérifient qu'il ne s'exécute pas.
+
 ### 13.2 Ce qui reste ouvert
 
 Les points des sections 11.2 et 12.2, inchangés.

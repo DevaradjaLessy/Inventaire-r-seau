@@ -2,6 +2,23 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.22.0 — 28 décembre 2026
+
+Une pièce se voit en 3D, et un fichier 3D peut l'habiller. **Le schéma de la base passe au niveau 7.**
+
+**À savoir avant de mettre à jour**
+
+- La base est modifiée : une colonne s'ajoute aux pièces (leur fichier 3D, facultatif). Une sauvegarde « avant-migration » est faite automatiquement. Pour revenir à la version 0.21.0, il faut remettre cette sauvegarde : ce qui a été saisi depuis est perdu (`installation/README.md`, « Revenir à la version précédente »).
+- Un fichier 3D fait 512 Ko au plus. Il est enregistré dans la base, comme un fond de plan : beaucoup de fichiers 3D alourdissent le chargement de la page.
+
+**Ajouté**
+
+- **Vue « Pièce 3D »** (Cartographie, à côté de « Baie 3D ») : la pièce en volume, avec ses baies, ses prises murales et ses équipements à leur place réelle. Chaque objet se survole et se choisit. La vue est en coupe à 1,20 m, pour voir dans la pièce ; un bouton l'affiche en entier. Sans fichier 3D, la pièce a des murs simples à ses dimensions.
+- **Fichier 3D d'une pièce** (fiche de la pièce, ou barre de la vue 3D) : un fichier au format OBJ habille la pièce — cloisons, mobilier fixe. Il s'écrit à la main, sort d'un logiciel 3D, ou se fait écrire par une IA. Le fichier est contrôlé ligne par ligne ; il doit tenir dans la pièce, ce qui le fait coïncider avec les baies et les prises. Il se télécharge, se remplace et se retire.
+- **La règle du fichier 3D**, affichée dans la fenêtre d'import et téléchargeable en Markdown, avec un exemple et une consigne à donner à une IA. Comme celle du fichier d'étage, elle est produite par le code et vérifiée par un essai.
+
+**Choix du format.** OBJ est un format de texte : il ne peut contenir ni lien, ni image, ni code, et une IA l'écrit directement. Les couleurs viennent de noms de matière d'une liste (mur, bois, métal, verre…), que NetCarto rend dans ses deux thèmes. Les fichiers de matières, les textures et le format glTF ne sont pas lus.
+
 ## 0.21.0 — 28 décembre 2026
 
 Un étage se décrit dans un fichier et s'importe. **Le schéma de la base passe au niveau 6.**

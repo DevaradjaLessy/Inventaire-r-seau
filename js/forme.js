@@ -10,8 +10,9 @@
    visé a pu être supprimé depuis) · txt (texte, ou absent) · txt! (texte non vide) · num (nombre, ou absent) · num! (nombre) ·
    pos (nombre strictement positif) · int (entier, ou absent) · entpos (entier strictement positif) · bool · objet · liste ·
    textes (liste de textes, ou absent) ·
-   coul (#rrggbb ou #rgb) · img (image intégrée « data:image/… », jamais une adresse) · date (AAAA-MM-JJ) · parmi:NOM (liste fermée).
+   obj (fichier 3D d'une pièce, au format OBJ) · coul (#rrggbb ou #rgb) · img (image intégrée « data:image/… », jamais une adresse) · date (AAAA-MM-JJ) · parmi:NOM (liste fermée).
    Un champ absent est accepté quand son type le permet : un export d'une version plus ancienne reste lisible. */
+import { formeObj } from './services/modele-obj.js';
 import { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE } from './config.js';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, COULEUR_ANCIENNE = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -24,7 +25,7 @@ const FORME = {
   sites: { id: 'id', name: 'txt!', code: 'txt', address: 'txt' },
   buildings: { id: 'id', siteId: 'ref:sites', code: 'txt!', name: 'txt!' },
   floors: { id: 'id', buildingId: 'ref:buildings', level: 'int', name: 'txt!', width: 'pos', height: 'pos', planImage: 'img', ceiling: 'num' },
-  rooms: { id: 'id', floorId: 'ref:floors', name: 'txt!', type: 'txt!', x: 'num!', y: 'num!', w: 'num!', h: 'num!' },
+  rooms: { id: 'id', floorId: 'ref:floors', name: 'txt!', type: 'txt!', x: 'num!', y: 'num!', w: 'num!', h: 'num!', model3d: 'obj' },
   catalog: { id: 'id', category: 'parmi:CATEGORIES', brand: 'txt', model: 'txt!', ref: 'txt', template: 'txt!', mount: 'txt!', heightU: 'int', layer: 'txt', poeBudgetW: 'num', poeDrawW: 'num', powerW: 'num',
     firmware: 'txt', specs: 'objet', 'visual.color': 'coul', 'visual.accent': 'coul', 'visual.logo': 'txt', 'visual.frontImage': 'img', 'visual.width': 'num', 'visual.depth': 'num', description: 'txt', ports: 'liste' },
   stock: { catalogId: 'ref:catalog', available: 'int', threshold: 'int', location: 'txt' },
@@ -71,6 +72,8 @@ function defaut(v, type, existe, ancienne = false) {
     case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string')) ? '' : 'liste de textes attendue';
     case 'coul': return absent(v) || v === '' || (typeof v === 'string' && (ancienne ? COULEUR_ANCIENNE : COULEUR).test(v)) ? '' : 'couleur attendue au format #rrggbb';
     case 'img': return absent(v) || v === '' || (typeof v === 'string' && IMAGE.test(v)) ? '' : 'image intégrée attendue (jamais une adresse)';
+    // Fichier 3D d'une pièce : du texte au format OBJ, dont chaque ligne a une forme admise (services/modele-obj.js)
+    case 'obj': return absent(v) || v === '' || formeObj(v) ? '' : 'fichier 3D attendu au format OBJ';
     // Une vraie date : « 2026-02-31 » a la bonne forme mais n'existe pas (même règle que le serveur)
     case 'date': return absent(v) || v === '' || (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v) ? '' : 'date attendue au format AAAA-MM-JJ';
     // Liste fermée : la valeur doit être une clé de la liste elle-même (« constructor » ou « toString » n'en sont pas)
@@ -79,7 +82,7 @@ function defaut(v, type, existe, ancienne = false) {
   }
 }
 /* Noms donnés à l'utilisateur quand une saisie est refusée (à défaut : le nom du champ) */
-const LIBELLES = { ceiling: 'hauteur sous plafond', threshold: 'seuil d\'alerte', available: 'stock disponible', heightU: 'hauteur en U', installDate: 'date d\'installation', date: 'date', planImage: 'fond de plan', 'visual.frontImage': 'photo de façade',
+const LIBELLES = { model3d: 'fichier 3D', ceiling: 'hauteur sous plafond', threshold: 'seuil d\'alerte', available: 'stock disponible', heightU: 'hauteur en U', installDate: 'date d\'installation', date: 'date', planImage: 'fond de plan', 'visual.frontImage': 'photo de façade',
   'ports.count': 'nombre de ports', 'ports.start': 'premier numéro de port', 'ports.speed': 'débit des ports', poeBudgetW: 'budget PoE', poeDrawW: 'consommation PoE', powerW: 'puissance', speed: 'débit', length: 'longueur', vlan: 'VLAN',
   u: 'position en U', hostname: 'nom', name: 'nom', label: 'repère', catalogId: 'modèle', rackId: 'baie', roomId: 'pièce', floorId: 'étage', buildingId: 'bâtiment', siteId: 'site', deviceId: 'équipement', a: 'extrémité', b: 'extrémité',
   width: 'largeur', height: 'profondeur', w: 'largeur', h: 'profondeur', level: 'niveau', color: 'couleur', status: 'état', usage: 'usage', category: 'catégorie', title: 'titre', id: 'identifiant' };
