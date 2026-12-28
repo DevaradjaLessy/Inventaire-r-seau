@@ -37,6 +37,9 @@ function preferencesValides(v) {
 }
 function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrier = null, journal = () => {} }) {
   const c = depot.comptes, regle = { ...DEFAUTS, ...config };
+  /* Une opération de compte fait souvent plusieurs écritures (le compte, ses sessions, la ligne d'audit) : elles passent ensemble, ou pas du tout.
+     Tout calcul qui attend (empreinte d'un mot de passe) se fait AVANT : rien ne s'intercale alors entre les contrôles et les écritures. */
+  const ensemble = fn => c.ensemble(fn);
   reglerCout(regle.coutMotDePasse);
   /* Événement de sécurité au journal du service (journald, Docker) : exploitable par un outil de surveillance */
   const evenement = (nom, champs) => journal(`SECURITE ${nom} ${Object.entries(champs).map(([k, v]) => `${k}=${propre(v)}`).join(' ')}`);
@@ -61,8 +64,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     const refus = controlerMotDePasse(motDePasse, identifiant);
     if (refus) throw new ErreurMetier('regle', refus);
     const u = { id: 'u-' + crypto.randomBytes(8).toString('hex'), identifiant, nom: String(nom || '').trim().slice(0, 80), courriel: courrielValide(courriel), role, mot_de_passe: await hacher(motDePasse), cree_le: horloge() };
-    c.creer(u);
-    audit(auteur, 'utilisateur_creer', u, { identifiant, nom: u.nom, courriel: u.courriel, role });
+    ensemble(() => { c.creer(u); audit(auteur, 'utilisateur_creer', u, { identifiant, nom: u.nom, courriel: u.courriel, role }); });
     return publique(c.parId(u.id));
   }
   /* Les essais sur un même compte passent un par un : chacun voit le résultat du précédent. Sans cela, des essais lancés
@@ -91,19 +93,22 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     if (!u) { await verifier(String(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: saisi, adresse: ip }); c.ajouterAudit({ date: Date.now(), identifiant: String(identifiant || '').slice(0, 40), action: 'echec_connexion', collection: 'utilisateurs', libelle: 'compte inconnu', ip }); throw refus; }
     if (u.verrouille_jusqu_a && u.verrouille_jusqu_a > t) { await verifier(String(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: u.identifiant, adresse: ip, motif: 'verrouille' }); throw refus; }
     if (!u.actif || !(await verifier(String(motDePasse || ''), u.mot_de_passe))) {
-      if (u.actif) { const echecs = u.echecs + 1, verrou = echecs >= regle.echecsMax; c.modifier(u.id, { echecs: verrou ? 0 : echecs, verrouille_jusqu_a: verrou ? t + regle.verrouillageMinutes * 60000 : null }); if (verrou) evenement('compte_verrouille', { compte: u.identifiant, adresse: ip, minutes: regle.verrouillageMinutes }); }
+      const echecs = u.echecs + 1, verrou = !!u.actif && echecs >= regle.echecsMax;
+      ensemble(() => { if (u.actif) c.modifier(u.id, { echecs: verrou ? 0 : echecs, verrouille_jusqu_a: verrou ? t + regle.verrouillageMinutes * 60000 : null }); audit(u, 'echec_connexion', u, null, ip); });
+      if (verrou) evenement('compte_verrouille', { compte: u.identifiant, adresse: ip, minutes: regle.verrouillageMinutes });
       evenement('echec_connexion', { compte: u.identifiant, adresse: ip });
-      audit(u, 'echec_connexion', u, null, ip);
       throw refus;
     }
     const jeton = crypto.randomBytes(32).toString('base64url');
     // Empreinte calculée avec un coût plus faible que le réglage actuel : elle est refaite maintenant que le mot de passe est connu
     const releve = aRelever(u.mot_de_passe) ? { mot_de_passe: await hacher(String(motDePasse)) } : {};
-    c.modifier(u.id, { echecs: 0, verrouille_jusqu_a: null, derniere_connexion: t, ...releve });
-    c.creerSession(empreinte(jeton), u.id, t, ip);
-    c.plafonnerSessions(u.id, SESSIONS_PAR_COMPTE);   // un compte n'empile pas les sessions : les plus anciennes sont fermées
-    c.purgerSessions(t - regle.sessionHeures * 3600000);
-    audit(u, 'connexion', u, null, ip);
+    ensemble(() => {
+      c.modifier(u.id, { echecs: 0, verrouille_jusqu_a: null, derniere_connexion: t, ...releve });
+      c.creerSession(empreinte(jeton), u.id, t, ip);
+      c.plafonnerSessions(u.id, SESSIONS_PAR_COMPTE);   // un compte n'empile pas les sessions : les plus anciennes sont fermées
+      c.purgerSessions(t - regle.sessionHeures * 3600000);
+      audit(u, 'connexion', u, null, ip);
+    });
     return { jeton, utilisateur: pourSoi(c.parId(u.id), t), dureeSecondes: regle.sessionHeures * 3600 };
   }
   /* Utilisateur de la session, ou null si elle est absente, expirée, ou si le compte est désactivé */
@@ -136,21 +141,41 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     if (!u || !(await verifier(String(actuel || ''), u.mot_de_passe))) {
       if (u) {
         const echecs = u.echecs + 1, verrou = echecs >= regle.echecsMax;
-        c.modifier(u.id, { echecs: verrou ? 0 : echecs, verrouille_jusqu_a: verrou ? t + regle.verrouillageMinutes * 60000 : null });
+        ensemble(() => {
+          c.modifier(u.id, { echecs: verrou ? 0 : echecs, verrouille_jusqu_a: verrou ? t + regle.verrouillageMinutes * 60000 : null });
+          if (verrou) { c.supprimerSessionsDe(u.id); audit(u, 'echec_connexion', u, { motif: 'mot de passe actuel' }, ip); }
+        });
         evenement('echec_mot_de_passe_actuel', { compte: u.identifiant, adresse: ip });
-        if (verrou) { c.supprimerSessionsDe(u.id); evenement('compte_verrouille', { compte: u.identifiant, adresse: ip, minutes: regle.verrouillageMinutes }); audit(u, 'echec_connexion', u, { motif: 'mot de passe actuel' }, ip); }
+        if (verrou) evenement('compte_verrouille', { compte: u.identifiant, adresse: ip, minutes: regle.verrouillageMinutes });
       }
       throw new ErreurMetier('interdit', 'Mot de passe actuel incorrect.');
     }
     const refus = controlerMotDePasse(nouveau, u.identifiant);
     if (refus) throw new ErreurMetier('regle', refus);
-    c.modifier(u.id, { mot_de_passe: await hacher(nouveau), echecs: 0, verrouille_jusqu_a: null });
-    c.supprimerSessionsDe(u.id, empreinte(jeton));   // les autres sessions de ce compte sont fermées
-    audit(u, 'mot_de_passe', u);
+    const nouvelle = await hacher(nouveau);
+    ensemble(() => {
+      c.modifier(u.id, { mot_de_passe: nouvelle, echecs: 0, verrouille_jusqu_a: null });
+      c.supprimerSessionsDe(u.id, empreinte(jeton));   // les autres sessions de ce compte sont fermées
+      audit(u, 'mot_de_passe', u);
+    });
   }
   /* Il doit toujours rester un administrateur actif */
   const dernierAdmin = u => u.role === 'administrateur' && u.actif && c.nombreAdministrateurs() <= 1;
   async function modifierUtilisateur(id, v, auteur) {
+    // L'empreinte d'un nouveau mot de passe est calculée d'abord : c'est la seule attente. Les contrôles et les écritures viennent ensuite
+    // d'un seul trait. Quand ce calcul se plaçait entre les deux, deux demandes lancées ensemble passaient toutes les deux le contrôle
+    // « dernier administrateur », puis retiraient chacune le sien.
+    let nouvelle = null;
+    if (v.motDePasse !== undefined) {
+      const cible = c.parId(id);
+      if (!cible) throw new ErreurMetier('regle', 'Compte introuvable.');
+      const refus = controlerMotDePasse(v.motDePasse, cible.identifiant);
+      if (refus) throw new ErreurMetier('regle', refus);
+      nouvelle = await hacher(v.motDePasse);
+    }
+    return ensemble(() => modifierSeul(id, v, auteur, nouvelle));
+  }
+  function modifierSeul(id, v, auteur, nouvelle) {
     const u = c.parId(id);
     if (!u) throw new ErreurMetier('regle', 'Compte introuvable.');
     const champs = {}, trace = {};
@@ -166,7 +191,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
       if (!v.actif && dernierAdmin(u)) throw new ErreurMetier('regle', 'Impossible : c\'est le dernier administrateur actif.');
       champs.actif = v.actif ? 1 : 0; trace.actif = !!v.actif;
     }
-    if (v.motDePasse !== undefined) { const refus = controlerMotDePasse(v.motDePasse, u.identifiant); if (refus) throw new ErreurMetier('regle', refus); champs.mot_de_passe = await hacher(v.motDePasse); trace.motDePasse = 'réinitialisé'; }
+    if (nouvelle) { champs.mot_de_passe = nouvelle; trace.motDePasse = 'réinitialisé'; }
     if (v.deverrouiller) { champs.echecs = 0; champs.verrouille_jusqu_a = null; trace.deverrouille = true; }
     c.modifier(id, champs);
     if (champs.actif === 0 || champs.mot_de_passe) c.supprimerSessionsDe(id);
@@ -178,8 +203,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     if (!u) throw new ErreurMetier('regle', 'Compte introuvable.');
     if (auteur && auteur.id === id) throw new ErreurMetier('regle', 'Vous ne pouvez pas supprimer votre propre compte.');
     if (dernierAdmin(u)) throw new ErreurMetier('regle', 'Impossible : c\'est le dernier administrateur actif.');
-    c.supprimer(id);
-    audit(auteur, 'utilisateur_supprimer', u, { identifiant: u.identifiant });
+    ensemble(() => { c.supprimer(id); audit(auteur, 'utilisateur_supprimer', u, { identifiant: u.identifiant }); });
   }
   /* Création du premier administrateur, avec le code affiché au démarrage du serveur */
   async function initialiser({ code: recu, identifiant, nom, courriel, motDePasse }) {
@@ -193,16 +217,14 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   /* Fabrique un lien à usage unique pour un compte. Renvoie le jeton (jamais stocké ni journalisé) et sa date d'expiration. */
   function nouveauLien(u, origine) {
     const t = horloge(), jeton = crypto.randomBytes(32).toString('base64url'), expire = t + regle.reinitialisationMinutes * 60000;
-    c.purgerReinitialisations(t - 3600000);
-    c.creerReinitialisation(empreinte(jeton), u.id, t, expire, origine);
+    ensemble(() => { c.purgerReinitialisations(t - 3600000); c.creerReinitialisation(empreinte(jeton), u.id, t, expire, origine); });
     return { jeton, expire };
   }
   /* Lien remis par un administrateur à un collègue (aucun courriel nécessaire) */
   function lienReinitialisation(id, auteur) {
     const u = c.parId(String(id || ''));
     if (!u) throw new ErreurMetier('regle', 'Compte introuvable.');
-    const { jeton, expire } = nouveauLien(u, 'administrateur');
-    audit(auteur, 'lien_reinitialisation', u, { minutes: regle.reinitialisationMinutes });
+    const { jeton, expire } = ensemble(() => { const lien = nouveauLien(u, 'administrateur'); audit(auteur, 'lien_reinitialisation', u, { minutes: regle.reinitialisationMinutes }); return lien; });
     return { lien: `/?reinitialisation=${jeton}`, expire, identifiant: u.identifiant };
   }
   /* Demande faite depuis l'écran de connexion. Ne dit jamais si le compte existe ; n'envoie rien sans serveur d'envoi. */
@@ -212,8 +234,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     if (!u || !u.actif || !u.courriel || !courrier?.actif) return;
     // Limite par compte, comptée dans le journal d'audit : elle tient même après une réinitialisation réussie
     if (c.compterAuditDe('demande_reinitialisation', u.id, Date.now() - 3600000) >= regle.reinitialisationsParHeure) return;
-    const { jeton } = nouveauLien(u, 'courriel');
-    audit(u, 'demande_reinitialisation', u, null, ip);
+    const { jeton } = ensemble(() => { const lien = nouveauLien(u, 'courriel'); audit(u, 'demande_reinitialisation', u, null, ip); return lien; });
     courrier.envoyer({ a: u.courriel, sujet: 'NetCarto — réinitialisation de votre mot de passe',
       texte: `Bonjour,\n\nUne réinitialisation du mot de passe a été demandée pour le compte NetCarto « ${u.identifiant} ».\n\nOuvrez ce lien pour choisir un nouveau mot de passe. Il est valable ${regle.reinitialisationMinutes} minutes et ne sert qu'une fois :\n\n${courrier.adresse}/?reinitialisation=${jeton}\n\nSi vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe ne change pas.\n` })
       .catch(e => journal(`Réinitialisation : courriel non envoyé (${e.message})`));
@@ -227,9 +248,14 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     if (!u || !u.actif) throw refus;
     const faible = controlerMotDePasse(motDePasse, u.identifiant);
     if (faible) throw new ErreurMetier('regle', faible);
-    c.modifier(u.id, { mot_de_passe: await hacher(motDePasse), echecs: 0, verrouille_jusqu_a: null });
-    c.supprimerReinitialisationsDe(u.id); c.supprimerSessionsDe(u.id);
-    audit(u, 'mot_de_passe_reinitialise', u, { origine: r.origine }, ip);
+    const nouvelle = await hacher(motDePasse);
+    ensemble(() => {
+      // Le lien ne sert qu'une fois : il est relu ici, après le calcul, au cas où une autre demande l'aurait utilisé entre-temps
+      if (!c.reinitialisation(empreinte(String(jeton || '')))) throw refus;
+      c.modifier(u.id, { mot_de_passe: nouvelle, echecs: 0, verrouille_jusqu_a: null });
+      c.supprimerReinitialisationsDe(u.id); c.supprimerSessionsDe(u.id);
+      audit(u, 'mot_de_passe_reinitialise', u, { origine: r.origine }, ip);
+    });
     return { identifiant: u.identifiant };
   }
   /* État de sécurité du serveur, pour l'administrateur : ce qui mérite un coup d'œil, sans aucun secret.

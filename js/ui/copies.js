@@ -9,7 +9,7 @@ const dateDe = el => +el.closest('.cp-row').dataset.date;
 async function charger() {
   const liste = await Stockage.copies(), hote = $('#copies-list');
   if (!hote) return;
-  hote.innerHTML = liste.map(c => `<div class="cp-row" data-date="${c.date}"><b>${fmtDateTime(c.date)}</b>
+  hote.innerHTML = liste.map(c => `<div class="cp-row" data-date="${esc(c.date)}"><b>${fmtDateTime(c.date)}</b>
       <span class="muted">${c.refusee ? '<span class="chip">Refusée au contrôle</span> ' : ''}${plural(c.equipements, 'équipement')}, ${plural(c.prises, 'prise')}${Number.isFinite(c.modifiee) ? ` — dernière modification le ${fmtDateTime(c.modifiee)}` : ''}</span>
       <div class="row" style="gap:4px;justify-content:flex-end"><button class="btn sm icon" data-act="copie-telecharger" data-tip="Télécharger">${ico('download')}</button><button class="btn sm" data-act="copie-restaurer">Restaurer</button></div></div>`).join('')
     || '<div class="empty">Aucune copie pour l\'instant : la première sera faite à la prochaine ouverture de la page.</div>';

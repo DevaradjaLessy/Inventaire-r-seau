@@ -45,7 +45,8 @@ function lireJson(req, maxOctets) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) { req.resume(); return ko(new ErreurHttp(415, 'Type de contenu attendu : application/json.')); }
     const morceaux = []; let taille = 0, trop = false;
     req.on('data', c => { taille += c.length; if (taille > maxOctets) trop = true; else morceaux.push(c); });
-    req.on('error', ko);
+    // Une requête coupée en cours d'envoi n'est pas une panne du serveur : refus ordinaire, sans trace « Erreur interne » au journal
+    req.on('error', () => ko(new ErreurHttp(400, 'Requête interrompue avant la fin de son envoi.')));
     req.on('end', () => {
       if (trop) return ko(new ErreurHttp(413, `Corps de requête trop volumineux (${Math.round(maxOctets / 1048576)} Mo au plus).`));
       try { const v = JSON.parse(Buffer.concat(morceaux).toString('utf8')); if (!v || typeof v !== 'object') throw new Error(); ok(v); } catch { ko(new ErreurHttp(400, 'Corps de requête illisible : JSON attendu.')); }

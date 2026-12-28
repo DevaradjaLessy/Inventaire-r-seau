@@ -44,12 +44,14 @@ const GROUPE = { kind: 'parmi:PORT_KIND', count: 'int', speed: 'num', poe: 'bool
 const lire = (o, chemin) => chemin.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 const absent = v => v === null || v === undefined;
 const nombre = v => typeof v === 'number' && Number.isFinite(v);
+/* Même limite que le serveur (schema.js) : un nombre tient dans la plage des entiers exacts, 2^53. Au-delà, la base du serveur ne sait plus le rendre. */
+const dansLimites = v => nombre(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
 /* Renvoie ce qui ne va pas dans la valeur, ou '' si elle convient. existe(collections, id) dit si la référence mène quelque part.
-   ancienne : la valeur vient d'une base déjà enregistrée (serveur ou navigateur). Deux règles resserrées depuis (couleur, type de câble)
+   ancienne : la valeur vient d'une base déjà enregistrée (serveur ou navigateur). Les règles resserrées depuis (couleur, type de câble, limite des nombres)
    gardent alors leur ancienne forme : une valeur écrite par une version précédente ne doit jamais faire refuser toute la base à l'ouverture.
    Elles restent inoffensives à l'affichage ; la règle stricte s'applique à tout ce qui entre (fichier importé, saisie). */
 function defaut(v, type, existe, ancienne = false) {
-  const [t, cible] = type.split(':');
+  const [t, cible] = type.split(':'), bon = ancienne ? nombre : dansLimites;
   switch (t) {
     case 'id': case 'vlan': return '';   // contrôlés à part, avec l'unicité
     case 'ref': return typeof v === 'string' && ID.test(v) ? (existe(cible.split('|'), v) ? '' : 'référence vers un élément absent') : 'référence manquante ou invalide';
@@ -57,11 +59,11 @@ function defaut(v, type, existe, ancienne = false) {
     case 'lien?': return absent(v) || v === '' || (typeof v === 'string' && ID.test(v)) ? '' : 'identifiant invalide';
     case 'txt': return absent(v) || typeof v === 'string' ? '' : 'texte attendu';
     case 'txt!': return typeof v === 'string' && v.trim() ? '' : 'texte manquant';
-    case 'num': return absent(v) || nombre(v) ? '' : 'nombre attendu';
-    case 'num!': return nombre(v) ? '' : 'nombre attendu';
-    case 'pos': return nombre(v) && v > 0 ? '' : 'nombre positif attendu';
-    case 'int': return absent(v) || Number.isInteger(v) ? '' : 'nombre entier attendu';
-    case 'entpos': return Number.isInteger(v) && v > 0 ? '' : 'nombre entier positif attendu';
+    case 'num': return absent(v) || bon(v) ? '' : 'nombre attendu';
+    case 'num!': return bon(v) ? '' : 'nombre attendu';
+    case 'pos': return bon(v) && v > 0 ? '' : 'nombre positif attendu';
+    case 'int': return absent(v) || (Number.isInteger(v) && bon(v)) ? '' : 'nombre entier attendu';
+    case 'entpos': return Number.isInteger(v) && bon(v) && v > 0 ? '' : 'nombre entier positif attendu';
     case 'bool': return absent(v) || typeof v === 'boolean' ? '' : 'vrai ou faux attendu';
     case 'objet': return absent(v) || (typeof v === 'object' && !Array.isArray(v)) ? '' : 'objet attendu';
     case 'objet!': return v && typeof v === 'object' && !Array.isArray(v) ? '' : 'objet attendu';

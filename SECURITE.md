@@ -307,6 +307,18 @@ Les points de la section 11.2 (quatre d'entre eux sont corrigés ci-dessus et en
 | 71 | **Interface : valeurs non contrôlées.** Réglages de supervision relus du navigateur sans contrôle de type, et intervalle inséré sans `esc()` ; valeur réservée du langage (`constructor`) prise pour un type de pièce, un état ou un gabarit connu ; type de câble libre, qui cassait la vue 3D en démonstration ; compteur d'identifiants non contrôlé à l'import ; couleur admise sous des formes qui ne sont pas des couleurs. | Faible | Réglages repris champ par champ ; tables de constantes sans propriétés héritées ; type de câble en liste fermée et couleur `#rrggbb` ou `#rgb`, des deux côtés ; compteur contrôlé. Une base déjà enregistrée garde l'ancienne tolérance : elle n'est jamais refusée pour une valeur admise auparavant. |
 | 72 | **Node.js : version de sécurité du 7 décembre 2026 non exigée.** | Moyen | Minimum relevé à 26.15.0 ; image Docker au condensat de la 26.15.1. |
 
+Le passage du 27 décembre, premier sur la version 0.20.2, a relevé sept défauts de plus, corrigés dans la version 0.20.3 :
+
+| # | Défaut | Gravité | Correction |
+|---|---|---|---|
+| 73 | **Un nombre entier démesuré rendait une table illisible pour tous.** Le contrôle « nombre entier » acceptait 2^60 ; la base le rangeait, puis toute lecture de la table échouait. Un technicien suffisait ; la ligne ne se corrigeait plus par l'API. | Moyen | Tout nombre doit tenir dans la plage des entiers exacts (2^53), au serveur comme à l'import. Un essai écrit une valeur démesurée dans chaque champ numérique de chaque collection : elle est refusée, ou la base se relit. |
+| 74 | **Le durcissement n° 63 bornait chaque texte, pas leur nombre.** Sur 64 ou 200 caractères choisis pour cela, les analyses restaient coûteuses ; répétées par dizaines de milliers dans une réponse, elles occupaient encore le serveur plusieurs secondes (1,7 s mesurée pour 20 000 débits). | Moyen | Analyses en un seul passage sur le texte, sans retour en arrière ; plafond de 20 000 équipements par réponse et de 4 096 ports par équipement. |
+| 75 | **Contrôle d'adresse IP coûteux, refait à chaque lecture de l'état.** La fusion des sources était recalculée à chaque demande de la page. | Moyen | Longueur contrôlée avant l'expression ; fusion calculée une fois par relevé. |
+| 76 | **Type de source au nom réservé** (`constructor`) accepté par le contrôle des réglages. Le fichier est écrit par l'administrateur : écart à la règle, sans risque. | Faible | `Object.hasOwn`. |
+| 77 | **Dernier administrateur retiré par deux demandes simultanées.** Le contrôle précédait le calcul de l'empreinte du mot de passe. Il fallait déjà être administrateur. | Faible | Le calcul se fait d'abord ; contrôles et écritures viennent ensuite d'un seul trait. |
+| 78 | **Opérations de compte hors transaction** : mot de passe, sessions et ligne d'audit étaient des écritures séparées. | Faible | Une transaction par opération ; un essai simule une panne au milieu et vérifie que rien n'a changé. |
+| 79 | **Requête coupée en cours d'envoi : « Erreur interne » au journal**, sans session. De quoi le remplir de fausses pannes. | Faible | Refus `400`, sans trace de panne. |
+
 ### 13.2 Ce qui reste ouvert
 
 Les points des sections 11.2 et 12.2, inchangés.

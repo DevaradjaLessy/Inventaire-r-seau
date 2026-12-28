@@ -17,7 +17,7 @@ function creerDepot(pilote, versionSchema) {
   const revision = () => +(meta('revision') || 0);
   // Object.hasOwn : « constructor » ou « toString » existent sur tout objet du langage sans être des collections
   const spec = c => { if (typeof c !== 'string' || !Object.hasOwn(COLLECTIONS, c)) throw new ErreurMetier('invalide', `Collection inconnue : « ${String(c).slice(0, 40)} ».`); return COLLECTIONS[c]; };
-  const cleValide = (c, cle) => { if (c === 'vlans' ? !Number.isInteger(cle) : typeof cle !== 'string' || !ID.test(cle)) throw new ErreurMetier('invalide', `${c} : identifiant invalide.`); return cle; };
+  const cleValide = (c, cle) => { if (c === 'vlans' ? !Number.isSafeInteger(cle) : typeof cle !== 'string' || !ID.test(cle)) throw new ErreurMetier('invalide', `${c} : identifiant invalide.`); return cle; };
   const comptes = creerComptes(p);
   /* Ligne d'audit d'un changement. ctx : { utilisateur: { id, identifiant }, ip } */
   const tracer = (ctx, action, collection, cle, libelle, avant, apres, lot) => comptes.ajouterAudit({ date: Date.now(), utilisateur_id: ctx?.utilisateur?.id || null, identifiant: ctx?.utilisateur?.identifiant || '', action, collection, cle: String(cle), libelle, avant, apres, lot, ip: ctx?.ip || '' });

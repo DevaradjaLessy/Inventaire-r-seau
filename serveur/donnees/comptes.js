@@ -9,6 +9,8 @@ const objet = t => (t === null ? null : JSON.parse(t));
 function creerComptes(p) {
   const ecrire = fn => { try { return fn(); } catch (e) { if (e instanceof ErreurMetier) throw e; throw traduire(e) || e; } };
   return {
+    /* Plusieurs écritures en une seule transaction : toutes, ou aucune. La fonction ne doit rien attendre (pas de « await ») */
+    ensemble: fn => p.transaction(fn),
     nombre: () => p.un('SELECT COUNT(*) AS n FROM utilisateurs').n,
     nombreAdministrateurs: () => p.un('SELECT COUNT(*) AS n FROM utilisateurs WHERE role = \'administrateur\' AND actif = 1').n,
     parIdentifiant: identifiant => p.un('SELECT * FROM utilisateurs WHERE identifiant = ? COLLATE NOCASE', [String(identifiant)]),

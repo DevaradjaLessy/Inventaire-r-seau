@@ -659,6 +659,64 @@ test('Réglages : un secret mal écrit n\'est jamais recopié dans le message d\
   // Une valeur qui n'est pas un secret reste citée : c'est elle qui aide à corriger la faute
   assert.match(message({ type: 'snmp', community: 'public', timeoutMs: '4s', devices: [{ ip: '192.0.2.10' }] }), /« timeoutMs » \("4s"\)/);
 });
+/* --- Maintenance du 27 décembre 2026 : le durcissement précédent bornait chaque texte, pas leur nombre --- */
+test('Sources : des milliers de textes piégés dans une seule réponse ne figent pas le relevé', async () => {
+  const zabbix = require('../sources/zabbix'), N = 20000;
+  const rapide = async (quoi, limite, fn) => { const ms = await duree(fn); assert.ok(ms < limite, `${quoi} : ${ms} ms (limite ${limite})`); };
+  // Chaque analyse doit rester proportionnelle à la longueur du texte : sinon 64 ou 200 caractères, répétés par milliers, suffisent
+  await rapide('20 000 débits', 600, () => { for (let i = 0; i < N; i++) prtg.debit(' '.repeat(64)); });
+  await rapide('20 000 débits, chiffres', 600, () => { for (let i = 0; i < N; i++) prtg.debit('1 '.repeat(32)); });
+  await rapide('20 000 noms de capteur', 600, () => { for (let i = 0; i < N; i++) prtg.interfaceDe({ sensor: 'x' + ' '.repeat(198) + 'y' }); });
+  await rapide('20 000 noms d\'élément Zabbix', 600, () => { for (let i = 0; i < N; i++) zabbix.interfaceDe({ name: 'Interface ' + 'a('.repeat(145) }); });
+  // Mêmes résultats qu'avant sur des valeurs réelles
+  for (const [texte, attendu] of [['1 234 kbit/s', 1.234], ['2,5 Gbit/s', 2500], ['12.5 Mbit/s', 12.5], ['1,234 kbit/s', 1.234], ['0 kbit/s', 0], ['987 bit/s', 0.001], ['Débit : 3 Mbit/s', 3], ['2 msec', null], ['kbit/s', null], ['', null], [null, null]]) assert.strictEqual(prtg.debit(texte), attendu, `débit « ${texte} »`);
+  for (const [nom, attendu] of [['(001) GigabitEthernet1/0/1 Traffic', 'GigabitEthernet1/0/1'], ['ge-0/0/1 Trafic', 'ge-0/0/1'], ['(12)  Port 3   TRAFFIC', 'Port 3'], ['Traffic', null], ['Ping', null], ['(001) Traffic', null]]) assert.strictEqual(prtg.interfaceDe({ sensor: nom, type: 'x' }), attendu, `capteur « ${nom} »`);
+  assert.strictEqual(prtg.interfaceDe({ sensor: '(003) Gi1/0/3', type: 'SNMP Traffic' }), 'Gi1/0/3');
+  for (const [nom, attendu] of [['Interface ge-0/0/1(uplink): Bits received', 'ge-0/0/1'], ['Interface eth0(): Speed', 'eth0'], ['Interface Vlan(1)(desc): x', 'Vlan'], ['Interface eth0: Speed', null], ['Interface (x): y', null], ['Autre chose', null]]) assert.strictEqual(zabbix.interfaceDe({ name: nom }), attendu, `élément « ${nom} »`);
+  // Relevé complet : 5 000 équipements dont le message est fait de 2 000 débuts de balise (1,4 ms chacun auparavant, soit 7 s)
+  const corps = { devices: JSON.stringify({ devices: Array.from({ length: 5000 }, (_, i) => ({ objid: i + 1, device: 'SW-' + i, host: '192.0.2.1', status_raw: 5, message_raw: '<'.repeat(2000) })) }), sensors: JSON.stringify({ sensors: [] }) };
+  const srv = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(corps[new URL(req.url, 'http://x').searchParams.get('content')]); });
+  await new Promise(ok => srv.listen(18915, '127.0.0.1', ok));
+  try { let devs; await rapide('relevé PRTG de 5 000 messages piégés', 2500, async () => { devs = await prtg({ type: 'prtg', url: 'http://127.0.0.1:18915', apiToken: 'cle-de-test' }).relever(); }); assert.strictEqual(devs.length, 5000); }
+  finally { srv.close(); }
+  assert.strictEqual((await (async () => { const s2 = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(new URL(req.url, 'http://x').searchParams.get('content') === 'devices' ? { devices: [{ objid: 1, device: 'SW', host: '192.0.2.2', status_raw: 5, message_raw: 'Erreur <b>grave</b> sur <a href="x">le lien</a>, 3 < 5' }] } : { sensors: [] })); }); await new Promise(ok => s2.listen(18916, '127.0.0.1', ok)); try { return (await prtg({ type: 'prtg', url: 'http://127.0.0.1:18916', apiToken: 'c' }).relever())[0].message; } finally { s2.close(); } })()), 'Erreur grave sur le lien, 3 < 5', 'les balises sont retirées comme avant');
+});
+test('Fusion : une adresse piégée ne coûte pas plus cher qu\'un nom ordinaire, et l\'état n\'est calculé qu\'une fois par relevé', async () => {
+  // Le contrôle « est-ce une adresse IP ? » mettait un temps démesuré sur 255 caractères choisis, et la fusion était refaite à chaque lecture de l'état
+  const N = 30000, liste = ip => Array.from({ length: N }, (_, i) => ({ ip: ip(i), hostname: 'h' + i, state: 'up', ports: [] }));
+  const temoin = await duree(() => fusionner([liste(i => 'nom-ordinaire-' + i + '.exemple.interne' + 'x'.repeat(200))], ['a']));
+  const piege = await duree(() => fusionner([liste(i => ':'.repeat(250) + 'g' + i)], ['a']));
+  assert.ok(piege < 4 * temoin + 200, `adresses piégées : ${piege} ms, noms ordinaires : ${temoin} ms`);
+  // Les vraies adresses sont toujours reconnues, les noms DNS toujours pris comme noms
+  const f = fusionner([[{ ip: '192.0.2.7', hostname: 'a' }, { ip: '2001:db8::1', hostname: 'b' }, { ip: 'fe80::1%eth0', hostname: 'c' }, { ip: 'sw-d.exemple.interne', hostname: '' }]], ['s']);
+  assert.deepStrictEqual(f.map(d => [d.ip, d.hostname]), [['192.0.2.7', 'a'], ['2001:db8::1', 'b'], ['', 'c'], ['', 'sw-d.exemple.interne']]);
+  // L'état fusionné : le même objet tant qu'aucun relevé n'a eu lieu, un nouveau après
+  const { creerReleveur } = require('../lib/releveur');
+  let n = 0;
+  const r = creerReleveur([{ type: 'essai' }], () => {}, { fabriques: { essai: () => ({ nom: 'essai', relever: async () => [{ ip: '10.0.0.' + (++n), hostname: 'SW', state: 'up', ports: [] }] }) } });
+  await r.relever();
+  const e1 = r.etat(), e1bis = r.etat();
+  assert.strictEqual(e1.devices, e1bis.devices, 'pas de second calcul entre deux relevés');
+  assert.strictEqual(e1.devices[0].ip, '10.0.0.1');
+  await r.relever();
+  const e2 = r.etat();
+  assert.notStrictEqual(e2.devices, e1.devices); assert.strictEqual(e2.devices[0].ip, '10.0.0.2'); assert.ok(e2.ts >= e1.ts);
+});
+test('Releveur : un type de source au nom réservé du langage est refusé ; une réponse de plus de 20 000 équipements aussi', async () => {
+  const { creerReleveur } = require('../lib/releveur');
+  for (const type of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.throws(() => creerReleveur([{ type }], () => {}), e => { assert.match(e.message, /Source n° 1 : type « .* » inconnu/); return true; }, `type « ${type} »`);
+    assert.throws(() => creerReleveur([{ type }], () => {}, { fabriques: { essai: () => ({ nom: 'essai', relever: async () => [] }) } }), /inconnu/, `type « ${type} », avec des sources d'essai`);
+  }
+  // Une source qui renvoie une liste démesurée est mise en erreur pour ce relevé, sans emporter les autres
+  const lignes = [], r = creerReleveur([{ type: 'enorme' }, { type: 'normale' }], l => lignes.push(l), { fabriques: {
+    enorme: () => ({ nom: 'enorme', relever: async () => Array.from({ length: 20001 }, (_, i) => ({ ip: '10.1.' + (i >> 8) + '.' + (i & 255), hostname: 'x' + i, state: 'up', ports: [] })) }),
+    normale: () => ({ nom: 'normale', relever: async () => [{ ip: '10.9.9.9', hostname: 'SW', state: 'up', ports: [] }] }) } });
+  await r.relever();
+  const etat = r.etat();
+  assert.deepStrictEqual(etat.sources.map(s => [s.nom, s.ok]), [['enorme', false], ['normale', true]]);
+  assert.match(etat.sources[0].erreur, /20 ?000 équipements/); assert.strictEqual(etat.devices.length, 1);
+});
 test('Relais : API en lecture seule, jeton et CORS', async () => {
   const r = demarrer({ port: 18787, webRoot: require('path').join(__dirname, '..', '..'), token: 'secret-test', corsOrigins: ['http://netcarto.test'], sources: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] }, () => {});
   await r.pret;

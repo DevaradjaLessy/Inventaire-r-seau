@@ -25,9 +25,12 @@ const CHAMPS = [[/^net\.if\.status\[/, 'oper'], [/^net\.if\.speed\[/, 'vitesse']
 function interfaceDe(item) {
   const tag = (item.tags || []).find(t => t.tag === 'interface' && t.value);
   if (tag) return borne(tag.value, 200) || null;
-  // Nom coupé avant l'analyse : voir « borne » (lib/contrat.js)
-  const m = /^Interface (.+?)\(.*?\):/.exec(borne(item.name, 300));
-  return m ? m[1].trim() : null;
+  // « Interface eth0(description): … » : le nom va jusqu'à la première parenthèse, s'il existe plus loin un « ): ». Lu sans expression
+  // régulière, en un seul passage (voir sources/prtg.js).
+  const nom = borne(item.name, 300);
+  if (!nom.startsWith('Interface ')) return null;
+  const ouvre = nom.indexOf('(', 11), ferme = ouvre < 0 ? -1 : nom.indexOf('):', ouvre + 1);
+  return ferme < 0 ? null : nom.slice(10, ouvre).trim() || null;
 }
 const mbps = v => (v === undefined || v === null || v === '' || !Number.isFinite(+v) ? null : +(+v / 1e6).toFixed(3));
 

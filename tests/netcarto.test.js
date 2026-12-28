@@ -2081,19 +2081,21 @@ test('Durcissement : réglages piégés dans le navigateur, valeurs réservées 
   const refus = await page.evaluate(() => {
     const base = () => JSON.parse(JSON.stringify(NetCarto.Store.db)), v = f => { const d = base(); f(d); return NetCarto.Store.validate(d); };
     return { bon: v(() => {}), cable: v(d => { d.cables[0].type = 'x'; }), cable2: v(d => { d.cables[0].type = 'constructor'; }), couleur5: v(d => { d.vlans[0].color = '#12345'; }), couleur3: v(d => { d.vlans[0].color = '#abc'; }),
+      entier: v(d => { d.ports[0].idx = 2 ** 60; }), grand: v(d => { d.cables[0].length = 1e300; }), limite: v(d => { d.cables[0].length = 9007199254740991; }),
       seqTexte: v(d => { d.meta.seq = 'abc'; }), seqNegatif: v(d => { d.meta.seq = -1; }), seqDecimal: v(d => { d.meta.seq = 1.5; }), seqObjet: v(d => { d.meta.seq = {}; }),
       seqAbsent: (() => { const d = base(); delete d.meta.seq; return [NetCarto.Store.validate(d), d.meta.seq]; })() };
   });
   assert.strictEqual(refus.bon, null); assert.strictEqual(refus.couleur3, null);
-  for (const k of ['cable', 'cable2', 'couleur5', 'seqTexte', 'seqNegatif', 'seqDecimal', 'seqObjet']) assert.ok(refus[k], `${k} doit être refusé`);
+  for (const k of ['cable', 'cable2', 'couleur5', 'entier', 'grand', 'seqTexte', 'seqNegatif', 'seqDecimal', 'seqObjet']) assert.ok(refus[k], `${k} doit être refusé`);
+  assert.strictEqual(refus.limite, null, 'le plus grand nombre exact est admis');
   assert.match(refus.cable, /câble|cables/i); assert.match(refus.seqTexte, /compteur d'identifiants/);
   assert.deepStrictEqual(refus.seqAbsent, [null, 0], 'un fichier ancien, sans compteur, repart de zéro');
   // Une base déjà enregistrée (relue du navigateur ou du serveur) ne doit jamais être refusée pour une valeur admise par une version précédente
   const anciennes = await page.evaluate(() => {
     const v = f => { const d = JSON.parse(JSON.stringify(NetCarto.Store.db)); f(d); return [NetCarto.Store.validate(d, { anciens: true }), d.meta.seq]; };
-    return { couleur: v(d => { d.vlans[0].color = '#12345678'; })[0], cable: v(d => { d.cables[0].type = 'ancien-type'; })[0], seq: v(d => { d.meta.seq = 'abc'; }), script: v(d => { d.vlans[0].color = 'red"><img src=x>'; })[0] };
+    return { nombre: v(d => { d.cables[0].length = 1e300; })[0], couleur: v(d => { d.vlans[0].color = '#12345678'; })[0], cable: v(d => { d.cables[0].type = 'ancien-type'; })[0], seq: v(d => { d.meta.seq = 'abc'; }), script: v(d => { d.vlans[0].color = 'red"><img src=x>'; })[0] };
   });
-  assert.strictEqual(anciennes.couleur, null); assert.strictEqual(anciennes.cable, null);
+  assert.strictEqual(anciennes.couleur, null); assert.strictEqual(anciennes.cable, null); assert.strictEqual(anciennes.nombre, null);
   assert.strictEqual(anciennes.seq[0], null); assert.ok(Number.isSafeInteger(anciennes.seq[1]) && anciennes.seq[1] > 1e12, 'compteur abîmé réparé');
   assert.ok(anciennes.script, 'la tolérance ne va pas jusqu\'à une valeur qui sortirait d\'un attribut');
   // Après un import, un objet créé reçoit un identifiant bien formé

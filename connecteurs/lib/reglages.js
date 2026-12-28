@@ -41,8 +41,9 @@ function controler(o, table, ou) {
 /* Contrôle une source. Lève une erreur en clair à la première faute. */
 function controlerSource(c, rang) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`Source n° ${rang} : un objet est attendu ({ type, … }), reçu une valeur de type ${c === null || c === undefined ? 'vide' : genre(c)}.`);
-  const table = CLES[c.type];
-  if (!table) throw new Error(`Source n° ${rang} : type « ${c.type} » inconnu (attendu : ${Object.keys(CLES).join(', ')}).`);
+  // Object.hasOwn : « constructor » ou « toString » existent sur tout objet sans être des types de source
+  const table = typeof c.type === 'string' && Object.hasOwn(CLES, c.type) ? CLES[c.type] : null;
+  if (!table) throw new Error(`Source n° ${rang} : type « ${String(c.type).slice(0, 40)} » inconnu (attendu : ${Object.keys(CLES).join(', ')}).`);
   const ou = `Source n° ${rang} (${c.type})`;
   controler(c, { ...COMMUNES, ...table }, ou);
   if (c.type === 'prtg' && !c.apiToken && !(c.username && c.passhash)) throw new Error(`${ou} : donnez « apiToken », ou bien « username » et « passhash ».`);

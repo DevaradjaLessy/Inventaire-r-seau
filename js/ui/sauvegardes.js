@@ -1,4 +1,5 @@
 /* Mode serveur — rubrique « Sauvegardes » de la page d'administration : liste, sauvegarde immédiate, téléchargement, restauration. */
+import { sansHeritage } from '../config.js';
 import { $, esc, fmtDateTime, plural } from '../utils.js';
 import { ico } from '../icones.js';
 import { Store } from '../store.js';
@@ -6,6 +7,7 @@ import { Sync } from '../sync.js';
 import { Actions, Modal, toast } from './socle.js';
 
 const MOTIFS = { auto: 'Automatique', manuelle: 'Manuelle', 'avant-restauration': 'Avant restauration' };
+sansHeritage(MOTIFS);
 const motif = m => MOTIFS[m] || (m.startsWith('avant-migration') ? 'Avant mise à jour' : m);
 const taille = n => (n > 1048576 ? `${(n / 1048576).toFixed(1)} Mo` : `${Math.ceil(n / 1024)} Ko`);
 const erreur = e => toast(e.message, 'err');

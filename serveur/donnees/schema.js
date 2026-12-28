@@ -44,6 +44,9 @@ const RESSOURCES = { sites: 'sites', batiments: 'buildings', etages: 'floors', p
 
 const lire = (o, chemin) => chemin.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 function ecrire(o, chemin, v) { const ks = chemin.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = x[k] || (x[k] = {}); x[ks.at(-1)] = v; }
+/* Un nombre de la base tient dans la plage des entiers exacts de JavaScript (2^53). Au-delà, la base le range mais ne sait plus le rendre :
+   toute lecture de la table échoue, pour tout le monde. Aucune grandeur de l'inventaire n'approche cette limite. */
+const nombre = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= Number.MAX_SAFE_INTEGER;
 const refus = (ou, prop, quoi) => new ErreurMetier('invalide', `${ou} : ${quoi} pour « ${prop} ».`);
 
 const court = (v, prop, ou) => { if (v.length > TEXTE_MAX) throw refus(ou, prop, `texte trop long (${TEXTE_MAX} caractères au plus)`); return v; };
@@ -64,10 +67,10 @@ function versColonne(v, type, prop, ou) {
     case 'coul': if (vide || v === '') return ''; if (typeof v !== 'string' || !COULEUR.test(v)) throw refus(ou, prop, 'couleur attendue au format #rrggbb'); return v;
     case 'img': if (vide || v === '') return ''; if (typeof v !== 'string' || !IMAGE.test(v) || v.length > IMAGE_MAX) throw refus(ou, prop, 'image intégrée attendue (PNG, JPEG, WebP, GIF ou SVG, 8 Mo au plus)'); return v;
     case 'date': if (vide || v === '') return ''; if (typeof v !== 'string' || !DATE.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw refus(ou, prop, 'date attendue au format AAAA-MM-JJ'); return v;
-    case 'num': if (typeof v !== 'number' || !Number.isFinite(v)) throw refus(ou, prop, 'nombre attendu'); return v;
-    case 'num?': if (vide) return null; if (typeof v !== 'number' || !Number.isFinite(v)) throw refus(ou, prop, 'nombre attendu'); return v;
-    case 'int': if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
-    case 'int?': if (vide) return null; if (!Number.isInteger(v)) throw refus(ou, prop, 'nombre entier attendu'); return v;
+    case 'num': if (!nombre(v)) throw refus(ou, prop, 'nombre attendu (dans les limites admises)'); return v;
+    case 'num?': if (vide) return null; if (!nombre(v)) throw refus(ou, prop, 'nombre attendu (dans les limites admises)'); return v;
+    case 'int': if (!Number.isSafeInteger(v)) throw refus(ou, prop, 'nombre entier attendu (dans les limites admises)'); return v;
+    case 'int?': if (vide) return null; if (!Number.isSafeInteger(v)) throw refus(ou, prop, 'nombre entier attendu (dans les limites admises)'); return v;
     case 'bool': if (typeof v !== 'boolean') throw refus(ou, prop, 'vrai ou faux attendu'); return v ? 1 : 0;
     case 'objet': { if (vide || typeof v !== 'object' || Array.isArray(v)) throw refus(ou, prop, 'objet attendu'); const j = JSON.stringify(v); if (j.length > TEXTE_MAX) throw refus(ou, prop, `objet trop volumineux (${TEXTE_MAX} caractères au plus)`); return j; }
     case 'textes': if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || x.length > 100)) throw refus(ou, prop, 'liste de textes attendue'); return JSON.stringify(v);

@@ -12,6 +12,7 @@
 'use strict';
 
 const STATES = ['up', 'warning', 'down', 'unknown'];
+const PORTS_MAX = 4096;   // ports gardés par équipement ; aucun châssis réel n'en approche
 const STATUSES = ['up', 'down', 'disabled', 'error'];
 const GRAVITE = { unknown: 0, up: 1, warning: 2, down: 3 };
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -35,9 +36,12 @@ function port(p) {
 function equipement(d) {
   // Une source peut renvoyer n'importe quoi : tout ce qui n'a pas la forme attendue devient une valeur vide, sans lever d'erreur
   const texte = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : '');
-  return { ip: texte(d.ip, 255), hostname: texte(d.hostname, 255), state: STATES.includes(d.state) ? d.state : 'unknown', message: texte(d.message, 500), ports: (Array.isArray(d.ports) ? d.ports : []).filter(p => p && typeof p === 'object' && typeof p.name === 'string' && p.name).map(port) };
+  return { ip: texte(d.ip, 255), hostname: texte(d.hostname, 255), state: STATES.includes(d.state) ? d.state : 'unknown', message: texte(d.message, 500), ports: (Array.isArray(d.ports) ? d.ports.slice(0, PORTS_MAX) : []).filter(p => p && typeof p === 'object' && typeof p.name === 'string' && p.name).map(port) };
 }
 const EST_IP = /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]*:[0-9a-f:.]+$/i;
+/* Une adresse fait 45 caractères au plus (IPv6). La longueur est contrôlée d'abord : l'expression ci-dessus met un temps démesuré
+   sur 255 caractères choisis pour cela, et elle est appliquée à chaque équipement de chaque source. */
+const estIp = s => s.length <= 45 && EST_IP.test(s);
 /* Nom d'interface ramené à une forme courte et comparable : « GigabitEthernet1/0/1 » et « Gi1/0/1 » désignent le même port.
    Les noms Junos (« ge-0/0/1 »), Aruba (« 1/1/1 ») et autres sont déjà courts : seule la casse est ignorée.
    La même règle existe dans l'interface (normIf, js/services/mesures.js) : les deux doivent rester d'accord. */
@@ -65,7 +69,7 @@ function fusionner(listes, noms = []) {
       const d = equipement(brut);
       // Un « ip » qui n'est pas une adresse est un nom DNS : il sert de nom d'hôte de rechange
       let dns = '';
-      if (d.ip && !EST_IP.test(d.ip)) { dns = d.ip; d.ip = ''; }
+      if (d.ip && !estIp(d.ip)) { dns = d.ip; d.ip = ''; }
       const nomsHote = [...new Set([nomCourt(d.hostname), nomCourt(dns)].filter(Boolean))];
       if (!d.hostname.trim()) d.hostname = dns;
       if (!d.ip && !nomsHote.length) continue;

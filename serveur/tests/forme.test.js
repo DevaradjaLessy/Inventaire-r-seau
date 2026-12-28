@@ -15,7 +15,7 @@ const cleDe = c => (c === 'stock' ? 'catalogId' : 'id');
 const copie = o => JSON.parse(JSON.stringify(o));
 function poser(o, chemin, v) { const ks = chemin.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = x[k] || (x[k] = {}); if (v === undefined) delete x[ks.at(-1)]; else x[ks.at(-1)] = v; }
 /* Valeurs d'essai : de tout, y compris ce qu'un fichier piégé contiendrait */
-const VALEURS = [undefined, null, '', ' ', 'x', '<img src=x onerror=1>', 'constructor', 'toString', '__proto__', 0, -1, 1.5, 5000, 1e308, '12', true, false, {}, [], ['a'], [1], { a: 1 }, { a: '<b>' },
+const VALEURS = [undefined, null, '', ' ', 'x', '<img src=x onerror=1>', 'constructor', 'toString', '__proto__', 0, -1, 1.5, 5000, 1e308, 2 ** 53, 2 ** 60, -(2 ** 60), '12', true, false, {}, [], ['a'], [1], { a: 1 }, { a: '<b>' },
   '#fff', '#12345g', 'data:image/png;base64,AAAA', 'https://exemple.invalid/a.png', '2026-01-15', '2026-02-31', 'active', 'up', 'rj45', 'access', 'data', 'planned', 'switch', 'add', 'cat6a'];
 
 test('Les deux tables décrivent les mêmes collections et les mêmes champs', async () => {

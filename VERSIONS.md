@@ -2,6 +2,24 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.20.3 — 28 décembre 2026
+
+Sept défauts relevés par la maintenance hebdomadaire du 27 décembre, chacun avec l'essai qui le rejoue. Aucune fonction ne change. Le schéma de la base ne change pas. Détail : `SECURITE.md`, section 13.
+
+**À savoir avant de mettre à jour**
+
+- Un nombre de l'inventaire tient désormais dans la plage des entiers exacts (2^53, environ neuf millions de milliards). Aucune grandeur réelle n'en approche. Une valeur plus grande est refusée à l'écriture et à l'import.
+- Une source de supervision qui renvoie plus de 20 000 équipements dans une seule réponse est mise en erreur pour ce relevé.
+
+**Corrigé**
+
+- Un nombre entier démesuré, accepté à l'écriture, rendait ensuite toute la table illisible : la page ne chargeait plus la base, pour personne.
+- Supervision : les analyses de texte (débit et message de PRTG, nom d'interface de PRTG et de Zabbix, contrôle d'une adresse IP) se font en un seul passage. La version précédente coupait chaque texte, mais une réponse en contient des milliers. La fusion des sources est calculée une fois par relevé, et non à chaque lecture de l'état.
+- Un type de source au nom réservé du langage (`constructor`…) passait le contrôle des réglages.
+- Comptes : deux demandes simultanées pouvaient retirer les deux derniers administrateurs. Chaque opération de compte (mot de passe, sessions, ligne d'audit) est maintenant faite entière ou pas du tout.
+- Une requête coupée en cours d'envoi écrivait « Erreur interne » au journal.
+- Interface : trois tables de libellés et un attribut alignés sur les règles du projet.
+
 ## 0.20.2 — 24 décembre 2026
 
 Durcissement : tous les défauts relevés par les maintenances hebdomadaires des 6, 13 et 20 décembre, et les mises à jour de composants qu'elles signalaient. Aucune fonction ne change. Le schéma de la base ne change pas. Détail : `SECURITE.md`, section 13.
