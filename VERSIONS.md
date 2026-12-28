@@ -2,6 +2,21 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.21.0 — 28 décembre 2026
+
+Un étage se décrit dans un fichier et s'importe. **Le schéma de la base passe au niveau 6.**
+
+**À savoir avant de mettre à jour**
+
+- La base est modifiée : une colonne s'ajoute aux étages (la hauteur sous plafond, facultative). Une sauvegarde « avant-migration » est faite automatiquement. Pour revenir à la version 0.20.3, il faut remettre cette sauvegarde : ce qui a été saisi depuis est perdu (`installation/README.md`, « Revenir à la version précédente »).
+
+**Ajouté**
+
+- **Importer un étage** (fiche d'un bâtiment ou d'un étage, dans la Cartographie) : un fichier JSON décrit l'étage, ses pièces, ses prises et la place de ses baies. Il s'écrit à la main, ou se fait écrire par une IA à partir d'un plan. Tout le fichier est contrôlé avant l'import, un aperçu dit ce qui sera créé et modifié, et l'import est une seule opération, annulable. Un étage déjà présent est mis à jour ; l'import ne supprime jamais rien.
+- **La règle du fichier**, affichée dans la fenêtre d'import et téléchargeable en Markdown, avec un exemple et une consigne à donner à une IA. Elle est produite par le code : un essai importe l'exemple qu'elle contient.
+- **Télécharger l'étage** (fiche d'un étage) : le même fichier, pour un étage existant, à modifier puis à réimporter.
+- Hauteur sous plafond d'un étage, facultative : dans le fichier d'étage et dans la fiche de l'étage.
+
 ## 0.20.3 — 28 décembre 2026
 
 Sept défauts relevés par la maintenance hebdomadaire du 27 décembre, chacun avec l'essai qui le rejoue. Aucune fonction ne change. Le schéma de la base ne change pas. Détail : `SECURITE.md`, section 13.

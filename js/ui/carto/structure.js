@@ -19,7 +19,7 @@ sansHeritage(KIND);
 function form(kind, e = {}, parent = null) {
   if (kind === 'site') return fld('Nom du site', 'name', e.name, 'autofocus') + fld('Code court', 'code', e.code, 'placeholder="SIEGE"') + `<div class="full">${fld('Adresse', 'address', e.address)}</div>`;
   if (kind === 'building') return fld('Nom du bâtiment', 'name', e.name, 'autofocus placeholder="Bâtiment A — Administration"') + fld('Code (une ou deux lettres)', 'code', e.code, 'maxlength="4" placeholder="A"');
-  if (kind === 'floor') return fld('Nom de l\'étage', 'name', e.name, 'autofocus placeholder="RDC, R+1…"') + fld('Niveau (0 = rez-de-chaussée)', 'level', e.level ?? 0, 'type="number" step="1"') + fld('Largeur (m)', 'width', e.width ?? 40, 'type="number" step="0.5" min="2"') + fld('Profondeur (m)', 'height', e.height ?? 22, 'type="number" step="0.5" min="2"');
+  if (kind === 'floor') return fld('Nom de l\'étage', 'name', e.name, 'autofocus placeholder="RDC, R+1…"') + fld('Niveau (0 = rez-de-chaussée)', 'level', e.level ?? 0, 'type="number" step="1"') + fld('Largeur (m)', 'width', e.width ?? 40, 'type="number" step="0.5" min="2"') + fld('Profondeur (m)', 'height', e.height ?? 22, 'type="number" step="0.5" min="2"') + fld('Hauteur sous plafond (m) — facultatif', 'ceiling', e.ceiling ?? '', 'type="number" step="0.05" min="2" max="20" placeholder="2,70"');
   const f = parent || byId(e.floorId);
   return fld('Nom de la pièce', 'name', e.name, 'autofocus') + `<label class="f"><span>Type</span><select name="type">${Object.entries(ROOM_TYPES).map(([k, v]) => opt(k, v.label, e.type || 'office')).join('')}</select></label>` +
     fld(`Position X (m) — 0 à ${f.width}`, 'x', e.x ?? 0, 'type="number" step="0.5" min="0"') + fld(`Position Y (m) — 0 à ${f.height}`, 'y', e.y ?? 0, 'type="number" step="0.5" min="0"') +
@@ -56,6 +56,8 @@ function structButtons(e) {
   const t = typeOf(e.id), child = { site: ['building', 'Ajouter un bâtiment'], building: ['floor', 'Ajouter un étage'], floor: ['room', 'Ajouter une pièce'] }[t];
   return `<div class="btns">${child ? `<button class="btn sm pri" data-act="st-add" data-kind="${child[0]}" data-parent="${e.id}">${ico('plus')}${child[1]}</button>` : ''}
     ${t === 'floor' ? `<button class="btn sm ${Carto.draw ? 'on' : ''}" data-act="plan-draw" data-tip="Dessiner une pièce|Tracez un rectangle à la souris sur le plan">${ico('room')}Dessiner</button>` : ''}
+    ${t === 'building' || t === 'floor' ? `<button class="btn sm" data-act="etage-import" data-tip="Importer un étage|Un fichier qui décrit l'étage (pièces, prises), écrit à la main ou par une IA à partir d'un plan. La fenêtre donne la règle du fichier.">${ico('upload')}Importer un étage</button>` : ''}
+    ${t === 'floor' ? `<button class="btn sm" data-act="etage-export" data-id="${e.id}" data-tip="Télécharger l'étage|Le même fichier que celui de l'import : à modifier, ou à faire améliorer, puis à réimporter">${ico('download')}Télécharger l'étage</button>` : ''}
     <button class="btn sm" data-act="dossier" data-id="${e.id}" data-tip="Dossier technique|Un seul document pour un prestataire : plan, prises, équipements, baies et brassage. À imprimer ou à enregistrer en PDF.">${ico('download')}Dossier</button>
     <button class="btn sm" data-act="st-edit" data-id="${e.id}">${ico('edit')}Modifier</button><button class="btn sm danger" data-act="st-del" data-id="${e.id}">${ico('trash')}Supprimer</button></div>`;
 }

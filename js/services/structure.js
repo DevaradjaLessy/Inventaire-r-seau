@@ -18,6 +18,8 @@ function emptyBase() {
 }
 const txt = (v, nom) => { const s = String(v ?? '').trim(); if (!s) throw new Error(`${nom} est obligatoire.`); return s; };
 const num = (v, nom, min, max) => { const n = +v; if (!Number.isFinite(n) || n < min || n > max) throw new Error(`${nom} : valeur attendue entre ${min} et ${max}.`); return +n.toFixed(2); };
+/* Hauteur sous plafond d'un étage : facultative. Vide, elle est retirée de l'étage. */
+const plafond = (e, v) => { if (v === undefined) return; if (v === '' || v === null) delete e.ceiling; else e.ceiling = num(v, 'La hauteur sous plafond', 2, 20); };
 const kids = id => { const I = Store.idx; return { site: I.bldBySite, building: I.floorsByBld, floor: I.roomsByFloor }[typeOf(id)]?.get(id) || []; };
 
 /* Deux pièces ne doivent pas se chevaucher (une tolérance de 5 cm évite les faux positifs sur les murs mitoyens) */
@@ -37,6 +39,7 @@ function addBuilding(siteId, v) {
 }
 function addFloor(buildingId, v) {
   const e = { buildingId, level: Math.round(num(v.level, 'Le niveau', -10, 200)), name: txt(v.name, 'Le nom de l\'étage'), width: num(v.width, 'La largeur', 2, 1000), height: num(v.height, 'La profondeur', 2, 1000), planImage: '' };
+  plafond(e, v.ceiling);
   if ((Store.idx.floorsByBld.get(buildingId) || []).some(f => f.level === e.level)) throw new Error(`Le niveau ${e.level} existe déjà dans ce bâtiment.`);
   return Store.commit('add', `Création de l'étage ${e.name} (${labelOf(buildingId)})`, db => { e.id = nextId(db, 'flr'); db.floors.push(e); return e.id; });
 }
@@ -63,7 +66,7 @@ function updateStructure(id, v) {
     const lost = [...(I.racksByRoom.get(id) || []), ...(I.devByRoom.get(id) || []), ...(I.outByRoom.get(id) || [])].find(o => !inside(o));
     if (lost) throw new Error(`${labelOf(lost.id)} se retrouverait hors de la pièce : déplacez-le d'abord.`);
   }
-  Store.commit('edit', `Modification de ${labelOf(id)}`, () => Object.assign(e, n), id);
+  Store.commit('edit', `Modification de ${labelOf(id)}`, () => { Object.assign(e, n); if (t === 'floor') plafond(e, v.ceiling); }, id);
 }
 /* Supprime un élément de structure, seulement s'il est vide */
 function deleteStructure(id) {

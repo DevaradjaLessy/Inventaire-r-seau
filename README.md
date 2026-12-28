@@ -96,6 +96,19 @@ C('cat-mon-switch', 'switch', 'Marque', 'Modèle 24P', 'REF-24P', 'switch', 'rac
 
 Préférez une image de moins de 2 Mo : elle est enregistrée dans la base locale.
 
+## Décrire un étage dans un fichier
+
+Plutôt que de créer les pièces une à une, un étage peut se décrire dans un fichier JSON : ses dimensions, ses pièces, ses prises murales et la place de ses baies. Le fichier s'écrit à la main, ou se fait écrire par une IA à partir d'un plan.
+
+1. Dans la Cartographie, sélectionnez le bâtiment ou l'étage, puis *Importer un étage*.
+2. La fenêtre affiche **la règle du fichier**. *Télécharger la règle (.md)* la donne en Markdown : c'est ce texte qu'on remet à une IA, avec le plan. *Télécharger un exemple* donne un fichier complet.
+3. Choisissez le fichier : NetCarto le contrôle en entier et montre ce qui sera créé ou modifié. Un fichier refusé n'est jamais importé à moitié.
+4. *Importer*. L'opération s'annule avec Ctrl+Z.
+
+Un étage déjà présent est mis à jour ; l'import ne supprime jamais rien. *Télécharger l'étage*, sur la fiche d'un étage, donne ce même fichier pour un étage existant : à modifier, puis à réimporter.
+
+NetCarto ne contient pas d'IA et n'appelle aucun service extérieur : l'IA travaille de son côté, NetCarto reçoit un fichier.
+
 ## Supervision en direct
 
 NetCarto peut afficher l'état **mesuré** des équipements et des ports à la place de l'état saisi : LEDs de la vue 3D, ports, plan, alertes. La base n'est pas modifiée ; la fiche d'un port montre les deux états et signale un écart.
@@ -136,6 +149,7 @@ js/catalogue.js       catalogue par défaut
 js/demo.js            jeu de données fictif
 js/store.js           état, annulation, sauvegarde
 js/forme.js           forme imposée à chaque donnée (contrôle d'un fichier importé)
+js/services/etage-fichier.js, regle-import.js   fichier « étage » : lecture, contrôle, téléchargement, et la règle affichée
 js/services/          logique métier (câblage, topologie, traçage, stock…)
 js/3d/                moteur 3D (Three.js)
 js/ui/                interface : socle, cartographie, inventaire, matériel, tableau de bord

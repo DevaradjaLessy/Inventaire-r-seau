@@ -2103,6 +2103,91 @@ test('Durcissement : réglages piégés dans le navigateur, valeurs réservées 
   assert.strictEqual(id, true);
 });
 
+/* --- Import et téléchargement d'un étage décrit dans un fichier --- */
+const fichierEtage = (page, contenu, nom = 'etage.json') => page.setInputFiles('#etage-file', { name: nom, mimeType: 'application/json', buffer: Buffer.from(typeof contenu === 'string' ? contenu : JSON.stringify(contenu)) });
+test('Import d\'un étage : la règle s\'affiche et se télécharge ; un fichier est contrôlé, montré, importé, puis annulé', async page => {
+  const bat = await page.evaluate(() => { const b = NetCarto.Store.db.buildings.find(x => x.code === 'A'); NetCarto.select(b.id); return b.id; });
+  await page.click('#detail [data-act=etage-import]'); await page.waitForSelector('.modal #etage-file');
+  // La règle est dans la fenêtre, lisible, et son bouton la donne en Markdown : le même texte
+  const affichee = await page.locator('#etage-regle-texte').textContent();
+  assert.match(affichee, /^# NetCarto — décrire un étage/); assert.match(affichee, /"format": "netcarto-etage"/); assert.match(affichee, /Consigne à donner à une IA/);
+  const [dlRegle] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=etage-regle]')]);
+  assert.strictEqual(dlRegle.suggestedFilename(), 'netcarto-regle-etage.md');
+  assert.strictEqual(fs.readFileSync(await dlRegle.path(), 'utf8'), affichee, 'la règle téléchargée est celle qui est affichée');
+  const [dlExemple] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=etage-exemple]')]);
+  const exemple = JSON.parse(fs.readFileSync(await dlExemple.path(), 'utf8'));
+  assert.deepStrictEqual([exemple.format, exemple.version, exemple.etage.batiment, exemple.pieces.length], ['netcarto-etage', 1, 'A', 6]);
+  // Tant qu'aucun fichier n'est accepté, rien ne s'importe
+  assert.strictEqual(await page.isDisabled('[data-act=modal-ok]'), true);
+  // Un fichier fautif est refusé en entier, avec l'élément en cause
+  await fichierEtage(page, { ...exemple, pieces: exemple.pieces.map((p, i) => (i === 1 ? { ...p, x: 4 } : p)) });
+  await page.waitForSelector('#etage-rapport .avert');
+  assert.match(await page.locator('#etage-rapport .avert').innerText(), /Fichier refusé.*« Bureau 302 » chevauche « Bureau 301 »/s);
+  assert.strictEqual(await page.isDisabled('[data-act=modal-ok]'), true);
+  // Un nom piégé reste un nom : il s'affiche, il ne s'exécute pas
+  await fichierEtage(page, { ...exemple, pieces: exemple.pieces.map((p, i) => (i === 0 ? { ...p, nom: '<img src=x onerror="window.__piege=1">' } : p)), prises: [] });
+  await page.waitForSelector('#etage-rapport .csv-l');
+  assert.strictEqual(await page.locator('#etage-rapport img').count(), 0); assert.match(await page.locator('#etage-rapport').innerText(), /<img src=x/);
+  // Le bon fichier : l'aperçu dit ce qui va être créé, puis l'import le fait
+  await fichierEtage(page, exemple);
+  await page.waitForFunction(() => /6 pièces créées/.test(document.querySelector('#etage-rapport')?.innerText || ''));
+  const apercu = await page.locator('#etage-rapport').innerText();
+  assert.match(apercu, /Étage créé · 24 × 12 m/); assert.match(apercu, /3 prises créées/);
+  const avant = await page.evaluate(() => { const d = NetCarto.Store.db; return [d.floors.length, d.rooms.length, d.outlets.length]; });
+  await page.click('[data-act=modal-ok]');
+  await page.waitForFunction(() => !document.querySelector('.modal') && NetCarto.Store.db.floors.some(f => f.level === 3));
+  const apres = await page.evaluate(b => { const d = NetCarto.Store.db, f = d.floors.find(x => x.buildingId === b && x.level === 3); return { n: [d.floors.length, d.rooms.length, d.outlets.length], etage: [f.name, f.width, f.height, f.ceiling], pieces: d.rooms.filter(r => r.floorId === f.id).length, id: f.id }; }, bat);
+  assert.deepStrictEqual(apres.n, [avant[0] + 1, avant[1] + 6, avant[2] + 3]); assert.deepStrictEqual(apres.etage, ['3e étage', 24, 12, 2.7]);
+  // L'étage importé est affiché : son plan montre les six pièces
+  await page.waitForSelector('svg.plan rect.room');
+  assert.strictEqual(await page.locator('svg.plan rect.room').count(), 6);
+  assert.strictEqual(await page.evaluate(() => window.__piege), undefined);
+  // Une seule opération : Ctrl+Z retire tout
+  await page.keyboard.press('Control+z');
+  assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db; return [d.floors.length, d.rooms.length, d.outlets.length]; }), avant);
+});
+test('Étage existant : il se télécharge au format de la règle, se modifie hors de NetCarto et se réimporte sans rien supprimer', async page => {
+  const etage = await page.evaluate(() => { const d = NetCarto.Store.db, f = d.floors.find(x => d.racks.some(k => d.rooms.find(r => r.id === k.roomId).floorId === x.id)); NetCarto.select(f.id); return { id: f.id, pieces: d.rooms.filter(r => r.floorId === f.id).length }; });
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#detail [data-act=etage-export]')]);
+  assert.match(dl.suggestedFilename(), /^netcarto-etage-[A-Z]+--?\d+\.json$/);
+  const f = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
+  assert.deepStrictEqual([f.format, f.version, f.pieces.length], ['netcarto-etage', 1, etage.pieces]);
+  assert.ok(f.prises.length && f.baies.length && !/"id"|room-|flr-/.test(JSON.stringify(f)));
+  // Réimporté tel quel : rien à faire, et le bouton d'import reste inactif
+  await page.click('#detail [data-act=etage-import]'); await page.waitForSelector('.modal #etage-file');
+  await fichierEtage(page, f);
+  await page.waitForFunction(() => /rien à importer/.test(document.querySelector('#etage-rapport')?.innerText || ''));
+  assert.strictEqual(await page.isDisabled('[data-act=modal-ok]'), true);
+  // Modifié : une pièce change de type, une prise se déplace, une pièce est retirée du fichier, la hauteur est donnée
+  const m = JSON.parse(JSON.stringify(f)), cible = m.pieces.find(p => m.prises.some(x => x.piece === p.nom)), prise = m.prises.find(x => x.piece === cible.nom);
+  const retiree = m.pieces.find(p => p !== cible && !m.prises.some(x => x.piece === p.nom) && !m.baies.some(x => x.piece === p.nom));
+  cible.type = cible.type === 'meeting' ? 'office' : 'meeting'; prise.x = +(cible.x + cible.largeur / 2).toFixed(2); prise.y = +(cible.y + cible.profondeur / 2).toFixed(2); m.etage.hauteur = 3;
+  if (retiree) m.pieces = m.pieces.filter(p => p !== retiree);
+  await fichierEtage(page, m);
+  await page.waitForFunction(() => /1 pièce modifiée/.test(document.querySelector('#etage-rapport')?.innerText || ''));
+  const apercu = await page.locator('#etage-rapport').innerText();
+  assert.match(apercu, /Étage mis à jour/); assert.match(apercu, /1 prise déplacée/);
+  if (retiree) assert.match(apercu, /absente du fichier.*conservée.*ne supprime jamais rien/s);
+  await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => !document.querySelector('.modal'));
+  const apres = await page.evaluate(([id, nom, repere]) => { const d = NetCarto.Store.db, o = d.outlets.find(x => x.label === repere); return { pieces: d.rooms.filter(r => r.floorId === id).length, type: d.rooms.find(r => r.floorId === id && r.name === nom).type, prise: [o.x, o.y], plafond: d.floors.find(x => x.id === id).ceiling }; }, [etage.id, cible.nom, prise.repere]);
+  assert.deepStrictEqual(apres, { pieces: etage.pieces, type: cible.type, prise: [prise.x, prise.y], plafond: 3 });
+  // La hauteur sous plafond se voit et se modifie aussi dans la fiche de l'étage
+  await page.click('#detail [data-act=st-edit]'); await page.waitForSelector('.modal [name=ceiling]');
+  assert.strictEqual(await page.inputValue('.modal [name=ceiling]'), '3');
+  await page.fill('.modal [name=ceiling]', ''); await page.click('[data-act=modal-ok]');
+  assert.strictEqual(await page.evaluate(id => NetCarto.Store.db.floors.find(x => x.id === id).ceiling, etage.id), undefined);
+});
+test('Téléphone : la fenêtre d\'import d\'un étage tient dans l\'écran, règle repliée', async page => {
+  await page.evaluate(() => { NetCarto.select(NetCarto.Store.db.buildings[0].id); document.querySelector('.carto').classList.add('m-detail'); });
+  await page.tap('#detail [data-act=etage-import]'); await page.waitForSelector('.modal #etage-file');
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.strictEqual(await page.evaluate(() => document.querySelector('.modal .regle').open), false, 'la règle est repliée : le bouton de fichier reste visible');
+  const boite = await page.locator('.modal').boundingBox();
+  assert.ok(boite.x >= 0 && boite.x + boite.width <= 390.5, `fenêtre de ${Math.round(boite.x)} à ${Math.round(boite.x + boite.width)} px`);
+  await page.tap('.modal .regle summary'); await page.waitForSelector('#etage-regle-texte', { state: 'visible' });
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'règle dépliée');
+}, { mobile: true });
+
 (async () => {
   const srv = await serveur(), base = `http://127.0.0.1:${srv.address().port}/`;
   const nav = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });

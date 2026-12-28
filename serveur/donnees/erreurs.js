@@ -29,7 +29,7 @@ const CONTROLE = {
   ck_port_poe: 'La puissance PoE ne peut pas être négative', ck_prise_usage: 'Usage de prise inconnu', ck_cable_type: 'Type de câble inconnu', ck_cable_longueur: 'La longueur d\'un câble ne peut pas être négative',
   ck_cable_extremites: 'Chaque extrémité d\'un câble doit être un port ou une prise', ck_catalogue_categorie: 'Catégorie de matériel inconnue', ck_catalogue_hauteur: 'La hauteur en U ne peut pas être négative',
   ck_equipement_emplacement: 'Un équipement est soit en baie, soit dans une pièce, pas les deux', ck_equipement_u: 'Un équipement en baie doit avoir une position en U, et seulement dans ce cas',
-  ck_etage_dimensions: 'Les dimensions d\'un étage doivent être positives', ck_piece_dimensions: 'Les dimensions d\'une pièce doivent être positives', ck_baie_hauteur: 'La hauteur d\'une baie doit être positive', ck_groupe_nombre: 'Un groupe de ports doit compter au moins un port',
+  ck_etage_dimensions: 'Les dimensions d\'un étage doivent être positives', ck_etage_hauteur: 'La hauteur sous plafond d\'un étage doit être comprise entre 2 et 20 m', ck_piece_dimensions: 'Les dimensions d\'une pièce doivent être positives', ck_baie_hauteur: 'La hauteur d\'une baie doit être positive', ck_groupe_nombre: 'Un groupe de ports doit compter au moins un port',
 };
 /* Convertit une erreur du moteur SQL en ErreurMetier ; renvoie null si ce n'est pas une contrainte */
 function traduire(e, contexte = '') {

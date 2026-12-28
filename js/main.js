@@ -30,6 +30,7 @@ import './ui/carto/topologie.js';
 import './ui/carto/structure.js';
 import './ui/inventaire.js';
 import './ui/import-csv.js';
+import './ui/import-etage.js';
 import './ui/sauvegardes.js';
 import { prevenirBaseRefusee } from './ui/copies.js';
 import './ui/impression.js';

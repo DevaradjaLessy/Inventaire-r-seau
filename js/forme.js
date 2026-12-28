@@ -23,7 +23,7 @@ const FORME = {
   vlans: { id: 'vlan', name: 'txt!', color: 'coul', subnet: 'txt' },
   sites: { id: 'id', name: 'txt!', code: 'txt', address: 'txt' },
   buildings: { id: 'id', siteId: 'ref:sites', code: 'txt!', name: 'txt!' },
-  floors: { id: 'id', buildingId: 'ref:buildings', level: 'int', name: 'txt!', width: 'pos', height: 'pos', planImage: 'img' },
+  floors: { id: 'id', buildingId: 'ref:buildings', level: 'int', name: 'txt!', width: 'pos', height: 'pos', planImage: 'img', ceiling: 'num' },
   rooms: { id: 'id', floorId: 'ref:floors', name: 'txt!', type: 'txt!', x: 'num!', y: 'num!', w: 'num!', h: 'num!' },
   catalog: { id: 'id', category: 'parmi:CATEGORIES', brand: 'txt', model: 'txt!', ref: 'txt', template: 'txt!', mount: 'txt!', heightU: 'int', layer: 'txt', poeBudgetW: 'num', poeDrawW: 'num', powerW: 'num',
     firmware: 'txt', specs: 'objet', 'visual.color': 'coul', 'visual.accent': 'coul', 'visual.logo': 'txt', 'visual.frontImage': 'img', 'visual.width': 'num', 'visual.depth': 'num', description: 'txt', ports: 'liste' },
@@ -79,7 +79,7 @@ function defaut(v, type, existe, ancienne = false) {
   }
 }
 /* Noms donnés à l'utilisateur quand une saisie est refusée (à défaut : le nom du champ) */
-const LIBELLES = { threshold: 'seuil d\'alerte', available: 'stock disponible', heightU: 'hauteur en U', installDate: 'date d\'installation', date: 'date', planImage: 'fond de plan', 'visual.frontImage': 'photo de façade',
+const LIBELLES = { ceiling: 'hauteur sous plafond', threshold: 'seuil d\'alerte', available: 'stock disponible', heightU: 'hauteur en U', installDate: 'date d\'installation', date: 'date', planImage: 'fond de plan', 'visual.frontImage': 'photo de façade',
   'ports.count': 'nombre de ports', 'ports.start': 'premier numéro de port', 'ports.speed': 'débit des ports', poeBudgetW: 'budget PoE', poeDrawW: 'consommation PoE', powerW: 'puissance', speed: 'débit', length: 'longueur', vlan: 'VLAN',
   u: 'position en U', hostname: 'nom', name: 'nom', label: 'repère', catalogId: 'modèle', rackId: 'baie', roomId: 'pièce', floorId: 'étage', buildingId: 'bâtiment', siteId: 'site', deviceId: 'équipement', a: 'extrémité', b: 'extrémité',
   width: 'largeur', height: 'profondeur', w: 'largeur', h: 'profondeur', level: 'niveau', color: 'couleur', status: 'état', usage: 'usage', category: 'catégorie', title: 'titre', id: 'identifiant' };
