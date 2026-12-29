@@ -43,10 +43,6 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
           npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
-      - name: Tests du serveur
-        run: npm test --prefix serveur
-      - name: Tests de la supervision
-        run: npm test --prefix connecteurs
       - name: Archive d'installation
         run: node installation/windows/fabriquer.js --sortie archive
       # Installation réelle sur cette machine jetable, avec l'archive qui vient d'être fabriquée et le PowerShell 5.1 de Windows
@@ -56,8 +52,18 @@ jobs:
         run: |
           $env:NETCARTO_TEST_ARCHIVE = (Get-ChildItem archive\NetCarto-windows-*.zip).FullName
           node --test --test-concurrency=1 installation/tests/windows.test.js
+      # Un essai qui ne finit pas est arrêté et nommé, au lieu de bloquer tout le passage
+      - name: Tests du serveur
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        working-directory: serveur
+        run: node --test --test-timeout=240000 "tests/*.test.js"
+      - name: Tests de la supervision
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: npm test --prefix connecteurs
       - name: Archive gardée avec ce passage
-        if: matrix.systeme == 'windows-2025'
+        if: ${{ success() && matrix.systeme == 'windows-2025' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NetCarto-windows
