@@ -208,8 +208,8 @@ La commande accepte un nom de la liste ou le chemin d'un fichier. Elle refuse de
 Le serveur signale qu'il tourne par un fichier témoin, `netcarto.verrou`, dans le dossier de données : il le rafraîchit toutes les 10 secondes et le retire à l'arrêt. Conséquences :
 
 - **un seul serveur par dossier de données** : un second lancement sur le même dossier est refusé ;
-- après un **arrêt brutal** (coupure de courant, processus tué), le témoin reste. Au redémarrage, le serveur le regarde une quinzaine de secondes, constate qu'il ne bouge plus, puis démarre : c'est le message « vérification qu'aucun autre serveur ne tourne » ;
-- dans ce même cas, la commande `restaurer` refuse tant que le témoin a moins de 90 secondes. Si vous êtes certain que rien ne tourne, `restaurer <fichier> --forcer` passe outre. Pour une copie immédiate, serveur en marche ou non :
+- après un **arrêt brutal** (coupure de courant, processus tué), le témoin reste. Sur la même machine, le serveur relancé voit que le processus précédent a disparu et reprend sans attendre : c'est le message « s'est arrêté sans rendre son témoin : reprise sans attendre ». Quand il ne peut pas le prouver — un autre conteneur Docker sur le même dossier, ou un dossier temporaire vidé —, il regarde le témoin une quinzaine de secondes, constate qu'il ne bouge plus, puis démarre : c'est le message « vérification qu'aucun autre serveur ne tourne » ;
+- dans ce second cas, la commande `restaurer` refuse tant que le témoin a moins de 90 secondes. Si vous êtes certain que rien ne tourne, `restaurer <fichier> --forcer` passe outre. Pour une copie immédiate, serveur en marche ou non :
 
 ```bash
 node netcarto.js sauvegarde

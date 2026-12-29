@@ -67,7 +67,8 @@ jobs:
         timeout-minutes: 10
         run: npm test --prefix connecteurs
       - name: Archive gardée avec ce passage
-        if: ${{ success() && matrix.systeme == 'windows-2025' }}
+        # Ce qui est publié vient de la machine la plus ancienne : un installateur fait sur un Windows récent pourrait ne pas démarrer sur un plus ancien
+        if: ${{ success() && matrix.systeme == 'windows-2022' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NetCarto-windows

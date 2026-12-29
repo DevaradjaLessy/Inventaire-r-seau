@@ -377,3 +377,15 @@ Les points des sections 11.2 et 12.2, inchangés.
 | Texte d'un fichier | Un nom piégé dans un fichier reste un texte : l'aperçu l'affiche, il ne s'exécute pas | Oui |
 
 **À savoir.** Le dossier pour une IA contient les noms des pièces, des baies et des équipements, et le plan de câblage du bâtiment. Ce sont des informations internes : c'est à l'entreprise de dire à quelle IA elles peuvent être remises.
+
+## 16. Essai sous Windows 11 et Windows Server 2019, installateur `.exe` (version 0.25.0)
+
+*Un agent autonome a déroulé l'installation complète sous Windows 11, puis dans une machine virtuelle Windows Server 2019 : droits, service, pare-feu, mise à jour, désinstallation, redémarrage sans session ouverte. Aucun écart de sécurité. Cinq lots fautifs envoyés par l'API ont été refusés sans rien écrire, et un compte technicien n'a pu ni lire les comptes, ni remplacer la base, ni lire l'audit ou les sauvegardes.*
+
+| Point | Ce qui change | Vérifié par un essai |
+|---|---|---|
+| Pare-feu et port | La règle « NetCarto » suit le port des réglages au redémarrage, en gardant ses profils (domaine et privé). Sans règle, aucune n'est créée | Oui, sous Windows |
+| Témoin « serveur en marche » | Une « marque de voisinage », fichier vide posé dans le dossier temporaire du système au nom du jeton du témoin, prouve que le serveur précédent tournait sur ce système. Avec elle, et seulement avec elle, un processus disparu vaut preuve d'arrêt. Sans elle (autre conteneur), rien ne change : seul l'horodatage fait foi | Oui : les deux cas, et un jeton mal formé ne sert jamais de nom de fichier |
+| Installateur `.exe` | Il ne contient que l'archive et un lanceur. Le script d'installation y contrôle les sommes comme pour l'archive. Il s'exécute en 64 bits, et le dossier temporaire est nettoyé | Oui, sous Windows |
+
+**Limite.** L'installateur `.exe` n'est pas signé, comme l'archive : sa somme de contrôle publiée (`.sha256`) est le seul moyen de vérifier le fichier téléchargé. Un outil de fabrication comme IExpress est parfois signalé par un antivirus : ne le contournez pas, voyez avec le service informatique.

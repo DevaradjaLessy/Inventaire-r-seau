@@ -2,6 +2,30 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.25.0 — 30 décembre 2026
+
+Corrections issues d'un essai complet sous Windows 11 et dans une machine virtuelle Windows Server 2019, et un installateur en un seul fichier. L'essai n'a trouvé aucun blocage : NetCarto s'y installe, s'y exploite, s'y met à jour et s'y désinstalle, et revient seul après un redémarrage du serveur. Le schéma de la base ne change pas.
+
+**Ajouté**
+
+- **Installateur `.exe` pour Windows** : `NetCarto-windows-<version>.exe`, à côté de l'archive. Un double-clic : il s'extrait dans un dossier temporaire, lance la même installation que `Installer.cmd`, puis le dossier temporaire est nettoyé. Relancé sur une installation existante, il la met à jour. Il est fabriqué avec IExpress, fourni avec Windows : aucun outil n'est ajouté au projet. GitHub le fabrique et l'essaie sur Windows Server 2022 et 2025, puis le publie avec l'archive. Comme elle, il n'est pas signé.
+- **`netcarto.cmd etat`** dit aussi ce que le pare-feu laisse entrer.
+
+**Corrigé**
+
+- **Le pare-feu suit le port.** Après un changement de `port` dans `netcarto.toml`, `netcarto.cmd redemarrer` déplace la règle « NetCarto » sur le nouveau port, et le dit. Auparavant, la règle restait sur l'ancien : NetCarto répondait sur le serveur, plus depuis les postes.
+- **Retour plus rapide après un arrêt brutal ou un redémarrage de Windows.** Le serveur attendait seize secondes pour s'assurer qu'aucun autre serveur ne tenait la base. Il reprend maintenant sans attendre quand il peut prouver que le serveur précédent est arrêté : celui-ci tournait sur le même système, et son processus a disparu. Entre deux conteneurs Docker, où cette preuve n'existe pas, l'attente reste la même. La commande `restaurer` profite de la même preuve.
+- **Messages de `netcarto.cmd` sous Windows** : une commande inconnue rappelle les commandes de Windows (`etat`, `demarrer`, `arreter`, `redemarrer`, `journal`…) au lieu de renvoyer vers `node netcarto.js` ; l'aide cite l'option `--role`.
+- **Dossier pour une IA** : le catalogue dit pour chaque modèle s'il fournit ou consomme du PoE, et la nature de ses ports (cuivre ou optique). La consigne dit quand l'IA choisit elle-même (« fais au mieux », technicien absent), propose une convention de noms pour un bâtiment vide, et dit quoi faire quand on demande les trois fichiers d'un coup.
+- **Règles des fichiers** : la position d'une prise ou d'une baie se donne dans le repère de l'étage, c'est écrit sans ambiguïté ; une zone de l'étage peut rester sans pièce ; les colonnes `batiment` et `etage` du fichier d'équipements sont conseillées hors baie ; la longueur d'un câble dans le mur se donne ou s'estime, au lieu de rester à 2 m.
+- **Guide de l'API** : un équipement est en baie ou dans une pièce, jamais les deux, avec un exemple en baie ; la liste des types de pièce ; comment passer du catalogue aux noms des ports.
+- **Fenêtre étroite sur ordinateur** (1024 px) : la barre du plan recouvrait le haut de la fiche de droite. Elle reste dans sa colonne et passe sur deux lignes ; les onglets de vue ne gardent que le nom de la vue ouverte.
+
+**À savoir**
+
+- Essayé par une personne, puis par un agent autonome : Windows 11 et Windows Server 2019. Essayé par GitHub à chaque envoi : Windows Server 2022 et 2025. Windows 10 et Windows Server 2016 ne l'ont pas été.
+- Le double-clic sur un lanceur, avec la demande de droits d'administrateur de Windows, ne s'essaie pas automatiquement.
+
 ## 0.24.0 — 29 décembre 2026
 
 Faire décrire un étage complet par l'IA d'un collègue : pièces, prises, baies, équipements et câblage. L'IA n'accède pas à NetCarto : elle écrit des fichiers, le technicien les importe, et chaque import montre un aperçu avant d'écrire. Le schéma de la base ne change pas.

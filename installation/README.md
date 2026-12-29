@@ -317,6 +317,8 @@ Pour Windows 10, Windows 11 et Windows Server 2016 et suivants, en 64 bits. Tout
 
 **Où trouver l'archive.** Sur la page GitHub du dépôt, rubrique **Releases** : chaque version y porte son archive et sa somme de contrôle (`.sha256`). GitHub la fabrique et l'essaie sur Windows Server avant de la publier (voir « Tests », plus bas).
 
+**En un seul fichier.** La même installation existe en `NetCarto-windows-<version>.exe`, au même endroit. Un double-clic : il s'extrait, puis fait ce que fait `Installer.cmd`. Relancé sur une installation existante, il la met à jour. Il ne permet pas l'essai sans installation, qui demande l'archive.
+
 1. Téléchargez l'archive. Clic droit sur le fichier, **Propriétés**, cochez **Débloquer**, puis **OK**.
 2. Extrayez **toute** l'archive dans un dossier (clic droit, **Extraire tout**).
 
@@ -339,16 +341,18 @@ Double-cliquez sur `Installer.cmd` et acceptez la demande de droits d'administra
 
 Options, dans une invite de commandes ouverte en tant qu'administrateur : `Installer.cmd -Port 9443` (un autre port), `Installer.cmd -SansPareFeu` (ne touche pas au pare-feu).
 
+Pour changer de port plus tard : modifiez `port` dans `netcarto.toml`, puis `netcarto.cmd redemarrer`. La règle de pare-feu suit le nouveau port, et la commande le dit.
+
 ### Commandes utiles
 
 Dans une invite de commandes ouverte en tant qu'administrateur :
 
 | Pour… | Commande |
 |---|---|
-| Savoir si NetCarto répond | `"C:\Program Files\NetCarto\netcarto.cmd" etat` |
+| Savoir si NetCarto répond, et ce que le pare-feu laisse entrer | `"C:\Program Files\NetCarto\netcarto.cmd" etat` |
 | Arrêter, démarrer, redémarrer | `netcarto.cmd arreter`, `demarrer`, `redemarrer` |
 | Lire le journal | `netcarto.cmd journal` (fichier : `C:\ProgramData\NetCarto\journal\netcarto.log`) |
-| Créer un compte ou changer un mot de passe perdu | `netcarto.cmd compte <identifiant>` |
+| Créer un compte ou changer un mot de passe perdu | `netcarto.cmd compte <identifiant>` ; pour un autre rôle : `--role lecture`, `--role technicien` |
 | Sauvegarder tout de suite, lister, restaurer | `netcarto.cmd sauvegarde`, `sauvegardes`, `restaurer <sauvegarde>` (arrêtez d'abord) |
 
 Après une modification de `netcarto.toml` : `netcarto.cmd redemarrer`. Un mot de passe de source de supervision ne s'écrit pas dans les réglages : la valeur `"env:NOM"` est lue dans `C:\ProgramData\NetCarto\netcarto.env`, une ligne `NOM=valeur` par secret.
@@ -363,12 +367,13 @@ Téléchargez la nouvelle archive, extrayez-la dans un **nouveau** dossier, puis
 
 ### À savoir
 
-- **Fichiers non signés.** Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ». Sur une machine d'entreprise, un antivirus peut refuser un programme qu'il ne connaît pas : voyez avec le service informatique plutôt que de le contourner.
+- **Fichiers non signés.** L'archive et l'installateur `.exe` ne le sont pas. Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ». Sur une machine d'entreprise, un antivirus peut refuser un programme qu'il ne connaît pas : voyez avec le service informatique plutôt que de le contourner.
 - **Scripts.** Les lanceurs `.cmd` appellent des scripts PowerShell (`programme\installation\windows`), lisibles avant de les lancer. Si une stratégie de l'entreprise interdit tout script non signé, ils ne démarreront pas.
 - **Réseau classé « public ».** Sur un tel réseau, le pare-feu garde le port fermé : c'est voulu. L'installation le signale.
 - **Pas de service Windows au sens strict.** NetCarto est lancé par le Planificateur de tâches, qui fait partie de Windows : aucun outil supplémentaire n'est installé. Il n'apparaît donc pas dans la console « Services », mais dans le Planificateur de tâches.
 - **Journal.** Chaque ligne est datée. Le fichier tourne à 5 Mo ; cinq anciens fichiers sont gardés.
-- **Ce qui n'a pas été essayé.** GitHub essaie l'archive sur Windows Server 2022 et 2025. Windows 10, Windows 11 et Windows Server 2016 et 2019 utilisent les mêmes outils (PowerShell 5.1, Planificateur de tâches), mais l'installation n'y a pas été déroulée par ces essais : commencez par `Essayer.cmd`.
+- **Après un arrêt brutal ou un redémarrage de Windows**, NetCarto reprend sans attendre : il voit que le serveur précédent tournait sur cette machine et que son processus a disparu.
+- **Ce qui a été essayé.** GitHub essaie l'archive et l'installateur `.exe` sur Windows Server 2022 et 2025, à chaque envoi de code. L'installation complète a aussi été déroulée une fois sous Windows 11 et dans une machine virtuelle Windows Server 2019, redémarrage compris. Windows 10 et Windows Server 2016 utilisent les mêmes outils (PowerShell 5.1, Planificateur de tâches), mais l'installation n'y a pas été déroulée : commencez par `Essayer.cmd`.
 
 ## Tests
 
@@ -378,7 +383,7 @@ Les essais construisent un vrai conteneur : l'image Docker d'une part, une Debia
 node --test --test-concurrency=1 "installation/tests/*.test.js"
 ```
 
-L'installation Windows a ses essais dans `installation/tests/windows.test.js`. Une partie tourne partout : fabrication de l'archive, lanceur du service (journal, relance, arrêt propre), essai sans installation, syntaxe des scripts. L'installation réelle (dossier « Program Files », tâche planifiée, pare-feu, mise à jour, retour arrière, désinstallation) ne tourne que sous Windows et seulement avec `NETCARTO_TEST_INSTALLATION_WINDOWS=oui` : elle modifie la machine, et sert sur les machines jetables de GitHub (`.github/workflows/windows.yml`), pas sur un poste de travail.
+L'installation Windows a ses essais dans `installation/tests/windows.test.js`. Une partie tourne partout : fabrication de l'archive, lanceur du service (journal, relance, arrêt propre), essai sans installation, syntaxe des scripts. L'installation réelle (dossier « Program Files », tâche planifiée, pare-feu, mise à jour, retour arrière, désinstallation, installateur `.exe`) ne tourne que sous Windows et seulement avec `NETCARTO_TEST_INSTALLATION_WINDOWS=oui` : elle modifie la machine, et sert sur les machines jetables de GitHub (`.github/workflows/windows.yml`), pas sur un poste de travail.
 
 Fabriquer l'archive soi-même, sur toute machine, après `npm ci` dans `serveur/` et `connecteurs/` :
 
