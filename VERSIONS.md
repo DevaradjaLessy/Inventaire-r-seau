@@ -2,6 +2,31 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.23.0 — 29 décembre 2026
+
+NetCarto s'installe sous Windows, sans Docker. Le logiciel lui-même ne change pas, ni le schéma de la base : c'est une troisième façon de l'installer, à côté de Docker et du script Debian et Ubuntu, qui restent tels quels.
+
+**Ajouté**
+
+- **Archive d'installation pour Windows 10, 11 et Server (64 bits)** : `NetCarto-windows-<version>.zip`. Elle contient le programme, ses composants et son propre Node.js : aucun accès à Internet n'est nécessaire sur la machine, et rien d'autre n'y est installé. Guide : `installation/README.md`, section « Sous Windows, sans Docker » ; mode d'emploi `LISEZ-MOI.txt` dans l'archive.
+- **`Essayer.cmd`** : NetCarto sans rien installer et sans droits d'administrateur. Il tourne dans une fenêtre, n'écoute que sur le poste, et range tout dans un dossier `essai` qu'il suffit de supprimer.
+- **`Installer.cmd`** : contrôle de l'archive par ses sommes, programme dans `Program Files\NetCarto`, données dans `ProgramData\NetCarto` fermées aux utilisateurs ordinaires, lancement à chaque démarrage de Windows sous le compte de service local, port ouvert aux réseaux de domaine et privés seulement, inscription dans « Programmes et fonctionnalités ».
+- **`Mettre-a-jour.cmd`** : sauvegarde, remplacement du programme, données et réglages gardés ; si la nouvelle version ne démarre pas, l'ancienne est remise en service.
+- **`Desinstaller.cmd`** : garde les données ; `-Tout` les supprime après confirmation. Chaque suppression de dossier passe par un garde-fou, comme sous Linux.
+- **Commande `netcarto.cmd`** : `etat`, `demarrer`, `arreter`, `redemarrer`, `journal`, et les commandes du serveur (`compte`, `sauvegarde`, `sauvegardes`, `restaurer`, `sante`).
+- **Journal sous Windows** : `ProgramData\NetCarto\journal\netcarto.log`, chaque ligne datée ; il tourne à 5 Mo, cinq anciens fichiers gardés. Un serveur qui tombe est relancé ; l'arrêt est propre (la base est fermée, le témoin « serveur en marche » est rendu).
+- **Fabrication et essai par GitHub** (`.github/workflows/windows.yml`) : sur Windows Server 2022 et 2025, les suites du serveur et de la supervision, puis l'installation réelle avec l'archive fabriquée — service, droits, pare-feu, commandes, mise à jour, retour arrière, désinstallation, extraction par l'Explorateur. L'archive est gardée avec chaque passage, et publiée sur la page des versions du dépôt quand l'étiquette de version est posée.
+
+**Corrigé**
+
+- **Essais du serveur sous Windows** : ils tournent maintenant sous Windows comme sous Linux. Deux particularités de Windows étaient en cause dans les essais, pas dans le logiciel : un dossier ne s'y supprime pas tant qu'un fichier y est ouvert, et il n'y existe pas de signal d'arrêt.
+
+**À savoir**
+
+- **Ce que les essais ne couvrent pas.** GitHub ne propose que Windows Server 2022 et 2025. Windows 10, Windows 11 et Windows Server 2016 et 2019 utilisent les mêmes outils (PowerShell 5.1, Planificateur de tâches, pare-feu), mais l'installation n'y a pas été déroulée par ces essais. La demande de droits d'administrateur au double-clic ne peut pas non plus être essayée automatiquement. Commencez par `Essayer.cmd`.
+- **Fichiers non signés.** Windows peut avertir au premier lancement ; un antivirus d'entreprise peut refuser. Un installateur `.exe` signé n'est pas fourni.
+- **Mises à jour.** Rien n'est automatique : NetCarto ne va chercher aucune version sur Internet.
+
 ## 0.22.2 — 29 décembre 2026
 
 Suite et fin des corrections de l'audit par l'usage : confort d'usage et documentation. Le schéma de la base ne change pas.

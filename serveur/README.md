@@ -368,7 +368,7 @@ tests/               tests (node:test)
 
 Le reste du serveur ne contient pas de SQL. Passer à PostgreSQL reviendrait à écrire un second pilote et un second dossier de migrations.
 
-L'application ne contient aucun chemin ni aucune commande propre à Linux : elle fonctionne aussi sous Windows et macOS.
+L'application ne contient aucun chemin ni aucune commande propre à un système. Ses essais tournent sous Linux et sous Windows Server à chaque envoi de code ; elle n'a pas été essayée sous macOS.
 
 ## Tests
 

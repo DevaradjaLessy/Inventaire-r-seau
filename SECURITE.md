@@ -339,3 +339,26 @@ Le nom d'hôte reste un texte libre : c'est voulu. Tout texte est neutralisé à
 ### 13.2 Ce qui reste ouvert
 
 Les points des sections 11.2 et 12.2, inchangés.
+
+## 14. Installation sous Windows (version 0.23.0)
+
+*La version 0.23.0 ajoute une installation pour Windows 10, 11 et Server (`installation/windows/`). Le logiciel est le même ; ce qui change, c'est ce qui l'entoure. Les essais sont dans `installation/tests/windows.test.js` et tournent sur Windows Server 2022 et 2025 (`.github/workflows/windows.yml`).*
+
+| Point | Ce qui est fait | Vérifié par un essai |
+|---|---|---|
+| Compte du service | Le serveur tourne sous le compte de service local de Windows (`S-1-5-19`), sans privilège ni mot de passe, niveau d'exécution limité | Oui : propriétaire du processus, réglages de la tâche |
+| Données | `ProgramData\NetCarto` : l'héritage des droits est coupé. Seuls le système, le groupe d'administration et le compte du service y ont accès. Sous Windows, les droits de fichier POSIX n'existent pas : c'est ce réglage du dossier qui les remplace | Oui : liste exacte des trois identités |
+| Programme | `Program Files\NetCarto` : modifiable par un administrateur seulement ; le compte du service ne peut pas le modifier | Oui |
+| Secrets | Hors des réglages, dans `netcarto.env`, à l'intérieur du dossier des données ; jamais écrits au journal par le lanceur | Oui |
+| Réseau | Règle de pare-feu limitée au Node.js de NetCarto, à un port, aux réseaux de domaine et privés. Les réseaux publics restent fermés | Oui |
+| Essai sans installation | `Essayer.cmd` n'écoute que sur `127.0.0.1`, ne demande aucun droit, n'ouvre aucun port | Oui |
+| Archive | Chaque fichier est comparé à sa somme avant toute écriture ; Node.js est pris sur nodejs.org et vérifié par sa somme à la fabrication ; la somme de l'archive est publiée à côté | Oui : une archive modifiée est refusée, rien n'est installé |
+| Suppressions | Un seul point de passage, qui refuse tout dossier hors de la liste, tout lien et tout dossier sans son fichier témoin | Oui : treize chemins dangereux refusés |
+| Mise à jour | Manuelle. NetCarto n'appelle aucune adresse pour se mettre à jour | — |
+
+**Limites à connaître.**
+
+- **Les fichiers ne sont pas signés.** Windows et un antivirus ne peuvent donc pas vérifier d'où vient l'archive : la somme de contrôle publiée (`.sha256`) est le seul moyen. Vérifiez-la avant d'installer : `Get-FileHash NetCarto-windows-<version>.zip`.
+- **Les lanceurs passent outre la stratégie d'exécution de PowerShell pour leur seul lancement** (`-ExecutionPolicy Bypass`), comme le font la plupart des installateurs par script. Une stratégie imposée par l'entreprise garde la priorité.
+- **Une commande d'exploitation lancée par un administrateur** crée ses fichiers (une sauvegarde, par exemple) avec les droits du dossier des données : le service peut les lire et les purger. Rien n'est créé hors de ce dossier.
+- **Ce qui n'est pas essayé automatiquement** : Windows 10, Windows 11, Windows Server 2016 et 2019 ; la demande de droits d'administrateur au double-clic.
