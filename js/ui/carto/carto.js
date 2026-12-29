@@ -118,7 +118,7 @@ function renderCarto() {
   // Le chemin tracé est recalculé si la base a changé
   if (Carto.trace && Carto.trace.rev !== Store.rev) { const tr = byId(Carto.trace.start) ? trace(Carto.trace.start) : null; Carto.trace = tr && tr.nodes.length > 1 ? tr : null; }
   renderTree(); renderCrumb();
-  $('#c-views').innerHTML = [['plan', 'plan', 'Plan 2D'], ['rack', 'cube', 'Baie 3D'], ['piece', 'room', 'Pièce 3D'], ['topo', 'topo', 'Topologie']].map(([v, i, l]) => `<button data-act="c-view" data-v="${v}" class="${Carto.view === v ? 'on' : ''}">${ico(i)}${l}</button>`).join('');
+  $('#c-views').innerHTML = [['plan', 'plan', 'Plan 2D'], ['rack', 'cube', 'Baie 3D'], ['piece', 'room', 'Pièce 3D'], ['topo', 'topo', 'Topologie']].map(([v, i, l]) => `<button data-act="c-view" data-v="${v}" data-tip="${l}" class="${Carto.view === v ? 'on' : ''}">${ico(i)}<span class="lb">${l}</span></button>`).join('');
   for (const v of ['plan', 'rack', 'piece', 'topo']) $('#v-' + v).classList.toggle('on', Carto.view === v);
   if (Carto.view === 'plan') renderPlan();
   else if (Carto.view === 'rack') renderRackView();

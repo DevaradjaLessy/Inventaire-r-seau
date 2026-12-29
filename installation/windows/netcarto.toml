@@ -6,7 +6,7 @@
 
 [serveur]
 hote = "0.0.0.0"        # toutes les interfaces : NetCarto est joignable depuis le réseau
-port = @PORT@
+port = @PORT@             # après un changement : netcarto.cmd redemarrer (la règle de pare-feu suit le nouveau port)
 # proxyDeConfiance = true   # seulement si NetCarto est derrière VOTRE proxy inverse : l'adresse du poste est alors lue dans X-Forwarded-For
 
 [https]

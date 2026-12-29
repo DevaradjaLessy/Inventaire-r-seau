@@ -9,6 +9,7 @@ NetCarto — exploitation (invite de commandes ouverte en tant qu'administrateur
   netcarto demarrer | arreter | redemarrer
   netcarto journal [lignes]             dernières lignes du journal (40 par défaut)
   netcarto compte <identifiant>         crée un compte administrateur, ou change son mot de passe et le déverrouille
+      --role lecture|technicien|administrateur    le rôle d'un compte créé (administrateur par défaut)
   netcarto sauvegarde                   copie immédiate de la base (le serveur peut rester en marche)
   netcarto sauvegardes                  liste des sauvegardes
   netcarto restaurer <sauvegarde>       remplace toute la base par une sauvegarde (arrêtez d'abord : netcarto arreter)
@@ -18,6 +19,9 @@ Journal  : $(Join-Path $NetCarto.Journal 'netcarto.log')
 "@
 
 function Demarrer-EtAttendre {
+  # Le port a pu changer dans les réglages : la règle de pare-feu suit, sinon NetCarto ne répondrait plus qu'à cette machine
+  $parefeu = Accorder-PareFeu
+  if ($parefeu) { Dire $parefeu }
   Demarrer-Service
   if (Attendre-Sante) { Dire "NetCarto est en marche (port $(Port-DesReglages))."; return 0 }
   Dire "NetCarto ne répond pas. Dernières lignes de son journal :"
@@ -40,17 +44,25 @@ try {
         $s = Lancer-NetCarto @('sante')
         if ($s.Code -eq 0) { Dire $s.Sortie } else { Dire "Le service est lancé, mais le serveur ne répond pas : $($s.Sortie)"; $code = 1 }
       } else { Dire "NetCarto est arrêté."; $code = 1 }
+      Dire (Etat-PareFeu)
     }
     'journal' {
       $nombre = 40; if ($args.Count -gt 1 -and "$($args[1])" -match '^\d+$') { $nombre = [int]$args[1] }
       Dernieres-Lignes $nombre | ForEach-Object { Dire $_ }
     }
     default {
-      # Commandes du serveur lui-même : elles gardent le clavier (mot de passe demandé sans l'afficher) et leur code de retour
-      $env:NETCARTO_CONFIG = $NetCarto.Reglages
-      & $NetCarto.Noeud $NetCarto.Serveur @args
-      $code = $LASTEXITCODE
-      # Sans commande, le serveur démarrerait dans cette fenêtre : sous Windows, c'est le rôle du service
+      # Une faute de frappe ne part pas vers le serveur : son message parlerait de « node netcarto.js », qui n'est pas la commande de Windows
+      if ($commande -notin @('compte', 'sauvegarde', 'sauvegardes', 'restaurer', 'sante')) {
+        Dire "Commande inconnue : « $commande »."
+        Dire "Commandes : etat, demarrer, arreter, redemarrer, journal, compte, sauvegarde, sauvegardes, restaurer, sante."
+        Dire "Aide : netcarto.cmd aide"
+        $code = 2
+      } else {
+        # Commandes du serveur lui-même : elles gardent le clavier (mot de passe demandé sans l'afficher) et leur code de retour
+        $env:NETCARTO_CONFIG = $NetCarto.Reglages
+        & $NetCarto.Noeud $NetCarto.Serveur @args
+        $code = $LASTEXITCODE
+      }
     }
   }
 } catch { Write-Host "ERREUR : $($_.Exception.Message)"; $code = 1 }

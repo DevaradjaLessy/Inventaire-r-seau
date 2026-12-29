@@ -125,4 +125,9 @@ test('Guide de l\'API : l\'exemple de lot s\'applique tel quel sur une base neuv
   const b = depot.lireBase();
   assert.deepStrictEqual([b.sites.length, b.racks.length, b.devices.length, b.ports.length, b.outlets.length, b.cables.length], [1, 1, 1, 1, 1, 1]);
   assert.match(guide, /ne modifie pas le stock/);
+  // Manques relevés par l'essai sous Windows : un équipement est en baie ou dans une pièce ; les types de pièce ; du catalogue aux noms des ports
+  assert.match(guide, /soit en baie, soit dans une pièce/); assert.match(guide, /"rackId": "rack-pilote", "u": 40, "roomId": null, "x": null, "y": null/);
+  const { ROOM_TYPES } = await import(require('url').pathToFileURL(path.join(RACINE, 'js', 'config.js')).href);
+  for (const type of Object.keys(ROOM_TYPES)) assert.ok(guide.includes(`\`${type}\``), `type de pièce ${type} cité dans le guide`);
+  for (const mot of ['`prefix`', '`start`', '`count`', '`names`']) assert.ok(guide.includes(mot), `le guide explique ${mot}`);
 });

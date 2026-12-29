@@ -181,6 +181,26 @@ function Ouvrir-PareFeu([int]$port) {
   } catch { return $false }
 }
 
+# Après un changement de port dans les réglages : la règle suit. Renvoie la phrase à afficher, ou rien s'il n'y a rien à dire.
+# Sans règle (installation faite avec -SansPareFeu, ou règle retirée à la main), on n'en crée pas : c'était un choix.
+function Accorder-PareFeu {
+  $regle = Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $regle) { return $null }
+  $port = Port-DesReglages
+  $actuel = [string]($regle | Get-NetFirewallPortFilter).LocalPort
+  if ($actuel -eq [string]$port) { return $null }
+  if (Ouvrir-PareFeu $port) { return "Pare-feu : la règle « $($NetCarto.Regle) » suit le nouveau port ($actuel → $port)." }
+  return "Pare-feu : la règle « $($NetCarto.Regle) » n'a pas pu être mise à jour. Elle ouvre toujours le port $actuel : ouvrez le port $port (TCP, entrant) pour votre réseau interne."
+}
+# Ce que le pare-feu laisse entrer, en une phrase, pour la commande « etat »
+function Etat-PareFeu {
+  $regle = Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $regle) { return "Pare-feu : aucune règle « $($NetCarto.Regle) ». NetCarto ne s'ouvre que depuis cette machine, sauf si vous avez ouvert le port vous-même." }
+  $actuel = [string]($regle | Get-NetFirewallPortFilter).LocalPort; $port = Port-DesReglages
+  if ($actuel -ne [string]$port) { return "Pare-feu : la règle ouvre le port $actuel, mais NetCarto est réglé sur le port $port. Lancez : netcarto.cmd redemarrer" }
+  return "Pare-feu : port $actuel ouvert aux réseaux de domaine et privés."
+}
+
 # --- « Programmes et fonctionnalités » ---
 function Inscrire-Programme([string]$version) {
   New-Item -Path $NetCarto.Registre -Force | Out-Null

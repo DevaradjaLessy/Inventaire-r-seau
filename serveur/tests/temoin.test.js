@@ -73,6 +73,14 @@ test('Témoin : seul son horodatage fait foi — ni le numéro de processus ni l
     poser({ ...frais, ...ident }); assert.strictEqual(serveurEnMarche(d), true, quoi);
     poser({ ...ancien, ...ident }); assert.strictEqual(serveurEnMarche(d), false, `${quoi} — témoin plus rafraîchi depuis dix minutes`);
   }
+  // Seule exception : la marque de voisinage. Qui la voit partage le système du serveur ; un processus disparu y prouve l'arrêt.
+  const jeton = 'ab12'.repeat(6), laMarque = path.join(os.tmpdir(), `netcarto-temoin-${jeton}`); t.after(() => fs.rmSync(laMarque, { force: true }));
+  poser({ ...frais, jeton, pid: 4000000, machine: os.hostname() }); assert.strictEqual(serveurEnMarche(d), true, 'sans marque : toujours « en marche »');
+  fs.writeFileSync(laMarque, '');
+  assert.strictEqual(serveurEnMarche(d), false, 'marque présente et processus disparu : arrêté, à coup sûr');
+  poser({ ...frais, jeton, pid: process.ppid, machine: os.hostname() }); assert.strictEqual(serveurEnMarche(d), true, 'marque présente, mais ce numéro de processus existe : un serveur tourne peut-être');
+  poser({ ...frais, jeton, pid: process.pid, machine: os.hostname() }); assert.strictEqual(serveurEnMarche(d), true, 'le numéro de processus de celui qui regarde ne prouve rien (chaque conteneur a son n° 1)');
+  poser({ ...frais, jeton: '../../etc/x', pid: 4000000 }); assert.strictEqual(serveurEnMarche(d), true, 'un jeton qui n\'a pas la forme attendue ne sert jamais de nom de fichier');
   // Témoin d'une version précédente (numéro de processus seul, jamais rafraîchi) : c'est la date du fichier qui renseigne
   poser('12345'); assert.strictEqual(serveurEnMarche(d), true);
   vieillir(); assert.strictEqual(serveurEnMarche(d), false);
@@ -104,14 +112,43 @@ test('Le témoin est rafraîchi tant que le serveur tourne ; s\'il est effacé i
   assert.ok(lignes.some(l => /Un autre serveur NetCarto a pris ce dossier/.test(l)), 'l\'arrêt est expliqué au journal');
 });
 
-test('Arrêt brutal : la restauration reste refusée tant que le témoin est frais (sauf --forcer) ; le serveur, lui, redémarre après avoir vérifié que le témoin ne bouge plus', async t => {
+/* La marque de voisinage : un fichier vide que le serveur pose dans le dossier temporaire du système, au nom du jeton de son témoin.
+   Qui la voit partage le système du serveur, donc ses numéros de processus : là, et là seulement, un processus disparu prouve l'arrêt. */
+const marque = jeton => path.join(os.tmpdir(), `netcarto-temoin-${jeton}`);
+test('Arrêt brutal sur le même système : le serveur reprend tout de suite, et la restauration passe, car le processus disparu est une preuve', async t => {
+  const d = dossierTemporaire(t), port = await portLibre();
+  const a = lancer(t, ['--donnees', d, '--port', String(port), '--http', '--demo']);
+  await attendre(async () => await sante(port) === 200);
+  const nom = /netcarto-[\w-]+\.sqlite/.exec(spawnSync(process.execPath, node(['sauvegarde', '--donnees', d]), { encoding: 'utf8' }).stdout)[0], jeton = lireTemoin(d).jeton;
+  assert.match(jeton, /^[0-9a-f]{24}$/); assert.ok(fs.existsSync(marque(jeton)), 'le serveur a posé sa marque de voisinage');
+  a.kill('SIGKILL'); await fin(a);
+  assert.ok(fs.existsSync(path.join(d, TEMOIN)), 'tué net : le témoin est resté'); assert.ok(fs.existsSync(marque(jeton)), 'sa marque aussi');
+  // Vu d'un autre processus du même système : le serveur est arrêté, sans attendre 90 secondes
+  assert.strictEqual(vuParUnAutre(d), false);
+  const r = spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d]), { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr); assert.match(r.stdout, /restaurée/i);
+  // Le serveur redémarre sans attendre : c'est ce que fait le service après une chute, ou Windows après un redémarrage
+  const debut = Date.now(), b = lancer(t, ['--donnees', d, '--port', String(port), '--http'], 'pipe');
+  let sortie = ''; b.stdout.on('data', c => { sortie += c; });
+  await attendre(async () => await sante(port) === 200);
+  assert.ok(Date.now() - debut < 8000, `redémarrage en ${Date.now() - debut} ms : pas d'attente du témoin`);
+  assert.doesNotMatch(sortie, /vérification qu'aucun autre serveur ne tourne/); assert.match(sortie, /s'est arrêté sans rendre son témoin.*reprise sans attendre/);
+  const neuf = lireTemoin(d).jeton;
+  assert.notStrictEqual(neuf, jeton); assert.ok(!fs.existsSync(marque(jeton)), 'l\'ancienne marque est retirée'); assert.ok(fs.existsSync(marque(neuf)));
+  arreterProprement(b); await fin(b);
+  assert.ok(!fs.existsSync(path.join(d, TEMOIN))); assert.ok(!fs.existsSync(marque(neuf)), 'arrêt propre : ni témoin ni marque');
+});
+
+test('Arrêt brutal vu d\'un autre système (autre conteneur) : sans marque de voisinage, la restauration reste refusée (sauf --forcer) et le serveur vérifie que le témoin ne bouge plus', async t => {
   const d = dossierTemporaire(t), port = await portLibre();
   const a = lancer(t, ['--donnees', d, '--port', String(port), '--http', '--demo']);
   await attendre(async () => await sante(port) === 200);
   const nom = /netcarto-[\w-]+\.sqlite/.exec(spawnSync(process.execPath, node(['sauvegarde', '--donnees', d]), { encoding: 'utf8' }).stdout)[0], jeton = lireTemoin(d).jeton;
   a.kill('SIGKILL'); await fin(a);
   assert.ok(fs.existsSync(path.join(d, TEMOIN)), 'tué net : le témoin est resté');
-  // Rien ne permet de savoir, d'un autre conteneur, que ce serveur est mort : la restauration attend, ou se force
+  // Un autre conteneur ne partage pas le dossier temporaire du serveur : il ne voit pas sa marque
+  fs.rmSync(marque(jeton));
+  // Rien ne permet alors de savoir que ce serveur est mort : la restauration attend, ou se force
   let r = spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d]), { encoding: 'utf8' });
   assert.strictEqual(r.status, 1); assert.match(r.stderr, /90 secondes/); assert.match(r.stderr, /--forcer/);
   r = spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d, '--forcer']), { encoding: 'utf8' });

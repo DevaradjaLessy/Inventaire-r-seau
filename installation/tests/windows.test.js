@@ -5,7 +5,8 @@
    (dossier « Program Files », tâche planifiée, pare-feu), mise à jour, retour arrière, désinstallation. Elle modifie la machine :
    elle est faite pour les machines jetables de GitHub, pas pour un poste de travail.
    NETCARTO_TEST_NODE_WINDOWS : chemin d'un node.exe (win-x64) déjà téléchargé, pour ne pas le reprendre sur nodejs.org.
-   NETCARTO_TEST_ARCHIVE : archive déjà fabriquée, à essayer telle quelle (celle qui sera publiée). */
+   NETCARTO_TEST_ARCHIVE : archive déjà fabriquée, à essayer telle quelle (celle qui sera publiée).
+   NETCARTO_TEST_EXE : installateur .exe déjà fabriqué, à essayer tel quel (celui qui sera publié). */
 'use strict';
 const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto'), https = require('https');
@@ -13,6 +14,7 @@ const { spawn, spawnSync } = require('child_process');
 
 const RACINE = path.join(__dirname, '..', '..'), WIN = path.join(RACINE, 'installation', 'windows');
 const { fabriquer, ecrireZip, minimumNode } = require(path.join(WIN, 'fabriquer.js'));
+const { fabriquerExe, texteSed, nomExe } = require(path.join(WIN, 'fabriquer-exe.js'));
 const VERSION = require(path.join(RACINE, 'serveur', 'package.json')).version;
 const sousWindows = process.platform === 'win32';
 /* Sous Windows, un dossier ne se supprime pas tant qu'un fichier y est ouvert : un reste est laissé au système plutôt que de faire échouer l'essai */
@@ -71,6 +73,8 @@ test('Archive Windows : tout ce qu\'il faut pour installer sans Internet, rien d
   // Ni essais, ni base, ni réglages locaux, ni clé, ni scripts Linux, ni outil de fabrication
   const interdits = liste.filter(f => /(^|\/)(tests|donnees-locales|\.git|linux|docker)\//.test(f) || /\.(sqlite|sqlite-\w+|key|pem|p12|pfx|env|sh)$/.test(f) || /(^|\/)(\.env.*|config\.json|netcarto\.toml)$/.test(f) && !f.endsWith('installation/windows/netcarto.toml') || /fabriquer\.js$/.test(f));
   assert.deepStrictEqual(interdits, []);
+  assert.deepStrictEqual(liste.filter(f => !f.includes('/')).sort(), ['Desinstaller.cmd', 'Essayer.cmd', 'Installer.cmd', 'LISEZ-MOI.txt', 'Mettre-a-jour.cmd'], 'à la racine : les quatre lanceurs et le mode d\'emploi, rien d\'autre');
+  assert.ok(!liste.some(f => /lancer-exe\.cmd|fabriquer-exe\.js/.test(f)), 'ni le lanceur de l\'installateur .exe, ni son outil de fabrication');
   // Chemins courts : l'archive s'extrait sans peine dans un dossier profond (limite de 260 caractères de Windows)
   assert.ok(Math.max(...liste.map(f => f.length)) <= 150, `chemin trop long : ${liste.find(f => f.length > 150)}`);
   // node.exe est un programme Windows 64 bits (en-tête « MZ », puis machine x64)
@@ -321,6 +325,23 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
     // Ce que ces commandes écrivent reste lisible par le service (la sauvegarde automatique de la nuit doit pouvoir purger les anciennes)
     assert.strictEqual((await api('POST', '/session', { identifiant: 'secours', motDePasse: 'Un-autre-mot-de-passe-77' })).code, 200);
     r = netcarto(['redemarrer']); assert.strictEqual(r.code, 0, r.sortie); assert.strictEqual((await connexion()).code, 200);
+    assert.doesNotMatch(r.sortie, /Pare-feu/, 'port inchangé : rien à dire du pare-feu');
+    // Constat de l'essai sur Windows 11 et Server 2019 : après un changement de port dans les réglages, la règle de pare-feu restait sur l'ancien
+    const reglages = path.join(DONNEES, 'netcarto.toml'), portRegle = () => psValeur(`(Get-NetFirewallRule -DisplayName NetCarto | Get-NetFirewallPortFilter).LocalPort`);
+    const changerPort = n => fs.writeFileSync(reglages, lire(reglages).replace(/^port = \d+/m, `port = ${n}`));
+    changerPort(PORT + 1);
+    r = netcarto(['redemarrer']); assert.strictEqual(r.code, 0, r.sortie);
+    assert.match(r.sortie, new RegExp(`Pare-feu : la règle « NetCarto » suit le nouveau port \\(${PORT} → ${PORT + 1}\\)`)); assert.match(r.sortie, new RegExp(`en marche \\(port ${PORT + 1}\\)`));
+    assert.strictEqual(portRegle(), String(PORT + 1)); assert.strictEqual(psValeur(`[int](Get-NetFirewallRule -DisplayName NetCarto).Profile`), '3', 'la règle refaite garde ses profils');
+    r = netcarto(['etat']); assert.match(r.sortie, new RegExp(`Pare-feu : port ${PORT + 1} ouvert`));
+    changerPort(PORT);
+    r = netcarto(['redemarrer']); assert.strictEqual(r.code, 0, r.sortie); assert.strictEqual(portRegle(), String(PORT)); assert.strictEqual((await connexion()).code, 200);
+    // Constat : une commande inconnue renvoyait vers « node netcarto.js --aide » et oubliait les commandes propres à Windows
+    r = netcarto(['nexistepas']); assert.strictEqual(r.code, 2, r.sortie);
+    assert.match(r.sortie, /Commande inconnue : « nexistepas »/); for (const c of ['etat', 'demarrer', 'arreter', 'redemarrer', 'journal', 'compte', 'sauvegarde', 'restaurer', 'sante']) assert.ok(r.sortie.includes(c), `commande ${c} rappelée`);
+    assert.doesNotMatch(r.sortie, /node netcarto\.js/); assert.match(r.sortie, /netcarto\.cmd aide/);
+    assert.strictEqual(netcarto(['sante']).code, 0, 'la commande inconnue n\'a rien lancé ni arrêté');
+    r = netcarto(['aide']); assert.strictEqual(r.code, 0); assert.match(r.sortie, /--role lecture\|technicien\|administrateur/);
   });
 
   await t.test('mise à jour : sauvegarde, données et réglages gardés', async () => {
@@ -357,6 +378,50 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
     r = ps(['-File', path.join(PROGRAMME, 'installation', 'windows', 'desinstaller.ps1'), '-Tout', '-Oui']); assert.strictEqual(r.code, 0, r.sortie);
     assert.ok(!fs.existsSync(PROGRAMME)); assert.ok(!fs.existsSync(DONNEES), 'avec -Tout, les données partent aussi');
   });
+});
+
+/* --- Installateur .exe : un seul fichier, fabriqué avec IExpress (fourni avec Windows). Il s'extrait, puis lance l'installation ci-dessus. --- */
+test('Installateur .exe : fichier de directives d\'IExpress et lanceur — forme vérifiée sur toute machine', () => {
+  const sed = texteSed({ cible: 'C:\\sortie\\NetCarto-windows-1.2.3.exe', nom: 'NetCarto 1.2.3', dossier: 'C:\\travail\\', fichiers: ['netcarto.zip', 'lancer.cmd'], commande: 'cmd /c lancer.cmd' });
+  assert.ok(!/[^\r]\n/.test(sed) && sed.includes('\r\n'), 'fins de ligne CRLF');
+  for (const ligne of ['[Version]', 'Class=IEXPRESS', '[Options]', 'PackagePurpose=InstallApp', 'RebootMode=N', 'UseLongFileName=1', 'HideExtractAnimation=1', 'InstallPrompt=', 'FinishMessage=', 'TargetName=C:\\sortie\\NetCarto-windows-1.2.3.exe', 'FriendlyName=NetCarto 1.2.3',
+    'AppLaunched=cmd /c lancer.cmd', 'PostInstallCmd=<None>', 'FILE0="netcarto.zip"', 'FILE1="lancer.cmd"', '[SourceFiles]', 'SourceFiles0=C:\\travail\\', '[SourceFiles0]', '%FILE0%=', '%FILE1%=']) assert.ok(sed.split('\r\n').includes(ligne), `directive attendue : ${ligne}`);
+  assert.throws(() => texteSed({ cible: 'C:\\x.exe', nom: 'a\r\nAppLaunched=calc', dossier: 'C:\\t\\', fichiers: ['a'], commande: 'x' }), /retour à la ligne/, 'aucune valeur ne peut ajouter une directive');
+  assert.strictEqual(nomExe('1.2.3'), 'NetCarto-windows-1.2.3.exe');
+  // Le lanceur : ASCII et CRLF comme tout fichier .cmd ; il prend le PowerShell 64 bits, n'efface aucun dossier lui-même, et garde la fenêtre ouverte
+  const b = fs.readFileSync(path.join(WIN, 'lancer-exe.cmd')), lanceur = b.toString('latin1');
+  assert.ok(b.every(o => o < 128), 'ASCII seulement'); assert.ok(!/[^\r]\n/.test(lanceur) && lanceur.includes('\r\n'), 'fins de ligne CRLF');
+  assert.match(lanceur, /Sysnative\\WindowsPowerShell/, 'PowerShell 64 bits même si le lanceur tourne en 32 bits'); assert.match(lanceur, /installer\.ps1" %NETCARTO_INSTALLATEUR_OPTIONS%/);
+  assert.doesNotMatch(lanceur, /\brd\b|rmdir|Remove-Item|\bdel\b/i, 'aucune suppression : IExpress nettoie son dossier temporaire'); assert.match(lanceur, /pause/);
+  if (!sousWindows) assert.throws(() => fabriquerExe({ archive: 'x.zip', sortie: os.tmpdir() }), /sous Windows/);
+});
+
+test('Windows : l\'installateur .exe s\'extrait, installe NetCarto, et ne laisse rien dans le dossier temporaire', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui', timeout: 900000 }, async t => {
+  const a = await archivePrete(), x = await archiveExtraite();
+  t.after(() => { ps(['-File', script(x, 'desinstaller.ps1'), '-Tout', '-Oui']); });
+  const exe = process.env.NETCARTO_TEST_EXE ? path.resolve(process.env.NETCARTO_TEST_EXE) : fabriquerExe({ archive: a.zip, sortie: temp(t) }).exe;
+  assert.strictEqual(path.basename(exe), nomExe(VERSION)); assert.ok(fs.statSync(exe).size > 30e6, 'le .exe contient l\'archive entière');
+  assert.strictEqual(lire(exe + '.sha256').split(' ')[0], crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex'));
+  const tete = fs.readFileSync(exe).subarray(0, 2).toString('latin1'); assert.strictEqual(tete, 'MZ');
+  const temporaire = () => psValeur(`@(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter 'IXP*.TMP' -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'netcarto.zip') }).Count`);
+  assert.ok(!fs.existsSync(PROGRAMME), 'NetCarto n\'est pas installé avant l\'essai');
+  // Lancé sans fenêtre ni question, comme le ferait un script : les options passent par l'environnement
+  const debut = Date.now(), r = spawnSync(exe, [], { encoding: 'utf8', timeout: 600000, env: { ...ENV, NETCARTO_INSTALLATEUR_OPTIONS: `-Oui -Port ${PORT}`, NETCARTO_INSTALLATEUR_SILENCIEUX: '1' } });
+  assert.strictEqual(r.error, undefined, String(r.error)); t.diagnostic(`installateur .exe : ${Math.round((Date.now() - debut) / 1000)} s, code ${r.status}`);
+  const s = netcarto(['sante']); assert.strictEqual(s.code, 0, `${s.sortie}\n${r.stdout}${r.stderr}`);
+  assert.strictEqual((await api('GET', '/sante')).json.ok, true);
+  // Installé par le PowerShell 64 bits : la clé de désinstallation est là où la désinstallation la cherchera
+  assert.strictEqual(psValeur(`(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetCarto').DisplayVersion`), VERSION);
+  assert.strictEqual(psValeur(`Test-Path 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetCarto'`), 'False');
+  assert.strictEqual(psValeur(`(Get-ScheduledTask -TaskName NetCarto).State`), 'Running'); assert.strictEqual(psValeur(`(Get-NetFirewallRule -DisplayName NetCarto | Get-NetFirewallPortFilter).LocalPort`), String(PORT));
+  assert.match(lire(path.join(DONNEES, 'journal', 'netcarto.log')), /[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/, 'installation neuve : le code d\'initialisation est au journal');
+  assert.strictEqual(temporaire(), '0', 'le dossier temporaire de l\'installateur a été nettoyé');
+  // Relancé sur une installation existante : c'est une mise à jour, les données restent
+  const code = /([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})\s*$/m.exec(lire(path.join(DONNEES, 'journal', 'netcarto.log')))[1];
+  assert.strictEqual((await api('POST', '/initialisation', { code, identifiant: 'admin-essai', nom: 'Essai', motDePasse: 'Mot-de-passe-d-essai-2026' })).code, 200);
+  const r2 = spawnSync(exe, [], { encoding: 'utf8', timeout: 600000, env: { ...ENV, NETCARTO_INSTALLATEUR_OPTIONS: '-Oui', NETCARTO_INSTALLATEUR_SILENCIEUX: '1' } });
+  assert.strictEqual(r2.error, undefined, String(r2.error)); assert.strictEqual(netcarto(['sante']).code, 0); assert.strictEqual((await connexion()).code, 200, 'le compte est toujours là après la mise à jour par le .exe');
+  assert.ok(fs.readdirSync(path.join(DONNEES, 'donnees', 'sauvegardes')).length >= 1, 'une sauvegarde a été faite avant la mise à jour'); assert.strictEqual(temporaire(), '0');
 });
 
 test('Windows : l\'archive s\'extrait aussi avec « Extraire tout » de l\'Explorateur et avec tar', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui', timeout: 600000 }, async t => {

@@ -1,7 +1,7 @@
-# Essais sous Windows et archive d'installation pour Windows 10, 11 et Server.
+# Essais sous Windows, archive d'installation et installateur .exe pour Windows 10, 11 et Server.
 # Sur deux machines Windows Server de GitHub : suites du serveur et de la supervision, fabrication de l'archive, puis installation
 # réelle avec cette archive (tâche planifiée, pare-feu, droits), mise à jour, retour arrière et désinstallation.
-# L'archive essayée est gardée avec le passage (14 jours). Quand une étiquette de version (v0.23.0…) est posée, elle est publiée
+# L'archive et l'installateur essayés sont gardés avec le passage (14 jours). Quand une étiquette de version (v0.23.0…) est posée, ils sont publiés
 # sur la page des versions du dépôt : c'est le fichier à télécharger pour installer ou mettre à jour.
 # Les actions sont désignées par leur commit, tenu à jour par Dependabot.
 name: Windows
@@ -45,12 +45,16 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
       - name: Archive d'installation
         run: node installation/windows/fabriquer.js --sortie archive
-      # Installation réelle sur cette machine jetable, avec l'archive qui vient d'être fabriquée et le PowerShell 5.1 de Windows
+      # Le même contenu en un seul fichier : un .exe qui s'extrait et lance l'installation, fait avec IExpress (fourni avec Windows)
+      - name: Installateur .exe
+        run: node installation/windows/fabriquer-exe.js --archive (Get-ChildItem archive\NetCarto-windows-*.zip).FullName --sortie archive
+      # Installation réelle sur cette machine jetable, avec l'archive et l'installateur qui viennent d'être fabriqués, et le PowerShell 5.1 de Windows
       - name: Essais de l'installation
         env:
           NETCARTO_TEST_INSTALLATION_WINDOWS: oui
         run: |
           $env:NETCARTO_TEST_ARCHIVE = (Get-ChildItem archive\NetCarto-windows-*.zip).FullName
+          $env:NETCARTO_TEST_EXE = (Get-ChildItem archive\NetCarto-windows-*.exe).FullName
           node --test --test-concurrency=1 installation/tests/windows.test.js
       # Un essai qui ne finit pas est arrêté et nommé, au lieu de bloquer tout le passage
       - name: Tests du serveur
@@ -98,5 +102,9 @@ jobs:
           [ -f "$fichier" ] || { echo "::error::L'étiquette $ETIQUETTE ne correspond pas à la version de l'archive ($(ls))."; exit 1; }
           sha256sum -c "$fichier.sha256"
           gh release view "$ETIQUETTE" >/dev/null 2>&1 || gh release create "$ETIQUETTE" --verify-tag --title "NetCarto $version" \
-            --notes "Archive d'installation pour Windows 10, 11 et Server (64 bits) : $fichier. Le mode d'emploi, LISEZ-MOI.txt, est dans l'archive. Nouveautés de la version : VERSIONS.md."
-          gh release upload "$ETIQUETTE" "$fichier" "$fichier.sha256" --clobber
+            --notes "Installation pour Windows 10, 11 et Server (64 bits). Deux formes, au même contenu : l'archive $fichier (son mode d'emploi, LISEZ-MOI.txt, est dedans), ou l'installateur NetCarto-windows-$version.exe (un double-clic). Nouveautés de la version : VERSIONS.md."
+          # L'installateur .exe accompagne l'archive : même contenu, en un seul fichier
+          exe="NetCarto-windows-$version.exe"
+          [ -f "$exe" ] || { echo "::error::L'installateur $exe manque à côté de l'archive."; exit 1; }
+          sha256sum -c "$exe.sha256"
+          gh release upload "$ETIQUETTE" "$fichier" "$fichier.sha256" "$exe" "$exe.sha256" --clobber

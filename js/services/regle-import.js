@@ -99,7 +99,7 @@ ${types}
 |---|---|---|
 | \`repere\` | oui | Repère de la prise, unique dans toute la base (« A3-001 ») |
 | \`piece\` | oui | Nom d'une pièce de l'étage |
-| \`x\`, \`y\` | oui | Position dans sa pièce, bords compris : une prise murale peut être exactement sur un mur |
+| \`x\`, \`y\` | oui | Position dans le repère de l'étage, pas dans celui de la pièce. Le point doit tomber dans la pièce nommée, bords compris : une prise murale peut être exactement sur un mur |
 | \`usage\` | oui | L'un des usages ci-dessous |
 
 | \`usage\` | Signifie |
@@ -115,7 +115,7 @@ Le fichier **crée** une baie qui n'existe pas encore dans NetCarto, et **place*
 | \`nom\` | oui | Nom de la baie, unique dans toute la base, 100 caractères au plus (« BAIE-A3-01 ») |
 | \`modele\` | pour créer | Nom d'un modèle de baie du catalogue de NetCarto (onglet Matériel), avec ou sans la marque : « NetShelter SX 42U 750×1070 », « APC NetShelter SX 42U 750x1070 ». Les majuscules ne comptent pas, et \`x\` vaut \`×\`. C'est le modèle qui donne la hauteur de la baie, en U |
 | \`piece\` | oui | Nom d'une pièce de l'étage |
-| \`x\`, \`y\` | oui | Position du centre de la baie, dans sa pièce |
+| \`x\`, \`y\` | oui | Position du centre de la baie, dans le repère de l'étage. Le point doit tomber dans la pièce nommée |
 
 - **La baie n'existe pas** : elle est créée, avec ce modèle. Sans \`modele\`, ou avec un modèle absent du catalogue, le fichier est refusé, et le message donne les modèles de baie du catalogue.
 - **La baie existe à cet étage** : elle est placée. \`modele\` est alors facultatif ; s'il est donné, il doit être le sien : le fichier ne change pas le modèle d'une baie.
@@ -128,7 +128,7 @@ Elles s'écrivent dans une liste \`"baies"\`, à la suite de \`"prises"\`, comme
 1. Une pièce est un **rectangle**, aux côtés parallèles à ceux de l'étage. Une pièce en L se décrit par deux rectangles (« Open space nord », « Open space sud »).
 2. Une pièce **ne dépasse pas** de l'étage.
 3. Deux pièces **ne se chevauchent pas**. Elles peuvent se toucher. Un écart de moins de 5 cm n'est pas un chevauchement : un arrondi de calcul (16,8 + 4,4) ne fait pas refuser le fichier.
-4. Un couloir est une pièce, de type \`hall\`.
+4. Un couloir est une pièce, de type \`hall\`. Les pièces n'ont pas à couvrir tout l'étage : une zone sans pièce est admise.
 5. Deux pièces du même étage n'ont pas le même nom.
 6. Une prise ou une baie est posée **dans** la pièce qu'elle nomme.
 7. Le fichier ne contient **ni identifiant technique, ni adresse IP, ni mot de passe**. Les équipements s'importent à part, par le fichier CSV de l'onglet Inventaire ; le câblage aussi, par son propre fichier (« Importer un câblage »). L'ordre est toujours : l'étage, puis les équipements, puis le câblage.
@@ -158,7 +158,7 @@ Pour **améliorer un étage existant**, téléchargez-le depuis sa fiche (« Té
 > - Chaque pièce est un rectangle. Découpe une pièce de forme irrégulière en plusieurs rectangles, nommés clairement.
 > - Les pièces ne se chevauchent pas et ne dépassent pas de l'étage.
 > - Reprends les noms de pièces écrits sur le plan. S'il n'y en a pas, numérote-les.
-> - Si une dimension n'est pas lisible sur le plan, ne l'invente pas : arrête-toi et demande-la-moi.
+> - Si une dimension n'est pas lisible sur le plan, ne l'invente pas : arrête-toi et demande-la-moi. Si je t'ai dit de faire au mieux, choisis, et dis-moi ce que tu as choisi.
 > - N'ajoute des prises ou des baies que là où je te l'indique.
 > - N'ajoute aucune clé qui n'est pas dans la règle.
 >
@@ -259,7 +259,7 @@ ${ex.texte.trimEnd()}
 > - Chaque objet est une boîte, nommée par une ligne \`o\`, avec sa matière (\`usemtl\`) prise dans la liste de la règle.
 > - N'écris que des lignes \`v\`, \`f\`, \`o\`, \`usemtl\` et des commentaires. Pas de fichier de matières, pas de texture.
 > - Ne dessine ni plafond, ni baie, ni prise, ni équipement réseau.
-> - Si une dimension ou une position me manque, ne l'invente pas : demande-la-moi.
+> - Si une dimension ou une position me manque, ne l'invente pas : demande-la-moi. Si je t'ai dit de faire au mieux, choisis, et dis-moi ce que tu as choisi.
 >
 > Avant de répondre, vérifie que chaque face cite des sommets qui existent et que tout tient dans la pièce, et dis-moi en une ligne ce que tu as supposé.
 `;
@@ -305,7 +305,7 @@ ${exempleEquipements().replace(/\r\n/g, '\n')}
 | \`baie\` | pour un modèle qui se monte en baie | Nom d'une baie qui existe déjà |
 | \`u\` | non | Emplacement dans la baie : le U le plus bas occupé par l'équipement, compté à partir de 1 en bas de la baie (« 41 » ou « U41 »). Vide : le plus haut emplacement libre |
 | \`piece\` | pour un modèle hors baie | Nom de la pièce où il est posé (borne, téléphone, caméra) |
-| \`batiment\`, \`etage\` | non | Code ou nom du bâtiment, nom ou niveau de l'étage : seulement si deux pièces portent le même nom |
+| \`batiment\`, \`etage\` | non | Code ou nom du bâtiment, nom ou niveau de l'étage. Facultatifs, mais conseillés pour un équipement hors baie, comme dans l'exemple : ils disent de quelle pièce il s'agit quand deux pièces portent le même nom |
 | \`x\`, \`y\` | non | Position dans le repère de l'étage, en mètres, pour un équipement hors baie. Vides : le centre de la pièce |
 | \`ip\` | non | Adresse IP, unique dans toute la base |
 | \`mac\` | non | Adresse MAC, unique dans toute la base |
@@ -340,7 +340,7 @@ ${exempleEquipements().replace(/\r\n/g, '\n')}
 > - Reprends les noms de modèle du catalogue tels qu'ils sont écrits. N'invente pas de modèle : s'il en manque un, dis-le-moi.
 > - Place chaque équipement de baie à un emplacement libre, sans chevauchement ; mets les panneaux de brassage près des switchs qu'ils desservent.
 > - N'invente ni adresse IP, ni adresse MAC, ni numéro de série : laisse ces cellules vides si je ne te les ai pas données.
-> - S'il te manque une information (le modèle, la baie, le nombre de switchs), ne la devine pas : demande-la-moi.
+> - S'il te manque une information (le modèle, la baie, le nombre de switchs), ne la devine pas : demande-la-moi. Si je t'ai dit de faire au mieux, choisis, et dis-moi ce que tu as choisi.
 >
 > Avant de répondre, vérifie que chaque ligne respecte les règles de la section 4, et dis-moi en une ligne ce que tu as supposé.
 `;
@@ -404,7 +404,7 @@ Une clé que NetCarto ne connaît pas fait refuser le fichier. Pour laisser une 
 | \`de\` | oui | Une extrémité |
 | \`vers\` | oui | L'autre extrémité. L'ordre entre \`de\` et \`vers\` ne compte pas |
 | \`type\` | oui | L'un des types ci-dessous |
-| \`longueur\` | non | En mètres, de 0.1 à 10000. Sans valeur : 2 m |
+| \`longueur\` | non | En mètres, de 0.1 à 10000. Sans valeur, NetCarto inscrit 2 m : c'est juste pour un cordon, faux pour un câble dans le mur. Pour celui-ci, donnez la longueur réelle, ou une estimation (la distance sur le plan entre la prise et la baie, plus les montées et les descentes) |
 
 ### Une extrémité
 
@@ -459,7 +459,8 @@ Pour **reprendre un câblage existant**, téléchargez-le depuis la fenêtre d'i
 > - Reprends les repères de prise, les noms d'équipement et les noms de port tels qu'ils sont écrits. N'en invente aucun.
 > - Pour brasser une prise jusqu'à un switch, écris deux liaisons : la prise vers un port du panneau (\`cat6a\`), puis ce même port du panneau vers un port du switch (\`patch\`).
 > - Utilise les ports dans l'ordre, sans en employer un deux fois du même côté.
-> - Si je ne t'ai pas dit sur quel panneau ou quel switch arrive une prise, ne le devine pas : demande-le-moi.
+> - Si je ne t'ai pas dit sur quel panneau ou quel switch arrive une prise, ne le devine pas : demande-le-moi. Si je t'ai dit de faire au mieux, choisis, et dis-moi ce que tu as choisi.
+> - Donne à chaque câble sa longueur réelle si je te l'ai dite. Sinon, estime-la d'après le plan, et dis-moi que c'est une estimation.
 > - N'ajoute aucune clé qui n'est pas dans la règle.
 >
 > Avant de répondre, vérifie toi-même les règles de la section 4, et dis-moi en une ligne ce que tu as supposé.

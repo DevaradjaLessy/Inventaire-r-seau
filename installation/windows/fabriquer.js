@@ -127,7 +127,8 @@ async function fabriquer({ racine, sortie, node = '', versionNode = '' }) {
   // Scripts Windows. Les scripts PowerShell portent la marque UTF-8 (sans elle, PowerShell 5.1 abîme les accents) ; tout est en CRLF.
   const win = path.join(racine, 'installation', 'windows'), texte = f => fs.readFileSync(path.join(win, f), 'utf8').replace(/^\uFEFF/, '');
   for (const f of fs.readdirSync(win).sort()) {
-    if (f === 'fabriquer.js' || f === 'LISEZ-MOI.txt' || fs.statSync(path.join(win, f)).isDirectory()) continue;
+    // Ni les outils de fabrication, ni le lanceur de l'installateur .exe (il n'a de sens que dans le .exe)
+    if (['fabriquer.js', 'fabriquer-exe.js', 'lancer-exe.cmd', 'LISEZ-MOI.txt'].includes(f) || fs.statSync(path.join(win, f)).isDirectory()) continue;
     if (f.endsWith('.ps1')) ajouter(`programme/installation/windows/${f}`, avecMarque(Buffer.from(crlf(texte(f)))));
     else if (f.endsWith('.cmd')) {
       const contenu = Buffer.from(crlf(texte(f)), 'latin1');

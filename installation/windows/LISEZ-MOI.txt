@@ -58,6 +58,11 @@ Créez tout de suite un deuxième compte administrateur, pour ne jamais rester b
 Un autre port :  ouvrez une invite de commandes en tant qu'administrateur, allez dans le dossier
 de l'archive, puis :  Installer.cmd -Port 9443
 Sans toucher au pare-feu :  Installer.cmd -SansPareFeu
+Changer de port plus tard :  modifiez la ligne « port » de C:\ProgramData\NetCarto\netcarto.toml,
+puis  netcarto.cmd redemarrer . La règle de pare-feu suit le nouveau port.
+
+Vous préférez un seul fichier ?  La même installation existe en  NetCarto-windows-@VERSION@.exe :
+un double-clic, et il fait ce que fait Installer.cmd. Relancé plus tard, il met à jour.
 
 
 3. METTRE À JOUR
@@ -76,12 +81,13 @@ Les collègues n'ont rien à faire, sauf recharger la page.
 ------------
 Dans une invite de commandes ouverte en tant qu'administrateur :
 
-  "C:\Program Files\NetCarto\netcarto.cmd" etat          en marche ou non
+  "C:\Program Files\NetCarto\netcarto.cmd" etat          en marche ou non, et ce que le pare-feu laisse entrer
   "C:\Program Files\NetCarto\netcarto.cmd" arreter
   "C:\Program Files\NetCarto\netcarto.cmd" demarrer
   "C:\Program Files\NetCarto\netcarto.cmd" redemarrer    après un changement de réglages
   "C:\Program Files\NetCarto\netcarto.cmd" journal       dernières lignes du journal
   "C:\Program Files\NetCarto\netcarto.cmd" compte admin  mot de passe perdu : en choisir un nouveau
+  "C:\Program Files\NetCarto\netcarto.cmd" compte agent --role technicien   créer un compte d'un autre rôle
   "C:\Program Files\NetCarto\netcarto.cmd" sauvegarde    copie immédiate de la base
   "C:\Program Files\NetCarto\netcarto.cmd" sauvegardes   liste des sauvegardes
   "C:\Program Files\NetCarto\netcarto.cmd" restaurer <nom>   (arrêtez NetCarto d'abord)

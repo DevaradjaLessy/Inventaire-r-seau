@@ -9,7 +9,7 @@
    L'IA n'accède pas à NetCarto : elle écrit des fichiers, le technicien les importe, et chaque import montre un aperçu avant d'écrire.
    Les adresses IP, les adresses MAC et les numéros de série ne figurent dans le dossier que si on le demande.
    Cette fonction ne touche ni à la page ni au magasin : elle reçoit la base et se lance aussi hors du navigateur. */
-import { CATEGORIES, DEVICE_STATUS, OUTLET_USAGE, ROOM_TYPES } from '../config.js';
+import { CATEGORIES, DEVICE_STATUS, OUTLET_USAGE, PORT_KIND, ROOM_TYPES } from '../config.js';
 import { regleCablage, regleEquipements, regleImport, regleModele } from './regle-import.js';
 
 /* Une cellule de tableau : jamais de barre verticale ni de retour à la ligne, qui casseraient le tableau */
@@ -34,7 +34,9 @@ function resumer(noms) {
   clore();
   return out.join(', ');
 }
-const nomsDesPorts = cat => (cat.ports || []).flatMap(g => (g.names ? g.names : Array.from({ length: g.count }, (_, i) => `${g.prefix || ''}${(g.start ?? 1) + i}`)));
+/* Les ports d'un modèle, groupe par groupe : nombre, nature (cuivre ou optique), alimentation PoE, noms */
+const portsDuModele = cat => (cat.ports || []).map(g => { const noms = g.names ? g.names : Array.from({ length: g.count }, (_, i) => `${g.prefix || ''}${(g.start ?? 1) + i}`); return `${noms.length} ${PORT_KIND[g.kind] || g.kind}${g.poe ? ' PoE' : ''}, ${g.kind === 'rj45' ? 'cuivre' : 'optique'} : ${resumer(noms)}`; }).join(' ; ');
+const poeDuModele = k => (k.poeBudgetW ? `fournit ${k.poeBudgetW} W` : k.poeDrawW ? `consomme ${k.poeDrawW} W` : '');
 const POSE = { rack: 'en baie', floor: 'au sol', wall: 'au mur', ceiling: 'dans une pièce (plafond)', desk: 'dans une pièce (bureau)' };
 
 /* id : un bâtiment ou un étage (le dossier couvre alors tout son bâtiment). options : { adresses, version, date } */
@@ -100,7 +102,9 @@ Le VLAN d'un port ne s'écrit dans aucun fichier : le technicien le règle sur l
 
 Un fichier ne peut citer que ces modèles, écrits tels quels. S'il en manque un, dis-le au technicien : il l'ajoute dans l'onglet Matériel, puis télécharge de nouveau ce dossier.
 
-${tableau(['Modèle', 'Nature', 'Se pose', 'Hauteur', 'Ports'], catalogue.map(k => [modele(k), CATEGORIES[k.category]?.one || k.category, POSE[k.mount] || k.mount, k.heightU ? `${k.heightU} U` : '', resumer(nomsDesPorts(k))]), 'Le catalogue est vide.')}`,
+La colonne « PoE » dit si le modèle alimente les appareils branchés sur lui (« fournit ») ou s'il a besoin d'être alimenté par le switch (« consomme ») : une borne ou un téléphone qui consomme se branche sur un port « PoE ». La colonne « Ports » donne, pour chaque groupe, le nombre de ports, leur nature (un port en cuivre ne se relie pas à un port optique) et leurs noms.
+
+${tableau(['Modèle', 'Nature', 'Se pose', 'Hauteur', 'PoE', 'Ports'], catalogue.map(k => [modele(k), CATEGORIES[k.category]?.one || k.category, POSE[k.mount] || k.mount, k.heightU ? `${k.heightU} U` : '', poeDuModele(k), portsDuModele(k)]), 'Le catalogue est vide.')}`,
   ].join('\n\n');
 
   return `# NetCarto — dossier pour une IA
@@ -121,7 +125,9 @@ Ce dossier te donne tout ce qu'il te faut : ta façon de travailler (section 2),
 
 ### Avant d'écrire, pose tes questions
 
-Ne devine jamais une information qui manque : demande-la au technicien, dans cette discussion. Pose tes questions par petits groupes, dans cet ordre, et attends ses réponses.
+Quand une information manque, demande-la au technicien, dans cette discussion, au lieu de la deviner en silence. Pose tes questions par petits groupes, dans cet ordre, et attends ses réponses.
+
+Deux cas où tu choisis toi-même : le technicien te dit « fais au mieux », ou il n'est pas disponible. Alors choisis, puis écris ce que tu as choisi, pour qu'il puisse le corriger.
 
 1. **L'étage.** Quel niveau, quel nom, quelles dimensions ? A-t-il un plan (image, PDF) ou des mesures ? Sinon, peut-il décrire la disposition ?
 2. **Les pièces.** Leurs noms, leur type, leurs dimensions et leur place. Sur un plan sans cotes, dis ce que tu as estimé et fais-le confirmer.
@@ -130,7 +136,19 @@ Ne devine jamais une information qui manque : demande-la au technicien, dans cet
 5. **Les équipements.** Lesquels, de quel modèle, dans quelle baie et à quelle hauteur ? Quelles bornes, quels téléphones, dans quelles pièces ?
 6. **Le câblage.** Quelle prise arrive sur quel port de quel panneau ? Quel switch dessert quelles prises ? Quels appareils sont branchés sur quelles prises ?
 
-Quand le technicien te laisse choisir (« fais au mieux »), choisis, puis dis-lui en une phrase ce que tu as décidé.
+Pour le câblage, demande aussi les longueurs. Si le technicien ne les connaît pas, estime-la d'après le plan pour chaque câble dans le mur (la distance entre la prise et la baie, plus les montées et les descentes), et dis que ce sont des estimations.
+
+**Si rien n'existe encore dans ce bâtiment**, propose cette convention de noms, et fais-la confirmer :
+
+| Quoi | Forme | Exemple, pour le bâtiment ${cellule(batiment.code)} au niveau 0 |
+|---|---|---|
+| Prise murale | code du bâtiment, niveau, tiret, numéro sur trois chiffres | \`${cellule(batiment.code)}0-001\` |
+| Baie | \`BAIE-\`, code du bâtiment, niveau, tiret, numéro | \`BAIE-${cellule(batiment.code)}0-01\` |
+| Switch, panneau, borne, téléphone | \`SW-\`, \`PP-\`, \`AP-\`, \`TEL-\`, puis code du bâtiment, niveau, tiret, numéro | \`SW-${cellule(batiment.code)}0-01\` |
+
+Si des noms existent déjà (section 3), suis leur forme et continue leur numérotation, plutôt que cette convention.
+
+**Si le technicien demande les trois fichiers d'un coup, ou n'est pas disponible** : écris-les tous les trois, dans l'ordre. Chaque fichier peut s'appuyer sur ce que le précédent crée, même si ce n'est pas encore importé. Donne la liste de tout ce que tu as supposé, et rappelle l'ordre d'import.
 
 ### Écris les fichiers dans cet ordre, un à la fois
 

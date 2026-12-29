@@ -172,7 +172,12 @@ test('Les règles disent vrai : leurs trois exemples s\'importent l\'un après l
   const etat = (hote, nom) => db.ports.find(p => p.name === nom && p.deviceId === db.devices.find(d => d.hostname === hote).id).status;
   assert.deepStrictEqual([etat('AP-A3-01', 'Eth0'), etat('SW-A3-01', 'Gi1/0/2')], ['up', 'up']);
   // Chaque règle porte sa consigne pour une IA, qui demande de ne rien inventer et de poser la question
-  for (const r of [regleEtage, regleEq, regleCab, R.regleModele()]) { assert.match(r, /Consigne à donner à une IA/); assert.match(r, /demande-l[ae]-moi/); }
+  for (const r of [regleEtage, regleEq, regleCab, R.regleModele()]) { assert.match(r, /Consigne à donner à une IA/); assert.match(r, /demande-l[ae]-moi/); assert.match(r, /Si je t'ai dit de faire au mieux, choisis, et dis-moi ce que tu as choisi/, 'l\'interdit d\'inventer a son exception'); }
+  // Phrases corrigées après l'essai Windows : repère des positions, zone sans pièce, colonnes facultatives, longueur d'un câble
+  assert.match(regleEtage, /\| `x`, `y` \| oui \| Position dans le repère de l'étage, pas dans celui de la pièce/); assert.match(regleEtage, /Les pièces n'ont pas à couvrir tout l'étage/);
+  assert.doesNotMatch(regleEtage, /\| Position dans sa pièce, bords compris|Position du centre de la baie, dans sa pièce \|/);
+  assert.match(regleEq, /`batiment`, `etage` \| non \|[^|]*conseillés pour un équipement hors baie/); assert.doesNotMatch(regleEq, /seulement si deux pièces portent le même nom/);
+  assert.match(regleCab, /Sans valeur, NetCarto inscrit 2 m.*estimation/s);
 });
 
 test('Dossier pour une IA : consigne, état du bâtiment et règles en un seul fichier ; les adresses n\'y sont que sur demande', async () => {
@@ -186,7 +191,7 @@ test('Dossier pour une IA : consigne, état du bâtiment et règles en un seul f
   let code = false; const premiers = d.split('\n').filter(l => { if (l.startsWith('```')) code = !code; return !code && /^# /.test(l); });
   assert.strictEqual(premiers.length, 1, 'les règles sont devenues des sections du dossier');
   // La consigne : pas d'accès à NetCarto, des questions avant d'écrire, l'ordre des fichiers, où les importer, ce qu'il ne faut jamais faire
-  for (const mot of ['Tu n\'accèdes pas à NetCarto', 'pose tes questions', 'Ne devine jamais', 'Importer un étage', 'Importer un câblage', 'contenu « Équipements »', 'Importer un fichier 3D', 'N\'invente ni adresse IP', 'N\'invente pas de modèle', 'Ne renomme rien', 'aucun mot de passe', 'etage-A-<niveau>.json']) assert.ok(d.includes(mot), `la consigne dit : ${mot}`);
+  for (const mot of ['Tu n\'accèdes pas à NetCarto', 'pose tes questions', 'au lieu de la deviner en silence', 'Importer un étage', 'Importer un câblage', 'contenu « Équipements »', 'Importer un fichier 3D', 'N\'invente ni adresse IP', 'N\'invente pas de modèle', 'Ne renomme rien', 'aucun mot de passe', 'etage-A-<niveau>.json']) assert.ok(d.includes(mot), `la consigne dit : ${mot}`);
   // Les règles y sont entières, exemples compris
   for (const ex of [R.texteExemple(), R.exempleEquipements().replace(/\r\n/g, '\n'), R.texteExempleCablage(), R.exempleModele().texte.trimEnd()]) assert.ok(d.includes(ex), 'exemple présent, tel quel');
   assert.ok(d.includes('# Bureau 301 : exemple de fichier 3D'), 'le commentaire d\'un fichier OBJ n\'est pas pris pour un titre');
@@ -195,7 +200,14 @@ test('Dossier pour une IA : consigne, état du bâtiment et règles en un seul f
   const baieB = db.racks.find(r => db.rooms.find(x => x.id === r.roomId && db.floors.find(f => f.id === x.floorId && f.buildingId === batB.id)));
   assert.ok(d.includes(`| ${baieA.name} |`)); assert.ok(!d.includes(baieB.name), 'rien d\'un autre bâtiment');
   assert.ok(d.includes('| SW-A1-ACC-01 | Cisco Catalyst 9200L-48P-4X |')); assert.match(d, /\| A1-010 \| R\+1 \| Open space Commercial \| ap \(Borne Wi-Fi\) \| [\d.]+ \| [\d.]+ \| PP-A1-01 · 10 \| AP-A1-01 · Eth0 \|/);
-  assert.match(d, /\| APC NetShelter SX 42U 750×1070 \| Baie \| au sol \| 42 U \|/); assert.match(d, /\| Cisco Catalyst 9200L-24P-4G \| Switch \| en baie \| 1 U \| Gi1\/0\/1 à Gi1\/0\/24, Gi1\/1\/1 à Gi1\/1\/4 \|/);
+  assert.match(d, /\| APC NetShelter SX 42U 750×1070 \| Baie \| au sol \| 42 U \|/);
+  // Le catalogue dit ce qu'il faut pour choisir un modèle : l'alimentation PoE et la nature de chaque groupe de ports (constat de l'essai Windows : un switch PoE avait été écarté faute de le savoir)
+  assert.match(d, /\| Cisco Catalyst 9200L-24P-4G \| Switch \| en baie \| 1 U \| fournit 370 W \| 24 RJ45 PoE, cuivre : Gi1\/0\/1 à Gi1\/0\/24 ; 4 SFP, optique : Gi1\/1\/1 à Gi1\/1\/4 \|/);
+  assert.match(d, /\| Cisco Catalyst 9500-16X \| Switch \| en baie \| 1 U \| — \| 16 SFP\+, optique : Te1\/0\/1 à Te1\/0\/16 \|/); assert.match(d, /\| Ubiquiti U6-Pro \| Borne Wi-Fi \|[^|]+\|[^|]*\| consomme 13 W \| 1 RJ45, cuivre : Eth0 \|/);
+  assert.match(d, /\| Générique Panneau de brassage 24 ports Cat6A 1U \| Passif \| en baie \| 1 U \| — \| 24 RJ45, cuivre : 1 à 24 \|/);
+  // Phrases demandées par l'essai : quand choisir soi-même, une convention de noms pour un bâtiment vide, les trois fichiers d'un coup, les longueurs
+  for (const mot of ['fais au mieux', 'choisis, puis écris ce que tu as choisi', 'Si rien n\'existe encore', '-001', 'BAIE-A0-01', 'les trois fichiers d\'un coup', 'n\'est pas disponible', 'estime-la d\'après le plan']) assert.ok(d.includes(mot), `le dossier dit : ${mot}`);
+  assert.doesNotMatch(d, /Ne devine jamais une information qui manque : demande-la au technicien/, 'l\'interdit ne s\'écrit plus sans son exception');
   assert.match(d, /\| 20 \| VOIX \|/);
   // Ports libres : un port de switch câblé n'est pas proposé
   const ligneSw = d.split('\n').find(l => l.startsWith('| SW-A1-ACC-01 | équipement actif |'));

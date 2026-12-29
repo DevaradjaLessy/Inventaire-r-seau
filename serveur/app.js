@@ -16,9 +16,20 @@ const PREFIXE = '/api/v1', VERROU = 'netcarto.verrou';
 /* Témoin « serveur en marche », posé dans le dossier de données : { jeton, pid, machine, demarre, vu, periode }.
    « vu » est rafraîchi par le serveur tant qu'il tourne. Il sert à deux choses : refuser un second serveur sur la même base,
    et refuser une restauration complète sous un serveur actif.
-   Seul l'horodatage fait foi. Le numéro de processus et le nom de machine ne prouvent rien : sous Docker, chaque conteneur a son
-   processus n° 1, et deux conteneurs peuvent porter le même nom. Ils ne sont notés que pour aider au diagnostic. */
+   L'horodatage fait foi. Le numéro de processus et le nom de machine ne prouvent rien à eux seuls : sous Docker, chaque conteneur a son
+   processus n° 1, et deux conteneurs peuvent porter le même nom. Ils sont notés pour aider au diagnostic.
+
+   Une seule exception, la « marque de voisinage » : un fichier vide que le serveur pose dans le dossier temporaire du système, au nom du
+   jeton de son témoin. Qui voit cette marque partage le système du serveur, donc ses numéros de processus : si le processus noté n'existe
+   plus, le serveur est arrêté, à coup sûr. Un service relancé après une chute, ou Windows après un redémarrage, reprend alors sans attendre.
+   Un autre conteneur ne voit pas la marque (il a son propre dossier temporaire) : pour lui, rien ne change. */
 const TEMOIN_MS = 10000, TEMOIN_FRAIS_MS = 90000;
+const marqueTemoin = jeton => path.join(os.tmpdir(), `netcarto-temoin-${jeton}`);
+function arreteACoupSur(t) {
+  if (!t || !/^[0-9a-f]{24}$/.test(t.jeton || '') || !Number.isInteger(t.pid) || t.pid <= 0 || t.pid === process.pid) return false;
+  if (!fs.existsSync(marqueTemoin(t.jeton))) return false;
+  try { process.kill(t.pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }   // signal 0 : le processus existe-t-il ?
+}
 function lireTemoin(dossier) {
   const f = path.join(dossier, VERROU);
   let texte, ecrit;
@@ -33,7 +44,7 @@ function lireTemoin(dossier) {
    Réponse prudente : après un arrêt brutal, elle reste « oui » pendant 90 secondes au plus. */
 function serveurEnMarche(dossier, maintenant = Date.now()) {
   const t = lireTemoin(dossier);
-  return !!t && maintenant - (+t.vu || 0) < TEMOIN_FRAIS_MS;
+  return !!t && maintenant - (+t.vu || 0) < TEMOIN_FRAIS_MS && !arreteACoupSur(t);
 }
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 /* Pose le témoin de ce processus. Refuse si un serveur tourne déjà ; un témoin périmé est remplacé. Renvoie de quoi le tenir à jour.
@@ -43,6 +54,12 @@ async function poserTemoin(dossier, periode, journal) {
   const f = path.join(dossier, VERROU), jeton = crypto.randomBytes(12).toString('hex'), demarre = Date.now();
   const refus = () => new Error(`un serveur NetCarto est déjà en marche sur ce dossier de données (${dossier}). Arrêtez-le d'abord.`);
   const contenu = () => JSON.stringify({ jeton, pid: process.pid, machine: os.hostname(), demarre, vu: Date.now(), periode });
+  // Témoin laissé par un serveur de ce système dont le processus a disparu : sa marque est retirée, et l'on n'attend pas
+  const ancien = lireTemoin(dossier);
+  if (arreteACoupSur(ancien)) {
+    journal(`Le serveur précédent (processus ${ancien.pid}) s'est arrêté sans rendre son témoin : reprise sans attendre.`);
+    fs.rmSync(path.join(dossier, VERROU), { force: true }); fs.rmSync(marqueTemoin(ancien.jeton), { force: true });
+  }
   if (serveurEnMarche(dossier)) {
     const vu0 = lireTemoin(dossier), attente = Math.min(45000, (+vu0?.periode || TEMOIN_MS) * 1.5 + 1000), fin = Date.now() + attente;
     journal(`Un témoin récent existe dans ${dossier} : vérification qu'aucun autre serveur ne tourne (${Math.ceil(attente / 1000)} s au plus)…`);
@@ -60,13 +77,14 @@ async function poserTemoin(dossier, periode, journal) {
     try { fs.writeFileSync(f, contenu(), { flag: 'wx', mode: 0o600 }); break; }
     catch (e) { if (e.code !== 'EEXIST') throw e; if (essai > 0) throw refus(); fs.rmSync(f, { force: true }); }
   }
+  try { fs.writeFileSync(marqueTemoin(jeton), '', { mode: 0o600 }); } catch { /* dossier temporaire fermé à l'écriture : pas de marque, donc l'attente habituelle */ }
   const ecrire = () => { const tmp = `${f}.${jeton}`; try { fs.writeFileSync(tmp, contenu(), { mode: 0o600 }); fs.renameSync(tmp, f); } catch { fs.rmSync(tmp, { force: true }); } };
   return {
     /* Renvoie false si un autre serveur a pris le témoin : celui-ci doit alors s'arrêter.
        Écrit à côté puis renommé : un lecteur ne voit jamais un témoin à moitié écrit. Un témoin effacé par erreur est reposé. */
     rafraichir() { const t = lireTemoin(dossier); if (t && t.jeton !== jeton) return false; ecrire(); return true; },
     /* Retiré seulement par celui qui l'a posé */
-    retirer() { try { if (lireTemoin(dossier)?.jeton === jeton) fs.rmSync(f, { force: true }); } catch { /* dossier déjà supprimé */ } },
+    retirer() { try { if (lireTemoin(dossier)?.jeton === jeton) fs.rmSync(f, { force: true }); } catch { /* dossier déjà supprimé */ } fs.rmSync(marqueTemoin(jeton), { force: true }); },
   };
 }
 

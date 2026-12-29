@@ -436,6 +436,25 @@ test('Serveur : un lien de mot de passe déjà utilisé le dit dès l\'ouverture
   assert.ok(!/reinitialisation=/.test(p2.url()), 'le jeton ne reste pas dans la barre d\'adresse');
   await autre.close();
 }, { serveur: true, erreursAttendues: /./ });
+test('Fenêtre étroite d\'ordinateur (1024 px) : la barre du plan reste dans sa colonne, les onglets de vue ne sont ni coupés ni repliés sur deux lignes', async page => {
+  // Constat de l'essai sous Windows : dans une fenêtre de 1024 px, la barre du plan recouvrait le haut de la fiche de droite
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.evaluate(() => NetCarto.select(NetCarto.Store.db.floors[1].id, { view: 'plan' }));
+  await page.waitForSelector('svg.plan');
+  const m = await page.evaluate(() => { const b = e => { const r = e.getBoundingClientRect(); return { g: r.left, d: r.right, h: r.top, b: r.bottom }; };
+    return { barre: b(document.querySelector('#v-plan .overlay.tl')), fiche: b(document.querySelector('#detail')), vue: b(document.querySelector('#v-plan')), onglets: [...document.querySelectorAll('#c-views button')].map(x => ({ ...b(x), t: x.innerText.trim() })), boutons: [...document.querySelectorAll('#v-plan .overlay.tl > *')].filter(x => x.offsetParent).length, legende: b(document.querySelector('#v-plan .overlay.bl')) }; });
+  assert.ok(m.barre.d <= m.fiche.g + 0.5, `la barre du plan s'arrête à ${Math.round(m.barre.d)} px, la fiche commence à ${Math.round(m.fiche.g)} px`);
+  assert.ok(m.barre.d <= m.vue.d + 0.5 && m.legende.d <= m.vue.d + 0.5, 'barre et légende tiennent dans la vue');
+  assert.ok(m.boutons >= 8, 'tous les outils du plan restent accessibles');
+  assert.strictEqual(m.onglets.length, 4);
+  for (const o of m.onglets) { assert.ok(o.b - o.h <= 32, `onglet « ${o.t} » sur une seule ligne (${Math.round(o.b - o.h)} px de haut)`); assert.ok(o.d <= m.fiche.g + 0.5 && o.d <= m.vue.d + 0.5, `onglet « ${o.t} » entièrement visible`); }
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // Les autres vues ont la même barre : baie 3D
+  await page.evaluate(() => NetCarto.select(NetCarto.Store.db.racks[0].id, { view: 'rack' }));
+  await page.waitForFunction(() => document.querySelector('#r3d-tools')?.children.length > 0);
+  const r = await page.evaluate(() => [document.querySelector('#r3d-tools').getBoundingClientRect().right, document.querySelector('#detail').getBoundingClientRect().left]);
+  assert.ok(r[0] <= r[1] + 0.5, `barre de la baie : ${Math.round(r[0])} px, fiche : ${Math.round(r[1])} px`);
+});
 test('Thème clair et sombre, mémorisé', async page => {
   await page.click('[data-act=theme]');
   assert.strictEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 246, 244)');
