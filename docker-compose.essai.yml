@@ -5,26 +5,54 @@
 #
 # puis ouvrir https://127.0.0.1:8443.
 #
-# C'est le même conteneur que docker-compose.yml, avec les mêmes protections. Deux différences : la base et les
-# réglages vont dans des volumes de Docker, et non dans /var/lib/netcarto et /etc/netcarto, qui n'existent pas
-# sur un poste Windows et ne sont pas partagés sous macOS ; et la base démarre remplie du jeu de démonstration
-# fictif, pour avoir quelque chose à regarder.
+# C'est le même conteneur que docker-compose.yml, avec les mêmes protections. Trois différences :
+#   - le port n'est ouvert qu'à ce poste (127.0.0.1) : les autres machines du réseau ne peuvent pas atteindre l'essai ;
+#   - la base et les réglages vont dans des volumes de Docker, et non dans /var/lib/netcarto et /etc/netcarto,
+#     qui n'existent pas sur un poste Windows et ne sont pas partagés sous macOS ;
+#   - la base démarre remplie du jeu de démonstration fictif, pour avoir quelque chose à regarder.
 #
 # Arrêter :              docker compose -f docker-compose.essai.yml down
 # Arrêter et tout effacer : docker compose -f docker-compose.essai.yml down --volumes
 #
 # Pour un serveur, utiliser docker-compose.yml (voir installation/README.md).
+# Ce fichier se lit seul : les protections y sont réécrites, et installation/tests/docker.test.js vérifie
+# qu'elles restent celles de docker-compose.yml.
 name: netcarto-essai
 
 services:
   netcarto:
-    extends:
-      file: docker-compose.yml
-      service: netcarto
+    image: netcarto:latest
+    build:
+      context: .
+      dockerfile: installation/docker/Dockerfile
+    restart: unless-stopped
     command: ["--demo"]       # premier démarrage sur le jeu de démonstration fictif, tant que la base ne contient aucun site
+    ports:
+      - "127.0.0.1:8443:8443"   # ce poste seulement
+    environment:
+      TZ: Europe/Paris
     volumes:
       - netcarto-donnees:/var/lib/netcarto
       - netcarto-reglages:/etc/netcarto
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
 
 volumes:
   netcarto-donnees:

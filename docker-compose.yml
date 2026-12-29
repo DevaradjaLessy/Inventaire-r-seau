@@ -1,6 +1,6 @@
 # NetCarto avec Docker.
 #   docker compose up -d                 construit l'image au premier lancement, puis démarre NetCarto
-#   docker compose logs netcarto         affiche le code d'initialisation à la première mise en route
+#   docker compose logs netcarto         affiche le code d'initialisation à la première mise en route (-t : avec la date de chaque ligne)
 # Ouvrez ensuite https://<adresse-du-serveur>:8443
 #
 # Données de la machine hôte :
@@ -41,3 +41,12 @@ services:
       - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
+    # Bornes : NetCarto tient dans 100 Mo environ au repos. Au-delà de ces limites, c'est une anomalie, et elle ne doit pas emporter la machine.
+    mem_limit: 2g
+    pids_limit: 256
+    # Journal du conteneur : cinq fichiers de 10 Mo au plus, les plus anciens sont remplacés
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

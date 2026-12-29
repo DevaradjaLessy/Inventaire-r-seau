@@ -126,6 +126,7 @@ function commandeSauvegardes(args) {
     console.log(`NetCarto ${app.version} à l'écoute sur ${app.protocole}://${app.hote}:${app.port}`);
     console.log(`Données : ${cfg.donnees.dossier}${cfg.fichier ? ` — réglages : ${cfg.fichier}` : ' — réglages par défaut'}`);
     if (app.certificat?.autoSigne) console.log(`HTTPS : certificat auto-signé (${app.certificat.fichier}). Le navigateur affichera un avertissement à la première visite : c'est attendu.`);
+    if (app.certificat?.refait) console.log('HTTPS : le certificat auto-signé avait expiré, il vient d\'être refait pour 825 jours. Les navigateurs demanderont de l\'accepter de nouveau.');
     if (!app.certificat) console.log('ATTENTION : HTTPS désactivé. Les mots de passe circulent en clair : à réserver aux essais sur ce poste.');
     if (app.codeInitialisation) console.log(`\nAucun compte n'existe encore. Ouvrez la page et créez le compte administrateur avec ce code :\n\n    ${app.codeInitialisation}\n`);
   } catch (e) { console.error(`Démarrage impossible : ${e.message}`); process.exit(1); }

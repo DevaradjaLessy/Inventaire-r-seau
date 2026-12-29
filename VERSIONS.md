@@ -2,6 +2,32 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.22.1 — 29 décembre 2026
+
+Corrections issues d'un audit par l'usage : NetCarto installé avec Docker, une société inventée saisie par la page, par fichiers et par l'API, dix-huit situations d'administrateur. Aucun défaut bloquant ; cette version corrige le plus sérieux et les plus simples.
+
+**À savoir avant de mettre à jour**
+
+- **L'API refuse maintenant ce que la page refusait déjà.** Un script qui crée un équipement sans tous les ports de son modèle, un câble cuivre vers un port optique, deux pièces qui se recouvrent, une prise hors de sa pièce ou un port sur un VLAN inexistant reçoit une réponse 422, avec la raison. Seul ce que le lot crée ou change est jugé : une base qui contient déjà un tel écart reste modifiable.
+- **L'essai sur un poste (`docker-compose.essai.yml`) n'est plus ouvert qu'au poste lui-même.** Pour l'ouvrir aux autres machines, utilisez `docker-compose.yml`.
+- **Le conteneur est borné** : 2 Go de mémoire, 256 processus, cinq fichiers de journal de 10 Mo. Relancez-le par `docker compose up -d` pour que ces bornes s'appliquent.
+- Le schéma de la base ne change pas.
+
+**Corrigé**
+
+- **Serveur : cinq règles de saisie manquaient à l'API.** Elles n'étaient appliquées que par la page. Le serveur les applique désormais à chaque lot : le cuivre ne se relie pas à l'optique et le type de câble suit ses extrémités ; deux pièces d'un même étage ne se recouvrent pas (5 cm de tolérance) ; une prise reste dans sa pièce ; le VLAN d'un port existe, et un VLAN encore affecté ne se supprime pas ; un équipement se crée avec tous les ports de son modèle. L'exemple du guide de l'API créait un switch avec un seul port : il crée maintenant une borne Wi-Fi, avec son port.
+- **VLAN : un sous-réseau impossible (`10.42.300.0/24`) était accepté**, puis ignoré sans un mot par le plan d'adressage. Il est refusé, dans la page comme au serveur.
+- **Supervision : une source déclarée au serveur ne s'affichait chez personne** tant que chacun n'avait pas choisi « Relais NetCarto » dans la fenêtre des sources. Elle s'affiche maintenant d'elle-même chez tous ceux qui n'ont rien choisi, sous le nom « Supervision du serveur ». Choisir « Aucune » reste respecté.
+- **Docker : le fichier d'essai publiait le port 8443 sur toutes les interfaces.** Il ne le publie plus que sur `127.0.0.1`.
+- **Certificat auto-signé expiré** : il n'était jamais refait. NetCarto le refait au démarrage et le dit dans le journal. Un certificat fourni par l'administrateur n'est jamais touché.
+
+**Ajouté**
+
+- **Guide d'installation** : la marche à suivre complète derrière un proxy d'entreprise qui inspecte le HTTPS ; le message `pull access denied` du premier lancement, qui est normal ; `docker compose logs -t` pour dater le journal.
+- **Les deux règles d'import** (étage, fichier 3D d'une pièce) répondent aux doutes qu'elles laissaient à une IA qui ne connaît qu'elles : tolérance de 5 cm entre deux pièces, prise admise sur un mur, position d'une baie par son centre, pièce existante reconnue sans tenir compte des majuscules, étage à décrire avant le fichier 3D, refus au-delà de 5 cm de dépassement, noms d'objets sans accent, matière qui dure jusqu'à la suivante, sol à ne pas dessiner. Chaque phrase ajoutée est vérifiée par un essai.
+
+**Non retenu.** L'audit proposait de limiter les caractères d'un nom d'hôte. Ce n'est pas fait : NetCarto accepte n'importe quel texte et le neutralise à l'affichage, et les essais de sécurité reposent sur ce choix.
+
 ## 0.22.0 — 28 décembre 2026
 
 Une pièce se voit en 3D, et un fichier 3D peut l'habiller. **Le schéma de la base passe au niveau 7.**

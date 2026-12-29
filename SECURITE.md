@@ -325,6 +325,15 @@ Les versions 0.21.0 et 0.22.0 ajoutent deux fichiers que l'utilisateur prépare 
 - le fichier 3D est du texte dont chaque ligne a une forme imposée, la même dans l'interface et au serveur ; il ne peut porter ni lien, ni image, ni code ; il n'est jamais inséré dans la page, seulement lu comme une suite de nombres ; sa taille, son nombre de sommets et de triangles sont bornés ;
 - les noms venus de ces fichiers passent par `esc()` à l'affichage ; les scénarios importent un nom piégé et vérifient qu'il ne s'exécute pas.
 
+La version 0.22.1 suit un audit par l'usage (NetCarto sous Docker, société inventée, API). Ce qu'elle change pour la sécurité et la justesse des données :
+
+- **les règles de saisie de la page sont aussi celles du serveur** : cuivre et optique, recouvrement de pièces, prise dans sa pièce, VLAN existant, ports du modèle. Un compte technicien, ou un script, ne peut plus enregistrer par l'API ce que la page refuse (`serveur/donnees/regles.js`, `serveur/tests/regles-lot.test.js`) ;
+- **l'essai Docker sur un poste n'écoute plus que sur `127.0.0.1`** : sur un réseau d'entreprise, les voisins ne peuvent plus atteindre la démonstration ;
+- **le conteneur est borné** en mémoire, en processus et en taille de journal ;
+- **un certificat auto-signé expiré est refait** au démarrage.
+
+Le nom d'hôte reste un texte libre : c'est voulu. Tout texte est neutralisé à l'affichage, et les scénarios « aucun texte saisi n'est interprété comme du code » le vérifient avec des noms piégés.
+
 ### 13.2 Ce qui reste ouvert
 
 Les points des sections 11.2 et 12.2, inchangés.

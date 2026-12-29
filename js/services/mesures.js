@@ -62,6 +62,8 @@ function simulate() {
 const SOURCES = {
   none: { label: 'Aucune (saisie manuelle uniquement)' },
   simulation: { label: 'Simulation (démonstration, sans équipement)', fetch: async () => simulate() },
+  // Mode serveur : les sources que l'administrateur a déclarées dans les réglages du serveur. Tous les postes lisent le même relevé.
+  serveur: { label: 'Supervision du serveur (sources réglées par l\'administrateur)', serveur: true, fetch: cfg => SOURCES.relais.fetch({ ...cfg, url: '', token: '' }) },
   relais: {
     label: 'Relais NetCarto (PRTG, SNMP, Zabbix…)', needsUrl: true,
     async fetch(cfg) {
@@ -79,7 +81,8 @@ const SOURCES = {
 sansHeritage(SOURCES);
 const Live = {
   KEY: 'netcarto:source',
-  cfg: { type: 'none', url: '', token: '', interval: 30 },   // url vide : le relais est à la même adresse que la page
+  cfg: { type: 'none', url: '', token: '', interval: 30 },
+  choisi: false,         // vrai dès que l'utilisateur a choisi une source dans ce navigateur (voir parDefaut)   // url vide : le relais est à la même adresse que la page
   state: 'off',          // off | ok | error
   error: '', ts: 0, source: '', dev: new Map(), port: new Map(), unmatched: [], matched: 0,
   sources: [],           // état de chaque source du relais : { nom, ok, erreur, equipements, ts }
@@ -92,20 +95,32 @@ const Live = {
     try {
       const v = JSON.parse(localStorage.getItem(this.KEY) || '{}');
       if (!v || typeof v !== 'object' || Array.isArray(v)) return;
-      if (typeof v.type === 'string' && SOURCES[v.type]) this.cfg.type = v.type;
+      // « serveur » n'a de sens qu'en mode serveur : en démonstration, ce réglage est ignoré
+      if (typeof v.type === 'string' && Object.hasOwn(SOURCES, v.type) && !(SOURCES[v.type].serveur && !Sync.api)) { this.cfg.type = v.type; this.choisi = true; }
       if (typeof v.url === 'string') this.cfg.url = v.url.slice(0, 500);
       if (typeof v.token === 'string') this.cfg.token = v.token.slice(0, 500);
       const n = typeof v.interval === 'number' ? v.interval : typeof v.interval === 'string' && /^\d{1,5}$/.test(v.interval) ? +v.interval : NaN;
       if (Number.isFinite(n)) this.cfg.interval = Math.min(3600, Math.max(5, Math.round(n)));
     } catch { /* réglages illisibles : valeurs par défaut */ }
   },
-  save() { try { localStorage.setItem(this.KEY, JSON.stringify(this.cfg)); } catch { /* stockage indisponible */ } },
+  save() { this.choisi = true; try { localStorage.setItem(this.KEY, JSON.stringify(this.cfg)); } catch { /* stockage indisponible */ } },
+  /* Mode serveur, et rien de choisi dans ce navigateur : si l'administrateur a déclaré une source au serveur, elle s'affiche d'elle-même.
+     Rien n'est enregistré : c'est un défaut, pas un choix. « Aucune », une fois choisi, est respecté. */
+  async parDefaut() {
+    if (!Sync.api || this.choisi) return;
+    try {
+      const r = await fetch(Sync.api + '/supervision/sante', { credentials: 'same-origin', cache: 'no-store' });
+      const j = r.ok ? await r.json() : null;
+      if (!this.choisi && Array.isArray(j?.sources) && j.sources.length) { this.cfg.type = 'serveur'; await this.start(); }
+    } catch { /* serveur injoignable : l'étiquette d'état le dit déjà */ }
+  },
   on(fn) { this.subs.add(fn); },
   emit() { Cache.clear(); for (const fn of this.subs) fn(); },
   /* (Re)démarre le relevé périodique selon les réglages */
   start() {
     clearInterval(this.timer);
-    this.vider(); this.matched = 0; this.ts = 0; this.error = '';
+    // « ok » ne se dit qu'une fois un relevé reçu : pendant un redémarrage, les mesures viennent d'être vidées
+    this.vider(); this.matched = 0; this.ts = 0; this.error = ''; this.state = 'off';
     if (!SOURCES[this.cfg.type].fetch) { this.state = 'off'; this.emit(); return; }
     this.timer = setInterval(() => this.poll(), Math.max(5, +this.cfg.interval || 30) * 1000);
     return this.poll();

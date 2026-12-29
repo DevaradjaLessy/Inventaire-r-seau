@@ -79,4 +79,5 @@ if (!api) prevenirBaseRefusee();   // démonstration : la base enregistrée dans
 if (api) { const securite = () => chargerSecurite().catch(() => { /* serveur injoignable : l'étiquette d'état le dit déjà */ }); securite(); setInterval(securite, 300000); }
 Live.load();
 Live.start();   // relevés de supervision, si une source est configurée
+Live.parDefaut();   // mode serveur, rien de choisi : la supervision déclarée par l'administrateur s'affiche d'elle-même
 window.NetCarto = { toast, outletInfo, familleDapresNom, impactOf, planAdressage, ageDuParc, liaisons, normIf, Sync, addRoom, deleteStructure, deleteVlan, Live, Store, UI, Views, Views3D, Carto, trace, topology, connect, disconnect, installFromStock, removeDevice, replaceDevice, saveVlan, select: (id, o) => select(id, o) };   // accès depuis la console du navigateur, pour le diagnostic

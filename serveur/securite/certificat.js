@@ -51,10 +51,11 @@ function adressesLocales(hote) {
   for (const liste of Object.values(interfaces)) for (const i of liste || []) if (!i.internal) a.add(i.address.split('%')[0]);
   return [...a];
 }
-/* Prépare le HTTPS. Renvoie null s'il est désactivé, sinon { cert, key, autoSigne, fichier }. */
+/* Prépare le HTTPS. Renvoie null s'il est désactivé, sinon { cert, key, autoSigne, fichier, expire, refait }.
+   refait : « expiré » quand le certificat auto-signé avait expiré et vient d'être refait. Un certificat fourni n'est jamais touché. */
 function preparerHttps(cfg = {}, dossierDonnees, { hote = '127.0.0.1' } = {}) {
   if (cfg.actif === false) return null;
-  let crt = cfg.certificat || '', cle = cfg.cle || '', autoSigne = false;
+  let crt = cfg.certificat || '', cle = cfg.cle || '', autoSigne = false, refait = '';
   if (!!crt !== !!cle) throw new Error('HTTPS : indiquez les deux fichiers, « certificat » et « cle », ou aucun des deux.');
   if (crt) { for (const f of [crt, cle]) if (!fs.existsSync(f)) throw new Error(`HTTPS : fichier introuvable : ${f}`); }
   else {
@@ -66,8 +67,13 @@ function preparerHttps(cfg = {}, dossierDonnees, { hote = '127.0.0.1' } = {}) {
     const nomsEnPlus = demandes.filter(n => !net.isIP(n)), adressesEnPlus = demandes.filter(n => net.isIP(n));
     // Un certificat existant est gardé tant qu'il couvre tout ce qui est demandé (les navigateurs l'ont déjà accepté)
     let aRefaire = !fs.existsSync(crt) || !fs.existsSync(cle);
-    if (!aRefaire && demandes.length) {
-      try { const x = new crypto.X509Certificate(fs.readFileSync(crt)); aRefaire = !nomsEnPlus.every(n => x.checkHost(n)) || !adressesEnPlus.every(a => x.checkIP(a)); } catch { aRefaire = true; }
+    if (!aRefaire) {
+      try {
+        const x = new crypto.X509Certificate(fs.readFileSync(crt));
+        // Expiré : plus aucun navigateur ne l'accepte, ni la commande « sante ». Il est à NetCarto : il le refait, et le dit.
+        if (new Date(x.validTo) <= new Date()) { aRefaire = true; refait = 'expiré'; }
+        else if (demandes.length) aRefaire = !nomsEnPlus.every(n => x.checkHost(n)) || !adressesEnPlus.every(a => x.checkIP(a));
+      } catch { aRefaire = true; }
     }
     if (aRefaire) {
       const g = genererCertificat({ noms: [...new Set(['localhost', os.hostname(), ...nomsEnPlus])], adresses: [...new Set([...adressesLocales(hote), ...adressesEnPlus])] });
@@ -81,6 +87,6 @@ function preparerHttps(cfg = {}, dossierDonnees, { hote = '127.0.0.1' } = {}) {
   let correspond = false;
   try { correspond = x.checkPrivateKey(crypto.createPrivateKey(key)); } catch { /* clé illisible */ }
   if (!correspond) throw new Error('HTTPS : la clé ne correspond pas au certificat.');
-  return { cert, key, autoSigne, fichier: crt, expire: new Date(x.validTo) };
+  return { cert, key, autoSigne, fichier: crt, expire: new Date(x.validTo), refait };
 }
 module.exports = { genererCertificat, preparerHttps };

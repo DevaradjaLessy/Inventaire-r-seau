@@ -6,6 +6,7 @@ import { defaultCatalog } from '../catalogue.js';
 import { emptyDb } from '../demo.js';
 import { retirer, Store } from '../store.js';
 import { byId, labelOf } from './requetes.js';
+import { reseau } from './adressage.js';
 
 /* Base vide pour démarrer sur un vrai réseau : aucun site, catalogue de départ, stock à zéro, VLAN usuels */
 function emptyBase() {
@@ -83,7 +84,8 @@ function saveVlan(v, originalId = null) {
   const id = Math.round(+v.id);
   if (!Number.isInteger(id) || id < 1 || id > 4094) throw new Error('Numéro de VLAN attendu entre 1 et 4094.');
   const color = /^#[0-9a-fA-F]{6}$/.test(v.color || '') ? v.color : VLAN_GREY, name = txt(v.name, 'Le nom du VLAN').toUpperCase(), subnet = String(v.subnet || '').trim();
-  if (subnet && !/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(subnet)) throw new Error('Sous-réseau attendu sous la forme 10.10.10.0/24.');
+  // La forme ne suffit pas : « 10.42.300.0/24 » a la bonne forme et n'existe pas. Il était accepté, puis ignoré sans un mot par le plan d'adressage.
+  if (subnet && !(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(subnet) && reseau(subnet))) throw new Error('Sous-réseau impossible : quatre nombres de 0 à 255, puis un masque de 0 à 32, par exemple 10.10.10.0/24.');
   if (id !== originalId && Store.idx.vlan.has(id)) throw new Error(`Le VLAN ${id} existe déjà.`);
   Store.commit('edit', originalId == null ? `Création du VLAN ${id} (${name})` : `Modification du VLAN ${id} (${name})`, db => {
     if (originalId == null) db.vlans.push({ id, name, color, subnet });

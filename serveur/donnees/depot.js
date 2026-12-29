@@ -64,10 +64,10 @@ function creerDepot(pilote, versionSchema) {
     if (fl) ecrireFilles(cle, fl);
   }
   /* Contrôles communs avant validation : clés étrangères, puis règles métier */
-  function controler(touchees) {
+  function controler(touchees, lot = null) {
     const v = p.violationsCles()[0];
     if (v) throw new ErreurMetier('regle', `Référence invalide : ${LIBELLE[v.table] ? 'un élément « ' + LIBELLE[v.table] + ' »' : v.table} pointe vers un élément « ${LIBELLE[v.parent] || v.parent} » absent (référence introuvable, ou élément encore référencé).`);
-    const m = verifier(p, touchees);
+    const m = verifier(p, touchees, lot);
     if (m) throw new ErreurMetier('regle', m);
   }
   const nomDe = (c, o) => (o && (o.hostname || o.name || o.label || o.model || o.title || o.id || o.catalogId)) || c;
@@ -83,6 +83,8 @@ function creerDepot(pilote, versionSchema) {
     if (lot.changements.length > MAX_CHANGEMENTS) throw new ErreurMetier('invalide', `Lot trop volumineux (${MAX_CHANGEMENTS} changements au plus).`);
     return p.transaction(() => {
       const touchees = new Set(), r = revision() + 1;
+      // Ce que le lot écrit et supprime, par collection : les règles propres aux lots ne jugent que cela (regles.js)
+      const ecritures = new Map(), note = c => ecritures.get(c) || ecritures.set(c, { ecrits: new Map(), supprimes: new Set() }).get(c);
       for (const ch of lot.changements) {
         if (!ch || typeof ch !== 'object') throw new ErreurMetier('invalide', 'Changement mal formé.');
         const c = ch.collection, s = spec(c), cle = cleValide(c, ch.cle), qui = `${LIBELLE[s.table]} ${nomDe(c, ch.apres || ch.avant)}`;
@@ -94,20 +96,20 @@ function creerDepot(pilote, versionSchema) {
         if (ch.op === 'creer') {
           if (courant) throw new ErreurMetier('conflit', `Cet élément existe déjà : ${qui}.`);
           if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé ne correspond pas à l'objet à créer.`);
-          ecrire(() => inserer(c, ch.apres), qui);
+          ecrire(() => inserer(c, ch.apres), qui); note(c).ecrits.set(cle, { avant: note(c).ecrits.get(cle)?.avant || null, apres: ch.apres });
         } else if (ch.op === 'modifier' || ch.op === 'supprimer') {
           if (!courant) throw new ErreurMetier('conflit', `Élément introuvable, il a peut-être été supprimé entre-temps : ${qui}.`);
           if (!ch.avant) throw new ErreurMetier('invalide', `${c} : la valeur « avant » est obligatoire pour ${ch.op}.`);
           const { ligne, filles: fl } = versLigne(c, ch.avant, true);
           if (!isDeepStrictEqual(versObjet(c, ligne, fl), courant)) { const auteur = comptes.dernierAuteur(c, cle); throw new ErreurMetier('conflit', `${qui} a été modifié entre-temps${auteur ? ' par ' + auteur : ' par quelqu\'un d\'autre'}. Les données ont été rechargées : vérifiez, puis recommencez.`); }
-          if (ch.op === 'supprimer') ecrire(() => p.lancer(`DELETE FROM ${s.table} WHERE ${colonneCle(c)} = ?`, [cle]), qui);
-          else { if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé d'un élément ne se modifie pas.`); ecrire(() => modifier(c, cle, ch.apres), qui); }
+          if (ch.op === 'supprimer') { ecrire(() => p.lancer(`DELETE FROM ${s.table} WHERE ${colonneCle(c)} = ?`, [cle]), qui); note(c).ecrits.delete(cle); note(c).supprimes.add(cle); }
+          else { if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé d'un élément ne se modifie pas.`); ecrire(() => modifier(c, cle, ch.apres), qui); const deja = note(c).ecrits.get(cle); note(c).ecrits.set(cle, { avant: deja ? deja.avant : courant, apres: ch.apres }); }
         } else throw new ErreurMetier('invalide', `Opération inconnue : « ${ch.op} » (attendu : creer, modifier ou supprimer).`);
         // Journal d'audit : valeur avant et après (l'historique affiché dans l'interface n'y est pas recopié)
         if (c !== 'history') tracer(ctx, ch.op, c, cle, String(nomDe(c, ch.apres || ch.avant)), ch.op === 'creer' ? null : courant, ch.op === 'supprimer' ? null : ch.apres, r);
       }
       if (touchees.has('history')) elaguerHistorique();
-      ecrire(() => controler(touchees));
+      ecrire(() => controler(touchees, ecritures));
       // Ligne de synthèse : le libellé que l'interface donne à l'opération (« Remplacement de… »), écrite en dernier pour être lue en premier
       const titre = lot.changements.find(ch => ch.collection === 'history' && ch.op === 'creer')?.apres?.text, n = lot.changements.filter(ch => ch.collection !== 'history').length;
       if (typeof titre === 'string' && titre && n) tracer(ctx, 'operation', '', '', titre.slice(0, 300), null, { changements: n }, r);

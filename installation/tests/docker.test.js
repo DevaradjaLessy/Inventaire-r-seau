@@ -19,6 +19,9 @@ test('docker-compose.yml : fichier valide, dossiers convenus, conteneur durci', 
   assert.deepStrictEqual(s.ports.map(p => `${p.published}:${p.target}`), ['8443:8443']);
   assert.strictEqual(s.read_only, true); assert.deepStrictEqual(s.cap_drop, ['ALL']); assert.ok(s.security_opt.includes('no-new-privileges:true'));
   assert.strictEqual(s.restart, 'unless-stopped');
+  // Bornes : une fuite de mémoire, une avalanche de processus ou un journal qui grossit ne doivent pas emporter la machine
+  assert.ok(+s.mem_limit >= 1024 ** 3 && +s.mem_limit <= 4 * 1024 ** 3, `mémoire bornée (${s.mem_limit})`); assert.ok(s.pids_limit >= 64 && s.pids_limit <= 1024, `processus bornés (${s.pids_limit})`);
+  assert.strictEqual(s.logging.driver, 'json-file'); assert.match(s.logging.options['max-size'], /^\d+m$/); assert.ok(+s.logging.options['max-file'] >= 2, 'journaux tournants');
   assert.doesNotMatch(JSON.stringify(s.environment || {}), /token|secret|mot.?de.?passe|password/i, 'aucun secret dans le fichier');
 });
 
@@ -31,8 +34,10 @@ test('docker-compose.essai.yml : pour essayer sur son poste — mêmes protectio
   assert.deepStrictEqual(Object.keys(c.volumes).sort(), ['netcarto-donnees', 'netcarto-reglages']);
   assert.notStrictEqual(c.name, lire('docker-compose.yml').name, 'un essai ne se mélange pas avec une installation');
   assert.deepStrictEqual(s.command, ['--demo'], 'un essai démarre sur le jeu de démonstration fictif');
-  // Tout le reste vient du fichier de référence : rien n'est recopié, donc rien ne peut diverger
-  for (const k of ['read_only', 'cap_drop', 'cap_add', 'security_opt', 'tmpfs', 'restart', 'ports', 'build']) assert.deepStrictEqual(s[k], ref[k], `même réglage « ${k} » que docker-compose.yml`);
+  // Un essai n'est ouvert qu'au poste lui-même : sur un réseau d'entreprise, les voisins ne doivent pas pouvoir l'atteindre (audit du 28 décembre 2026)
+  assert.deepStrictEqual(s.ports.map(p => `${p.host_ip}:${p.published}:${p.target}`), ['127.0.0.1:8443:8443']);
+  // Les protections sont écrites dans les deux fichiers (le port diffère, et un fichier qui se lit seul marche avec tout Docker Compose) : elles ne doivent pas diverger
+  for (const k of ['image', 'read_only', 'cap_drop', 'cap_add', 'security_opt', 'tmpfs', 'restart', 'build', 'mem_limit', 'pids_limit', 'logging']) assert.deepStrictEqual(s[k], ref[k], `même réglage « ${k} » que docker-compose.yml`);
 });
 
 /* Récupéré sous Windows, le dépôt ne doit pas changer les fins de ligne des scripts : un script en CRLF ne démarre pas dans le conteneur */

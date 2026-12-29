@@ -311,7 +311,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 
 **Lire avant d'écrire.** `GET /catalogue` donne les modèles et leur identifiant ; `GET /sites`, `/batiments`, `/etages`, `/pieces`, `/baies`, `/equipements`, `/prises` donnent l'existant.
 
-**Écrire par lots.** Un lot crée en une fois tout ce qui va ensemble ; s'il contient une erreur, rien n'est écrit. Exemple : un site, son bâtiment, un étage, une pièce, une baie, un switch et un port.
+**Écrire par lots.** Un lot crée en une fois tout ce qui va ensemble ; s'il contient une erreur, rien n'est écrit. Exemple : un site, son bâtiment, un étage, une pièce, une baie, une borne Wi-Fi et son port.
 
 ```json
 { "type": "add", "changements": [
@@ -320,8 +320,8 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
   { "collection": "floors", "op": "creer", "cle": "flr-pilote", "apres": { "id": "flr-pilote", "buildingId": "bld-pilote", "level": 0, "name": "RDC", "width": 30, "height": 20, "planImage": "" } },
   { "collection": "rooms", "op": "creer", "cle": "room-pilote", "apres": { "id": "room-pilote", "floorId": "flr-pilote", "name": "Local technique", "type": "tech", "x": 2, "y": 2, "w": 6, "h": 5 } },
   { "collection": "racks", "op": "creer", "cle": "rack-pilote", "apres": { "id": "rack-pilote", "roomId": "room-pilote", "catalogId": "<identifiant d'un modèle de baie>", "name": "BAIE-PIL-01", "heightU": 42, "x": 3, "y": 3, "serial": "", "installDate": "2026-11-25", "status": "active" } },
-  { "collection": "devices", "op": "creer", "cle": "dev-pilote-1", "apres": { "id": "dev-pilote-1", "catalogId": "cat-ex4000-48p", "hostname": "SW-PIL-01", "rackId": "rack-pilote", "u": 40, "roomId": null, "x": null, "y": null, "serial": "", "ip": "10.20.0.10", "mac": "", "firmware": "", "installDate": "2026-11-25", "status": "active", "notes": "" } },
-  { "collection": "ports", "op": "creer", "cle": "p-pilote-0", "apres": { "id": "p-pilote-0", "deviceId": "dev-pilote-1", "idx": 0, "name": "ge-0/0/0", "kind": "rj45", "role": "access", "speed": 1000, "status": "down", "vlan": 1, "poe": { "capable": true, "watts": 0 }, "mac": "", "connected": "", "description": "" } },
+  { "collection": "devices", "op": "creer", "cle": "dev-pilote-1", "apres": { "id": "dev-pilote-1", "catalogId": "cat-u6-pro", "hostname": "AP-PIL-01", "rackId": null, "u": null, "roomId": "room-pilote", "x": 4, "y": 4, "serial": "", "ip": "10.20.0.10", "mac": "", "firmware": "", "installDate": "2026-11-25", "status": "active", "notes": "" } },
+  { "collection": "ports", "op": "creer", "cle": "p-pilote-0", "apres": { "id": "p-pilote-0", "deviceId": "dev-pilote-1", "idx": 0, "name": "Eth0", "kind": "rj45", "role": "access", "speed": 1000, "status": "down", "vlan": 1, "poe": { "capable": false, "watts": 0 }, "mac": "", "connected": "", "description": "" } },
   { "collection": "history", "op": "creer", "cle": "h-pilote-1", "apres": { "id": "h-pilote-1", "ts": 1795600000000, "type": "add", "text": "Site pilote créé par l'agent de saisie", "ref": "site-pilote" } }
 ] }
 ```
@@ -330,7 +330,8 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 
 - **Identifiants.** C'est le client qui les choisit. Ils sont uniques et commencent par le préfixe de leur famille : `site-`, `bld-`, `flr-`, `room-`, `rack-`, `dev-`, `p-`, `o-` (prise), `cab-` (câble), `cat-` (modèle du catalogue), `int-` (intervention), `h-` (historique). Le serveur refuse une création dont l'identifiant n'a pas le préfixe de sa famille : l'interface reconnaît le genre d'un objet à ce préfixe. Un objet créé avant cette règle, sans préfixe, reste lisible, modifiable et supprimable ; le serveur en donne la liste au démarrage.
 - **Historique.** Le serveur ne garde que les 400 lignes les plus récentes de l'historique affiché ; il les élague lui-même. Le journal d'audit, lui, garde tout.
-- **Ports.** Un équipement se crée avec ses ports, un par port du modèle, numérotés par `idx` à partir de 0 et nommés comme sur le modèle (`ports` du catalogue).
+- **Ports.** Un équipement se crée avec **tous** les ports de son modèle, dans le même lot : un par port, numérotés par `idx` à partir de 0 et nommés comme sur le modèle (`ports` du catalogue, lu par `GET /catalogue`). Le serveur refuse un équipement créé sans eux. La borne de l'exemple n'a qu'un port ; un switch de 48 ports et 4 ports montants en demande 52.
+- **Mêmes règles que dans la page.** Le serveur refuse ce que l'interface refuse : un câble qui relie du cuivre (port RJ45, prise murale) à de l'optique (SFP, SFP+, LC), ou dont le type ne convient pas à ses extrémités ; deux pièces qui se recouvrent ; une prise hors de sa pièce ; un port réglé sur un VLAN qui n'existe pas (le VLAN 1 est toujours admis) ; la suppression d'un VLAN encore affecté. Seul ce que le lot crée ou change est jugé.
 - **Historique.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.
 - **Modifier.** Lire l'objet, puis envoyer `op: "modifier"` avec `avant` (l'objet lu) et `apres` (l'objet modifié). Si quelqu'un l'a changé entre-temps, la réponse est `409` : relire et recommencer.

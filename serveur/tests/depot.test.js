@@ -2,7 +2,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert'), path = require('path'), fs = require('fs');
 const { ouvrirBase, ErreurMetier } = require('../donnees');
-const { dossierTemporaire, demo, depart, parCle } = require('./aide');
+const { dossierTemporaire, demo, depart, parCle, portsDuModele } = require('./aide');
 
 const COLLECTIONS = ['vlans', 'sites', 'buildings', 'floors', 'rooms', 'racks', 'devices', 'ports', 'outlets', 'cables', 'catalog', 'stock', 'interventions', 'history'];
 const cleDe = c => (c === 'stock' ? 'catalogId' : 'id');
@@ -50,12 +50,13 @@ test('installer un équipement : équipement, ports et stock dans une seule tran
   const rack = d.racks.find(r => r.name === 'BAIE-A2-01'), stock = d.stock.find(s => s.catalogId === 'cat-c9200l-24p-4g');
   const dev = { id: 'dev-test1', catalogId: 'cat-c9200l-24p-4g', hostname: 'SW-TEST-01', rackId: rack.id, u: 20, roomId: null, x: null, y: null, serial: '', ip: '10.10.99.200', mac: '', firmware: '', installDate: '2026-11-19', status: 'active', notes: '' };
   const port = i => ({ id: 'p-test' + i, deviceId: dev.id, idx: i, name: 'Gi1/0/' + (i + 1), kind: 'rj45', role: 'access', speed: 1000, status: 'down', vlan: 1, poe: { capable: true, watts: 0 }, mac: '', connected: '', description: '' });
-  const lot = { type: 'add', changements: [{ collection: 'devices', op: 'creer', cle: dev.id, apres: dev }, ...[0, 1, 2].map(i => ({ collection: 'ports', op: 'creer', cle: 'p-test' + i, apres: port(i) })), changer('stock', stock, { available: stock.available - 1 })] };
+  const ports = portsDuModele(depot.lire('catalog', dev.catalogId), dev.id, 'p-test');   // un équipement se crée avec tous les ports de son modèle
+  const lot = { type: 'add', changements: [{ collection: 'devices', op: 'creer', cle: dev.id, apres: dev }, ...ports.map(x => ({ collection: 'ports', op: 'creer', cle: x.id, apres: x })), changer('stock', stock, { available: stock.available - 1 })] };
   const rev = depot.revision();
   const r = depot.appliquerLot(lot);
   assert.strictEqual(r.revision, rev + 1);
   assert.deepStrictEqual(depot.lire('devices', dev.id), dev);
-  assert.strictEqual(depot.lister('ports', { deviceId: dev.id }).length, 3);
+  assert.strictEqual(depot.lister('ports', { deviceId: dev.id }).length, 28);
   assert.strictEqual(depot.lire('stock', stock.catalogId).available, stock.available - 1);
   // Même opération avec une IP déjà prise : tout est refusé, y compris les ports et le stock
   const dev2 = { ...dev, id: 'dev-test2', hostname: 'SW-TEST-02', u: 22 }, s2 = depot.lire('stock', stock.catalogId);

@@ -30,10 +30,85 @@ function pieces(p) {
   const l = p.un('SELECT pi.nom, e.nom AS etage FROM pieces pi JOIN etages e ON e.id = pi.etage_id WHERE pi.x < -0.001 OR pi.y < -0.001 OR pi.x + pi.largeur > e.largeur + 0.001 OR pi.y + pi.profondeur > e.profondeur + 0.001 LIMIT 1');
   return l ? `La pièce « ${l.nom} » dépasse de l'étage ${l.etage}.` : null;
 }
+/* --- Règles d'un lot de modifications : ce que l'interface refuse déjà de son côté ---
+   Un script ou une IA qui écrit par l'API ne passe pas par l'interface : le serveur refait donc ces contrôles.
+   Seul ce que le lot crée ou change est jugé. Une base déjà enregistrée avec un ancien écart reste ainsi modifiable,
+   et l'écart se corrige : le lot qui le répare est accepté. */
+const BLOC = 400;   // identifiants par requête
+function chercher(p, ids, sql) {
+  const l = [...ids];
+  for (let i = 0; i < l.length; i += BLOC) { const m = l.slice(i, i + BLOC), r = p.un(sql.replace('(?)', '(' + m.map(() => '?').join(', ') + ')'), m); if (r) return r; }
+  return null;
+}
+const change = (m, champs) => !m.avant || champs.some(c => JSON.stringify(m.avant[c]) !== JSON.stringify(m.apres[c]));
+/* Identifiants créés par le lot, ou modifiés sur l'un des champs donnés */
+const vises = (lot, collection, champs) => { const c = lot.get(collection); return c ? [...c.ecrits].filter(([, m]) => change(m, champs)).map(([k]) => k) : []; };
+
+const TYPE_CABLE = { cat6a: ['câble Cat6A', false], patch: ['cordon de brassage RJ45', false], om3: ['fibre OM3', true], os2: ['fibre OS2', true], dac: ['câble DAC', true] };
+/* Le cuivre (port RJ45, prise murale) ne se relie pas à l'optique (SFP, SFP+, LC), et le type de câble suit ses extrémités */
+function supports(p, lot) {
+  const c = chercher(p, vises(lot, 'cables', ['a', 'b', 'type']), `SELECT c.type, pa.type AS ta, pb.type AS tb, ea.nom_hote AS ha, pa.nom AS na, eb.nom_hote AS hb, pb.nom AS nb, ra.repere AS ra, rb.repere AS rb
+    FROM cables c LEFT JOIN ports pa ON pa.id = c.a_port_id LEFT JOIN equipements ea ON ea.id = pa.equipement_id LEFT JOIN prises ra ON ra.id = c.a_prise_id
+      LEFT JOIN ports pb ON pb.id = c.b_port_id LEFT JOIN equipements eb ON eb.id = pb.equipement_id LEFT JOIN prises rb ON rb.id = c.b_prise_id
+    WHERE c.id IN (?) AND ((COALESCE(pa.type, 'rj45') = 'rj45') <> (COALESCE(pb.type, 'rj45') = 'rj45')
+      OR (COALESCE(pa.type, 'rj45') = 'rj45') = (c.type IN ('om3', 'os2', 'dac'))) LIMIT 1`);
+  if (!c) return null;
+  const cuivre = t => (t || 'rj45') === 'rj45', nom = (h, n, r) => (r ? `prise ${r}` : `${h} · ${n}`), a = nom(c.ha, c.na, c.ra), b = nom(c.hb, c.nb, c.rb), [libelle] = TYPE_CABLE[c.type] || [c.type];
+  if (cuivre(c.ta) !== cuivre(c.tb)) return `Un câble ne relie pas du cuivre à de la fibre : ${a} (${cuivre(c.ta) ? 'cuivre' : 'optique'}) et ${b} (${cuivre(c.tb) ? 'cuivre' : 'optique'}).`;
+  return cuivre(c.ta) ? `Un ${libelle.replace(/^câble /, 'câble ').replace(/^fibre /, 'câble en fibre ')} ne se branche pas sur du cuivre : ${a} et ${b} sont des ports RJ45 ou des prises murales.`
+    : `Un ${libelle} ne se branche pas sur des ports optiques : ${a} et ${b}. Prenez une fibre ou un câble DAC.`;
+}
+/* Deux pièces d'un même étage ne se recouvrent pas. Cinq centimètres de tolérance, comme dans l'interface : deux pièces peuvent se toucher,
+   et un arrondi de calcul (16,8 + 4,4 = 21,200000000000003) n'est pas un chevauchement. */
+function recouvrements(p, lot) {
+  const l = chercher(p, vises(lot, 'rooms', ['floorId', 'x', 'y', 'w', 'h']), `SELECT a.nom, b.nom AS autre FROM pieces a JOIN pieces b ON b.etage_id = a.etage_id AND b.id <> a.id
+    AND a.x < b.x + b.largeur - 0.05 AND b.x < a.x + a.largeur - 0.05 AND a.y < b.y + b.profondeur - 0.05 AND b.y < a.y + a.profondeur - 0.05 WHERE a.id IN (?) LIMIT 1`);
+  return l ? `La pièce « ${l.nom} » chevauche « ${l.autre} ». Deux pièces peuvent se toucher, pas se recouvrir.` : null;
+}
+/* Une prise reste dans sa pièce, bords compris : celles que le lot pose ou déplace, et celles d'une pièce qu'il redimensionne */
+function prisesEnPlace(p, lot) {
+  const dehors = 'pr.x < pi.x - 0.001 OR pr.x > pi.x + pi.largeur + 0.001 OR pr.y < pi.y - 0.001 OR pr.y > pi.y + pi.profondeur + 0.001';
+  const l = chercher(p, vises(lot, 'outlets', ['roomId', 'x', 'y']), `SELECT pr.repere, pi.nom FROM prises pr JOIN pieces pi ON pi.id = pr.piece_id WHERE pr.id IN (?) AND (${dehors}) LIMIT 1`)
+    || chercher(p, vises(lot, 'rooms', ['x', 'y', 'w', 'h']), `SELECT pr.repere, pi.nom FROM prises pr JOIN pieces pi ON pi.id = pr.piece_id WHERE pi.id IN (?) AND (${dehors}) LIMIT 1`);
+  return l ? `La prise ${l.repere} serait hors de la pièce « ${l.nom} ». Une prise se place dans sa pièce, bords compris.` : null;
+}
+/* Le VLAN d'un port existe (le VLAN 1, celui d'origine de tout switch, est toujours admis) ; un VLAN encore affecté ne se supprime pas */
+function vlans(p, lot) {
+  const l = chercher(p, vises(lot, 'ports', ['vlan']), `SELECT e.nom_hote, po.nom, po.vlan FROM ports po JOIN equipements e ON e.id = po.equipement_id
+    WHERE po.id IN (?) AND po.vlan IS NOT NULL AND po.vlan <> 1 AND po.vlan NOT IN (SELECT id FROM vlans) LIMIT 1`);
+  if (l) return `Le VLAN ${l.vlan} n'existe pas (port ${l.nom_hote} · ${l.nom}). Créez-le d'abord, ou laissez le port sans VLAN.`;
+  for (const id of lot.get('vlans')?.supprimes || []) {
+    if (p.un('SELECT id FROM vlans WHERE id = ?', [id])) continue;   // supprimé puis recréé dans le même lot
+    const n = p.un('SELECT COUNT(*) AS n FROM ports WHERE vlan = ?', [id]).n;
+    if (n) return `Le VLAN ${id} est encore affecté à ${n} port${n > 1 ? 's' : ''} : changez-les de VLAN avant de le supprimer.`;
+  }
+  return null;
+}
+/* Le sous-réseau d'un VLAN est vide, ou un vrai sous-réseau : quatre nombres de 0 à 255 et un masque de 0 à 32 */
+const SOUS_RESEAU = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
+function sousReseaux(p, lot) {
+  for (const [id, m] of lot.get('vlans')?.ecrits || []) {
+    if (!change(m, ['subnet'])) continue;
+    const sr = String(m.apres.subnet || '').trim(), g = SOUS_RESEAU.exec(sr);
+    if (sr && !(g && g.slice(1, 5).every(n => +n <= 255) && +g[5] <= 32)) return `Sous-réseau impossible pour le VLAN ${id} : quatre nombres de 0 à 255, puis un masque de 0 à 32, par exemple 10.10.10.0/24.`;
+  }
+  return null;
+}
+/* Un équipement se crée avec tous les ports de son modèle : sans eux, il ne se câble pas et s'affiche vide */
+function portsDuModele(p, lot) {
+  const crees = [...(lot.get('devices')?.ecrits || [])].filter(([, m]) => !m.avant).map(([k]) => k);
+  const l = chercher(p, crees, `SELECT * FROM (SELECT e.nom_hote, (SELECT COALESCE(SUM(cp.nombre), 0) FROM catalogue_ports cp WHERE cp.catalogue_id = e.catalogue_id) AS attendu,
+    (SELECT COUNT(*) FROM ports po WHERE po.equipement_id = e.id) AS n FROM equipements e WHERE e.id IN (?)) WHERE attendu <> n LIMIT 1`);
+  return l ? `${l.nom_hote} doit être créé avec les ${l.attendu} ports de son modèle (${l.n} reçu${l.n > 1 ? 's' : ''}). Un équipement se crée avec ses ports, dans le même lot.` : null;
+}
+const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseaux, portsDuModele];
+
 /* Règles à contrôler selon les collections touchées par la transaction */
 const DECLENCHEURS = [[['devices', 'racks', 'catalog'], baies], [['cables', 'ports', 'outlets'], cables], [['rooms', 'floors'], pieces]];
-function verifier(pilote, touchees) {
+/* lot : pour chaque collection, ce que le lot a écrit ({ avant, apres }) et supprimé ; absent quand toute la base est remplacée */
+function verifier(pilote, touchees, lot = null) {
   for (const [collections, regle] of DECLENCHEURS) if (!touchees || collections.some(c => touchees.has(c))) { const m = regle(pilote); if (m) return m; }
+  if (lot) for (const regle of REGLES_DU_LOT) { const m = regle(pilote, lot); if (m) return m; }
   return null;
 }
 module.exports = { verifier };

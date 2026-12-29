@@ -46,4 +46,10 @@ async function serveurDeTest(t, { dossier = null, config = {}, comptes = true, o
   return r;
 }
 const parCle = (liste, cle = 'id') => [...liste].sort((a, b) => String(a[cle]).localeCompare(String(b[cle])));
-module.exports = { RACINE, MDP, dossierTemporaire, demo, depart, requete, cookieDe, serveurDeTest, parCle };
+/* Les ports d'un équipement, un par port de son modèle, comme l'interface les crée : un équipement se crée avec tous ses ports */
+function portsDuModele(modele, deviceId, prefixe, regler = {}) {
+  const ports = []; let idx = 0;
+  for (const g of modele.ports || []) for (let i = 0; i < g.count; i++) { ports.push({ id: `${prefixe}${idx}`, deviceId, idx, name: g.names ? g.names[i] : (g.prefix || '') + ((g.start ?? 1) + i), kind: g.kind, role: g.role, speed: g.speed, status: 'down', vlan: g.role === 'access' ? 1 : null, poe: { capable: !!g.poe, watts: 0 }, mac: '', connected: '', description: '', ...regler }); idx++; }
+  return ports;
+}
+module.exports = { RACINE, MDP, dossierTemporaire, demo, depart, requete, cookieDe, serveurDeTest, parCle, portsDuModele };

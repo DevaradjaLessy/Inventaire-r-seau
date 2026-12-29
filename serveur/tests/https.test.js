@@ -67,3 +67,21 @@ test('certificat auto-signé : noms et adresses supplémentaires réglables (htt
   assert.throws(() => preparerHttps({ noms: 'netcarto.exemple.interne' }, dossier), /https\.noms/);
   assert.throws(() => preparerHttps({ noms: ['nom avec espace'] }, dossier), /https\.noms/);
 });
+
+test('certificat auto-signé expiré : refait au démarrage, et annoncé ; un certificat encore valable est gardé', t => {
+  const fs = require('fs'), os = require('os'), dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-cert-')); t.after(() => fs.rmSync(dossier, { recursive: true, force: true }));
+  const un = preparerHttps({}, dossier), empreinte = new crypto.X509Certificate(un.cert).fingerprint256;
+  assert.ok(!un.refait, 'premier certificat : rien à signaler');
+  // Encore valable : le même est gardé (les navigateurs l'ont déjà accepté)
+  const deux = preparerHttps({}, dossier); assert.strictEqual(new crypto.X509Certificate(deux.cert).fingerprint256, empreinte); assert.ok(!deux.refait);
+  // Expiré depuis hier : il est refait, sans quoi plus aucun navigateur ni la commande « sante » ne l'acceptent
+  const vieux = genererCertificat({ jours: -1 }); assert.ok(new Date(new crypto.X509Certificate(vieux.certificat).validTo) < new Date());
+  fs.writeFileSync(path.join(dossier, 'certificats', 'netcarto.crt'), vieux.certificat); fs.writeFileSync(path.join(dossier, 'certificats', 'netcarto.key'), vieux.cle, { mode: 0o600 });
+  const trois = preparerHttps({}, dossier), x = new crypto.X509Certificate(trois.cert);
+  assert.strictEqual(trois.refait, 'expiré'); assert.ok(new Date(x.validTo) > new Date(Date.now() + 800 * 86400000), 'nouveau certificat valable 825 jours');
+  assert.notStrictEqual(x.fingerprint256, new crypto.X509Certificate(vieux.certificat).fingerprint256);
+  assert.ok(x.checkPrivateKey(crypto.createPrivateKey(trois.key)));
+  // Un certificat fourni par l'administrateur n'est jamais touché, même expiré : c'est le sien
+  const crt = path.join(dossier, 'fourni.crt'), key = path.join(dossier, 'fourni.key'); fs.writeFileSync(crt, vieux.certificat); fs.writeFileSync(key, vieux.cle);
+  const fourni = preparerHttps({ certificat: crt, cle: key }, dossier); assert.strictEqual(new crypto.X509Certificate(fourni.cert).fingerprint256, new crypto.X509Certificate(vieux.certificat).fingerprint256); assert.ok(!fourni.refait);
+});

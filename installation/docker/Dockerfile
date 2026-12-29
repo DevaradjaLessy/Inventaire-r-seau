@@ -2,7 +2,8 @@
 # Image NetCarto : serveur, interface web et module de supervision.
 # Construction, depuis la racine du dépôt :   docker compose build
 # Derrière un proxy d'entreprise qui inspecte le HTTPS, fournir son certificat :
-#   docker build --secret id=ca,src=ca.crt --build-arg HTTPS_PROXY=http://proxy:3128 -f installation/docker/Dockerfile .
+#   docker build --secret id=ca,src=ca.crt --build-arg HTTPS_PROXY=http://proxy:3128 -t netcarto:latest -f installation/docker/Dockerfile .
+# puis « docker compose up -d », sans --build : l'image porte le nom que Compose attend (installation/README.md, « Derrière un proxy d'entreprise »).
 
 # --- Étape 1 : dépendances (elles ne sont retéléchargées que si les fichiers package changent) ---
 # L'image de base est désignée par son condensat : c'est toujours la même, octet pour octet.
@@ -20,7 +21,7 @@ RUN --mount=type=secret,id=ca,required=false \
 # --- Étape 2 : image finale ---
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 # Le numéro de version est celui de js/config.js (un essai vérifie qu'ils sont identiques) : « docker inspect » dit ce qui tourne
-LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.22.0"
+LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.22.1"
 ENV NODE_ENV=production \
     NETCARTO_CONFIG=/etc/netcarto/netcarto.toml
 # Compte du service, sans privilège ni interpréteur de commandes

@@ -361,6 +361,21 @@ test('Base vide : site, bâtiment, étage, pièces (formulaire et tracé), baie,
   assert.strictEqual(await page.evaluate(() => { NetCarto.Store.db.ports[0].vlan = 300; try { NetCarto.deleteVlan(300); return ''; } catch (e) { return e.message.includes('encore affecté'); } }), true);
   assert.strictEqual(await page.evaluate(() => NetCarto.Store.validate(JSON.parse(JSON.stringify(NetCarto.Store.db)))), null);
 });
+test('VLAN : un sous-réseau impossible est refusé avec un message, au lieu d\'être ignoré en silence', async page => {
+  await page.click('[data-tab=dash]'); await page.click('[data-act=vlans]'); await page.waitForSelector('#vlan-new');
+  const avant = await page.evaluate(() => NetCarto.Store.db.vlans.length);
+  for (const sr of ['10.42.300.0/24', '10.42.60.0/33']) {
+    await page.fill('#vlan-new [data-f=id]', '61'); await page.fill('#vlan-new [data-f=name]', 'faux'); await page.fill('#vlan-new [data-f=subnet]', sr); await page.click('[data-act=vlan-add]');
+    await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some(t => /Sous-réseau impossible/.test(t.innerText)));
+    assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.vlans.length), avant, `${sr} ne doit pas créer de VLAN`);
+    await page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+  }
+  await page.fill('#vlan-new [data-f=subnet]', '10.42.61.0/24'); await page.click('[data-act=vlan-add]');
+  await page.waitForFunction(n => NetCarto.Store.db.vlans.length === n + 1, avant);
+  assert.deepStrictEqual(await page.evaluate(() => { const v = NetCarto.Store.db.vlans.find(x => x.id === 61); return [v.name, v.subnet]; }), ['FAUX', '10.42.61.0/24']);
+  // Même contrôle quand on modifie un VLAN existant
+  assert.match(await page.evaluate(() => { try { NetCarto.saveVlan({ id: 61, name: 'faux', subnet: '10.256.0.0/16' }, 61); return ''; } catch (e) { return e.message; } }), /Sous-réseau impossible/);
+});
 test('Thème clair et sombre, mémorisé', async page => {
   await page.click('[data-act=theme]');
   assert.strictEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 246, 244)');
@@ -1729,6 +1744,42 @@ test('Serveur : supervision par le module intégré, sans adresse à saisir', as
   await page.click('[data-act=sources]'); await page.selectOption('.modal [name=type]', 'relais'); await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => NetCarto.Live.state === 'ok', null, { timeout: 5000 });
   assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Live.matched, NetCarto.Live.port.size]), [1, 2]);
 }, { serveur: true, supervision: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] });
+test('Serveur : une source déclarée par l\'administrateur s\'affiche d\'elle-même chez chacun ; « Aucune » reste un choix respecté', async page => {
+  // Aucun réglage dans ce navigateur : la page a pris seule la supervision du serveur
+  await page.waitForFunction(() => NetCarto.Live.cfg.type === 'serveur' && NetCarto.Live.state === 'ok', null, { timeout: 8000 });
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Live.matched, NetCarto.Live.port.size, localStorage.getItem('netcarto:source')]), [1, 2, null], 'rien n\'est enregistré tant que l\'utilisateur n\'a rien choisi');
+  await page.click('[data-tab=dash]');
+  assert.match(await page.locator('#tab-dash').innerText(), /Supervision en direct[\s\S]*1 sur \d+ équipements? de l'inventaire/);
+  // La fenêtre le dit en clair, et ne parle plus de « relais » à installer
+  await page.click('#topbar [data-act=sources]'); await page.waitForSelector('.modal [name=type]');
+  assert.strictEqual(await page.inputValue('.modal [name=type]'), 'serveur');
+  const texte = await page.locator('.modal').innerText();
+  assert.match(texte, /Supervision du serveur/); assert.match(texte, /réglées par l'administrateur/); assert.doesNotMatch(texte, /petit service à installer/);
+  // Choisir « Aucune » : c'est un choix, gardé après rechargement
+  await page.selectOption('.modal [name=type]', 'none'); await page.click('[data-act=modal-ok]'); await page.waitForFunction(() => NetCarto.Live.state === 'off');
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db); await page.waitForTimeout(1500);
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Live.cfg.type, NetCarto.Live.state]), ['none', 'off']);
+  // Un autre poste, un autre compte : lui aussi voit la supervision sans rien régler
+  const autre = await page.context().browser().newContext(), p2 = await autre.newPage(), adresse = new URL(page.url()).origin + '/';
+  const r = await fetch(adresse + 'api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifiant: 'lecteur', motDePasse: MDP }) });
+  await autre.addCookies([{ name: 'netcarto_session', value: r.headers.getSetCookie()[0].split(';')[0].split('=')[1], url: adresse }]);
+  await p2.goto(adresse); await p2.waitForFunction(() => window.NetCarto?.Live.cfg.type === 'serveur' && NetCarto.Live.state === 'ok', null, { timeout: 8000 }); await autre.close();
+}, { serveur: true, supervision: [{ type: 'simulation', devices: [{ ip: '10.10.99.18', hostname: 'SW-A1-ACC-01', ports: ['Gi1/0/1', 'Gi1/0/2'] }] }] });
+test('Serveur sans source de supervision, et démonstration : rien ne s\'active seul, et le choix « Supervision du serveur » n\'est proposé qu\'en mode serveur', async page => {
+  await page.waitForTimeout(1500);
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Live.cfg.type, NetCarto.Live.state]), ['none', 'off']);
+  await page.click('#topbar [data-act=sources]'); await page.waitForSelector('.modal [name=type]');
+  assert.deepStrictEqual(await page.evaluate(() => [...document.querySelector('.modal [name=type]').options].map(o => o.value)), ['none', 'simulation', 'serveur', 'relais']);
+  await page.keyboard.press('Escape');
+}, S);
+test('Démonstration : la fenêtre des sources ne propose pas la supervision d\'un serveur', async page => {
+  await page.click('[data-act=sources]'); await page.waitForSelector('.modal [name=type]');
+  assert.deepStrictEqual(await page.evaluate(() => [...document.querySelector('.modal [name=type]').options].map(o => o.value)), ['none', 'simulation', 'relais']);
+  // Un réglage « serveur » resté dans le navigateur n'a pas de sens hors du mode serveur : il est ignoré
+  await page.keyboard.press('Escape'); await page.evaluate(() => localStorage.setItem('netcarto:source', JSON.stringify({ type: 'serveur', interval: 30 })));
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Live.cfg.type), 'none');
+});
 test('Supervision : deux sources voient le même switch et une troisième est en panne — un seul équipement, rien de masqué', async page => {
   // Un téléphone de l'inventaire porte l'adresse MAC que le switch dira voir sur son port 1
   await page.evaluate(() => NetCarto.Store.commit('edit', 'Adresse MAC d\'essai', db => { db.devices.find(d => d.hostname === 'TEL-A1-01').mac = '02:00:00:00:00:99'; })); await synchro(page);

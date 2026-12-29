@@ -166,3 +166,28 @@ test('La règle affichée dans NetCarto dit vrai : son exemple s\'importe, ses l
   // Aucune donnée réelle, aucune adresse extérieure dans le texte
   assert.ok(!/https?:\/\//.test(regle), 'aucune adresse dans la règle');
 });
+
+/* Ce que la règle affirme en toutes lettres depuis l'audit par l'usage du 28 décembre 2026 (un agent qui n'avait que la règle a relevé ces doutes) */
+test('La règle de l\'étage dit vrai sur les points qui laissaient un doute : arrondis, prise sur un mur, notes, majuscules, baie d\'un autre étage', async () => {
+  const { lireEtage } = await interface_('services/etage-fichier.js'), { regleImport } = await interface_('services/regle-import.js'), d = await demo(), regle = regleImport();
+  const lire = modif => lireEtage(fichier(modif), copie(d));
+  // « Un écart de moins de 5 cm n'est pas un chevauchement » : 16,8 + 4,4 vaut 21,200000000000003 pour un ordinateur
+  assert.match(regle, /moins de 5 cm n'est pas un chevauchement/);
+  assert.strictEqual(lire(f => { f.pieces = [{ nom: 'B8', type: 'office', x: 16.8, y: 0, largeur: 4.4, profondeur: 5 }, { nom: 'B9', type: 'office', x: 21.2, y: 0, largeur: 2.8, profondeur: 5 }, { nom: 'B7', type: 'office', x: 12.44, y: 0, largeur: 4.4, profondeur: 5 }]; f.prises = []; }).erreur, '');
+  assert.match(lire(f => { f.pieces[1].x = 5.5; }).erreur, /chevauche/);
+  // « bords compris : une prise murale peut être exactement sur un mur »
+  assert.match(regle, /bords compris/);
+  assert.strictEqual(lire(f => { f.prises[0].x = 0; f.prises[0].y = 0; f.prises[1].y = 12; }).erreur, '');
+  // « ignorée, à la racine du fichier comme dans une pièce, une prise ou une baie »
+  assert.strictEqual(lire(f => { f._note = 'relevé'; f.etage._note = 'x'; f.pieces[0]._note = 'x'; f.prises[0]._note = 'x'; }).erreur, '');
+  // « reconnue par son nom, sans tenir compte des majuscules » ; « prend toutes les valeurs du fichier »
+  assert.match(regle, /sans tenir compte des majuscules/); assert.match(regle, /\*\*toutes\*\* les valeurs du fichier/);
+  const etage = d.floors.find(f => f.buildingId === d.buildings.find(b => b.code === 'A').id && f.level === 0), piece = d.rooms.find(r => r.floorId === etage.id);
+  const maj = lireEtage(JSON.stringify({ format: 'netcarto-etage', version: 1, etage: { batiment: 'A', niveau: 0, nom: etage.name, largeur: etage.width, profondeur: etage.height }, pieces: [{ nom: piece.name.toUpperCase(), type: piece.type === 'office' ? 'meeting' : 'office', x: piece.x, y: piece.y, largeur: piece.w, profondeur: piece.h }] }), copie(d));
+  assert.strictEqual(maj.erreur, ''); assert.deepStrictEqual(maj.plan.pieces.map(p => [p.action, p.id]), [['modifier', piece.id]], 'même pièce malgré les majuscules ; son type change');
+  // « Une baie d'un autre étage, ou inconnue, fait refuser le fichier » ; sa position est celle de son centre
+  assert.match(regle, /centre\*\* ;|centre de la baie/);
+  const ailleurs = d.racks.find(k => d.rooms.find(r => r.id === k.roomId).floorId !== etage.id);
+  assert.ok(lire(f => { f.baies = [{ nom: ailleurs.name, piece: 'Bureau 301', x: 2, y: 2 }]; }).erreur, 'baie d\'un autre étage refusée');
+  assert.ok(lire(f => { f.baies = [{ nom: 'BAIE-INCONNUE', piece: 'Bureau 301', x: 2, y: 2 }]; }).erreur);
+});

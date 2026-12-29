@@ -105,3 +105,26 @@ test('La règle du fichier 3D dit vrai : son exemple se lit et tient dans la pi�
   assert.deepStrictEqual([...regle.matchAll(/^\| `([a-z]+)` \| [^|]*\|$/gm)].map(m => m[1]).filter(k => k !== 'usemtl').sort(), Object.keys(MATIERES).sort());
   assert.ok(!/https?:\/\//.test(regle));
 });
+
+/* Ce que la règle du fichier 3D affirme en toutes lettres depuis l'audit par l'usage du 28 décembre 2026 */
+test('La règle du fichier 3D dit vrai sur les points qui laissaient un doute : accents, lignes vides, matière qui dure, tolérance sous le sol, refus au-delà', async () => {
+  const { regleModele } = await interface_('services/regle-import.js'), { lireObj } = await interface_('services/modele-obj.js'), regle = regleModele();
+  const T = 'v 1 0 1\nv 2 0 1\nv 2 0 2\n', tri = '\nf 1 2 3\n';
+  // « lettres sans accent » pour un nom d'objet ; « les accents y sont admis » dans un commentaire
+  assert.match(regle, /lettres \*\*sans accent\*\*/); assert.match(lireObj('o Étagère\n' + T + tri, PIECE).erreur, /Ligne 1/);
+  assert.strictEqual(lireObj('# Étagère du côté fenêtre\no Etagere\n' + T + tri, PIECE).erreur, '');
+  // « Facultatif ; deux objets peuvent porter le même nom » ; « Les lignes vides sont ignorées »
+  assert.strictEqual(lireObj(T + '\n\n   \n' + tri, PIECE).erreur, '');
+  assert.strictEqual(lireObj('o Pied\n' + T + 'f 1 2 3\no Pied\nf 3 2 1\n', PIECE).erreur, '');
+  // « jusqu'à la ligne usemtl suivante, même si un nouvel objet commence entre-temps »
+  assert.match(regle, /jusqu'à la ligne `usemtl` suivante/);
+  const m = lireObj('usemtl bois\no A\n' + T + 'f 1 2 3\no B\nf 3 2 1\nusemtl metal\nf 1 3 2\n', PIECE).modele;
+  assert.deepStrictEqual(m.groupes.map(g => [g.matiere, g.positions.length / 9]), [['bois', 2], ['metal', 1]]);
+  // « seul le premier nombre de chaque groupe compte »
+  assert.strictEqual(lireObj(T + 'vt 0 0\nvn 0 1 0\nf 1/1/1 2/1/1 3/1/1\n', PIECE).modele.triangles, 1);
+  // « Cinq centimètres de dépassement sont tolérés […] sous le sol compris ; au-delà, le fichier est refusé »
+  assert.match(regle, /au-delà, le fichier est refusé/);
+  assert.strictEqual(lireObj('v 1 -0.04 1\nv 2 0 1\nv 2 0 2' + tri, PIECE).erreur, '');
+  assert.match(lireObj('v 1 -0.2 1\nv 2 0 1\nv 2 0 2' + tri, PIECE).erreur, /axe Y/);
+  assert.match(regle, /Décrivez l'étage d'abord/); assert.match(regle, /Pas de sol/); assert.match(regle, /un conseil, pas une obligation/);
+});

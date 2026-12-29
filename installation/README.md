@@ -22,6 +22,10 @@ Pour voir le logiciel complet (comptes, administration, sauvegardes) sur un post
 docker compose -f docker-compose.essai.yml up -d
 ```
 
+   Au tout premier lancement, Docker affiche `pull access denied for netcarto` : c'est normal. Il cherche l'image en ligne, ne la trouve pas, puis la construit. Aucun compte Docker n'est nécessaire.
+
+   Si la construction échoue sur un téléchargement (`SELF_SIGNED_CERT_IN_CHAIN`, `certificate`), votre réseau passe par un proxy qui inspecte le HTTPS : voyez « Derrière un proxy d'entreprise », plus bas.
+
 4. Affichez le journal : il donne le **code d'initialisation**, de la forme `XXXX-XXXX-XXXX`.
 
 ```bash
@@ -36,7 +40,7 @@ docker compose -f docker-compose.essai.yml logs netcarto
 | Arrêter et tout effacer | `docker compose -f docker-compose.essai.yml down --volumes` |
 | Relancer après une mise à jour du dépôt | `docker compose -f docker-compose.essai.yml up -d --build` |
 
-Ce fichier d'essai lance le même conteneur que l'installation ci-dessous, avec les mêmes protections. Deux différences : la base et les réglages vont dans des volumes de Docker, et non dans `/var/lib/netcarto` et `/etc/netcarto`, qui n'existent pas sur un poste Windows ; et la base démarre remplie du **jeu de démonstration fictif**, pour avoir tout de suite quelque chose à regarder. Le port 8443 est ouvert sur le poste : sur un réseau qui n'est pas le vôtre, laissez le pare-feu du poste le fermer aux autres machines.
+Ce fichier d'essai lance le même conteneur que l'installation ci-dessous, avec les mêmes protections. Deux différences : la base et les réglages vont dans des volumes de Docker, et non dans `/var/lib/netcarto` et `/etc/netcarto`, qui n'existent pas sur un poste Windows ; et la base démarre remplie du **jeu de démonstration fictif**, pour avoir tout de suite quelque chose à regarder. Le port 8443 n'est ouvert qu'au poste lui-même (`127.0.0.1`) : les autres machines du réseau ne peuvent pas atteindre l'essai.
 
 ## Avec Docker
 
@@ -142,7 +146,24 @@ Cette commande retire le conteneur et l'image. Elle ne touche ni à `/var/lib/ne
 - **Nom dans le certificat.** Pour que le certificat auto-signé porte le nom ou l'adresse que vos collègues utilisent, renseignez `noms` dans la section `[https]` des réglages, puis redémarrez. Vous pouvez aussi fournir votre propre certificat (`certificat` et `cle`).
 - **Fuseau horaire.** La variable `TZ` de `docker-compose.yml` fixe l'heure locale, donc l'heure de la sauvegarde automatique.
 - **Secrets de supervision.** Les jetons PRTG et communautés SNMP ne s'écrivent ni dans les réglages ni dans `docker-compose.yml` : mettez-les dans un fichier `.env` à côté de `docker-compose.yml`, et décommentez les lignes correspondantes de la section `environment`.
-- **Proxy d'entreprise.** Si la construction échoue sur un téléchargement, voir les deux lignes d'en-tête de `installation/docker/Dockerfile`.
+- **Journal.** `docker compose logs -t netcarto` donne la date de chaque ligne. Le journal du conteneur est borné à cinq fichiers de 10 Mo ; le conteneur lui-même, à 2 Go de mémoire et 256 processus.
+- **Certificat auto-signé expiré.** NetCarto le refait seul au démarrage, pour 825 jours, et le dit dans le journal ; les navigateurs demandent alors de l'accepter de nouveau. Un certificat que vous avez fourni n'est jamais touché.
+
+### Derrière un proxy d'entreprise
+
+Un proxy qui inspecte le HTTPS remplace les certificats des sites : la construction de l'image échoue alors sur un téléchargement (`SELF_SIGNED_CERT_IN_CHAIN`). Donnez à Docker le certificat de l'autorité de votre proxy (un fichier `ca.crt`, à demander à votre service informatique) :
+
+```bash
+docker build --secret id=ca,src=ca.crt --build-arg HTTPS_PROXY=http://proxy.exemple.interne:3128 -t netcarto:latest -f installation/docker/Dockerfile .
+```
+
+L'image est construite sous le nom que Compose attend. Lancez ensuite NetCarto **sans** `--build` :
+
+```bash
+docker compose up -d
+```
+
+Pour l'essai sur un poste, la seconde commande devient `docker compose -f docker-compose.essai.yml up -d`. Le certificat ne reste pas dans l'image : il ne sert que pendant la construction.
 
 ## Sur Debian ou Ubuntu, sans Docker
 
