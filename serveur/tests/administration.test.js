@@ -62,6 +62,9 @@ test('Mot de passe perdu, sans serveur d\'envoi : l\'administrateur remet un lie
   const lien = await requete('POST', s.api + '/recuperation/lien', { id: tech.id }, s.admin);
   assert.strictEqual(lien.code, 200); assert.match(lien.json.lien, /^\/\?reinitialisation=[A-Za-z0-9_-]{40,}$/); assert.ok(lien.json.expire > maintenant);
   const jeton = lien.json.lien.split('=')[1];
+  // La page vérifie le lien avant d'afficher le formulaire : valable ici, plus valable une fois utilisé
+  assert.deepStrictEqual((await requete('POST', s.api + '/recuperation/verification', { jeton })).json, { valable: true });
+  assert.deepStrictEqual((await requete('POST', s.api + '/recuperation/verification', { jeton: 'x'.repeat(43) })).json, { valable: false });
   // Mot de passe trop faible : refusé, le lien reste valable
   const faible = await requete('POST', s.api + '/recuperation/mot-de-passe', { jeton, motDePasse: 'court' });
   assert.strictEqual(faible.code, 422); assert.match(faible.json.erreur, /12 caractères/);
@@ -72,6 +75,7 @@ test('Mot de passe perdu, sans serveur d\'envoi : l\'administrateur remet un lie
   assert.strictEqual((await requete('GET', s.api + '/revision', undefined, s.tech)).code, 401, 'les sessions ouvertes avec l\'ancien mot de passe sont fermées');
   const rejoue = await requete('POST', s.api + '/recuperation/mot-de-passe', { jeton, motDePasse: 'Encore-un-autre-mot-3' });
   assert.strictEqual(rejoue.code, 422); assert.match(rejoue.json.erreur, /invalide ou expiré/);
+  assert.deepStrictEqual((await requete('POST', s.api + '/recuperation/verification', { jeton })).json, { valable: false }, 'un lien déjà utilisé n\'est plus valable');
   // Lien expiré, et lien d'un compte verrouillé : le second déverrouille
   const vieux = (await requete('POST', s.api + '/recuperation/lien', { id: tech.id }, s.admin)).json.lien.split('=')[1];
   maintenant += 31 * 60000;

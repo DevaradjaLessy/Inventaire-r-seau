@@ -66,13 +66,27 @@ function creerDepot(pilote, versionSchema) {
   /* Contrôles communs avant validation : clés étrangères, puis règles métier */
   function controler(touchees, lot = null) {
     const v = p.violationsCles()[0];
+    // Suppression d'un élément dont d'autres dépendent encore : le dire en clair, plutôt que « référence invalide »
+    if (v && lot && Object.entries(COLLECTIONS).some(([c, s]) => s.table === v.parent && lot.get(c)?.supprimes.size))
+      throw new ErreurMetier('regle', `Suppression refusée : cet élément « ${LIBELLE[v.parent] || v.parent} » est encore utilisé par un élément « ${LIBELLE[v.table] || v.table} ». Retirez ou déplacez d'abord ce qui en dépend.`);
     if (v) throw new ErreurMetier('regle', `Référence invalide : ${LIBELLE[v.table] ? 'un élément « ' + LIBELLE[v.table] + ' »' : v.table} pointe vers un élément « ${LIBELLE[v.parent] || v.parent} » absent (référence introuvable, ou élément encore référencé).`);
     const m = verifier(p, touchees, lot);
     if (m) throw new ErreurMetier('regle', m);
   }
   const nomDe = (c, o) => (o && (o.hostname || o.name || o.label || o.model || o.title || o.id || o.catalogId)) || c;
   /* Exécute une écriture en traduisant les refus de la base en messages clairs */
-  function ecrire(fn, contexte) { try { fn(); } catch (e) { if (e instanceof ErreurMetier) throw e; throw traduire(e, contexte) || e; } }
+  function ecrire(fn, contexte, c = null, o = null) { try { fn(); } catch (e) { if (e instanceof ErreurMetier) throw e; throw occupant(e, c, o) || traduire(e, contexte) || e; } }
+  /* Adresse IP ou MAC déjà prise : le message nomme l'équipement qui la tient, pas celui qu'on écrit */
+  function occupant(e, c, o) {
+    const m = String(e && e.message || '');
+    if (c !== 'devices' || !o || !/UNIQUE constraint failed/.test(m)) return null;
+    for (const [re, colonne, champ, libelle] of [[/ux_equipements_ip|equipements\.ip/, 'ip', 'ip', 'Adresse IP'], [/ux_equipements_mac|equipements\.mac/, 'mac', 'mac', 'Adresse MAC']]) {
+      if (!re.test(m)) continue;
+      const autre = p.un(`SELECT nom_hote FROM equipements WHERE ${colonne} = ? COLLATE NOCASE AND id <> ?`, [String(o[champ] || ''), String(o.id || '')]);
+      if (autre) return new ErreurMetier('regle', `${libelle} déjà utilisée par ${autre.nom_hote} : ${o[champ]} (refusée pour ${o.hostname || o.id}).`);
+    }
+    return null;
+  }
 
   /* Applique un lot de modifications, tout ou rien.
      Chaque changement : { collection, op: creer | modifier | supprimer, cle, avant, apres }.
@@ -96,14 +110,14 @@ function creerDepot(pilote, versionSchema) {
         if (ch.op === 'creer') {
           if (courant) throw new ErreurMetier('conflit', `Cet élément existe déjà : ${qui}.`);
           if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé ne correspond pas à l'objet à créer.`);
-          ecrire(() => inserer(c, ch.apres), qui); note(c).ecrits.set(cle, { avant: note(c).ecrits.get(cle)?.avant || null, apres: ch.apres });
+          ecrire(() => inserer(c, ch.apres), qui, c, ch.apres); note(c).ecrits.set(cle, { avant: note(c).ecrits.get(cle)?.avant || null, apres: ch.apres });
         } else if (ch.op === 'modifier' || ch.op === 'supprimer') {
           if (!courant) throw new ErreurMetier('conflit', `Élément introuvable, il a peut-être été supprimé entre-temps : ${qui}.`);
           if (!ch.avant) throw new ErreurMetier('invalide', `${c} : la valeur « avant » est obligatoire pour ${ch.op}.`);
           const { ligne, filles: fl } = versLigne(c, ch.avant, true);
           if (!isDeepStrictEqual(versObjet(c, ligne, fl), courant)) { const auteur = comptes.dernierAuteur(c, cle); throw new ErreurMetier('conflit', `${qui} a été modifié entre-temps${auteur ? ' par ' + auteur : ' par quelqu\'un d\'autre'}. Les données ont été rechargées : vérifiez, puis recommencez.`); }
           if (ch.op === 'supprimer') { ecrire(() => p.lancer(`DELETE FROM ${s.table} WHERE ${colonneCle(c)} = ?`, [cle]), qui); note(c).ecrits.delete(cle); note(c).supprimes.add(cle); }
-          else { if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé d'un élément ne se modifie pas.`); ecrire(() => modifier(c, cle, ch.apres), qui); const deja = note(c).ecrits.get(cle); note(c).ecrits.set(cle, { avant: deja ? deja.avant : courant, apres: ch.apres }); }
+          else { if (!ch.apres || ch.apres[s.cle] !== cle) throw new ErreurMetier('invalide', `${c} : la clé d'un élément ne se modifie pas.`); ecrire(() => modifier(c, cle, ch.apres), qui, c, ch.apres); const deja = note(c).ecrits.get(cle); note(c).ecrits.set(cle, { avant: deja ? deja.avant : courant, apres: ch.apres }); }
         } else throw new ErreurMetier('invalide', `Opération inconnue : « ${ch.op} » (attendu : creer, modifier ou supprimer).`);
         // Journal d'audit : valeur avant et après (l'historique affiché dans l'interface n'y est pas recopié)
         if (c !== 'history') tracer(ctx, ch.op, c, cle, String(nomDe(c, ch.apres || ch.avant)), ch.op === 'creer' ? null : courant, ch.op === 'supprimer' ? null : ch.apres, r);

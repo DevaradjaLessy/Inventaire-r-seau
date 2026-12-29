@@ -25,6 +25,8 @@ test('une base neuve reçoit le schéma et le modèle de départ, sans aucun sit
   const b = depot.lireBase();
   assert.deepStrictEqual([b.meta.app, b.meta.demo, b.sites.length, b.devices.length], ['NetCarto', false, 0, 0]);
   assert.strictEqual(b.catalog.length, 38); assert.strictEqual(b.vlans.length, 8);
+  // Les VLAN usuels sont proposés par leur numéro et leur nom, sans sous-réseau : ceux de l'entreprise ne sont pas ceux de la démonstration
+  assert.ok(b.vlans.every(v => v.subnet === '' && v.name && v.color), JSON.stringify(b.vlans.map(v => v.subnet)));
   assert.ok(b.stock.length === 38 && b.stock.every(s => s.available === 0));
   assert.strictEqual(depot.versionSchema(), 7);
   depot.fermer();
@@ -83,7 +85,7 @@ test('unicité : IP, MAC, nom d\'hôte, repère de prise, nom de baie', async t 
 test('clés étrangères et valeurs contrôlées', async t => {
   const { depot, d } = await baseDemo(t);
   const piece = d.rooms.find(r => d.racks.some(k => k.roomId === r.id));
-  refuse(() => depot.appliquerLot({ changements: [{ collection: 'rooms', op: 'supprimer', cle: piece.id, avant: piece }] }), 'regle', /encore référencé|contient encore/i);
+  refuse(() => depot.appliquerLot({ changements: [{ collection: 'rooms', op: 'supprimer', cle: piece.id, avant: piece }] }), 'regle', /encore référencé|contient encore|encore utilisé/i);
   refuse(() => depot.appliquerLot({ changements: [changer('devices', d.devices[0], { status: 'inconnu' })] }), 'regle');
   refuse(() => depot.appliquerLot({ changements: [changer('stock', d.stock[0], { available: -1 })] }), 'regle', /stock/i);
   refuse(() => depot.appliquerLot({ changements: [changer('ports', d.ports[0], { deviceId: 'dev-absent' })] }), 'regle', /référence/i);

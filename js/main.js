@@ -14,7 +14,7 @@ import './utils.js';
 import './icones.js';
 import './catalogue.js';
 import './demo.js';
-import './services/requetes.js';
+import { computeAlerts } from './services/requetes.js';
 import './services/cablage.js';
 import './services/recherche.js';
 import './3d/three.js';
@@ -80,4 +80,4 @@ if (api) { const securite = () => chargerSecurite().catch(() => { /* serveur inj
 Live.load();
 Live.start();   // relevés de supervision, si une source est configurée
 Live.parDefaut();   // mode serveur, rien de choisi : la supervision déclarée par l'administrateur s'affiche d'elle-même
-window.NetCarto = { toast, outletInfo, familleDapresNom, impactOf, planAdressage, ageDuParc, liaisons, normIf, Sync, addRoom, deleteStructure, deleteVlan, Live, Store, UI, Views, Views3D, Carto, trace, topology, connect, disconnect, installFromStock, removeDevice, replaceDevice, saveVlan, select: (id, o) => select(id, o) };   // accès depuis la console du navigateur, pour le diagnostic
+window.NetCarto = { toast, alertes: computeAlerts, outletInfo, familleDapresNom, impactOf, planAdressage, ageDuParc, liaisons, normIf, Sync, addRoom, deleteStructure, deleteVlan, Live, Store, UI, Views, Views3D, Carto, trace, topology, connect, disconnect, installFromStock, removeDevice, replaceDevice, saveVlan, select: (id, o) => select(id, o) };   // accès depuis la console du navigateur, pour le diagnostic

@@ -100,6 +100,8 @@ function computeAlerts() {
     if (Live.state === 'error') out.push({ level: 'serious', kind: 'source', icon: 'gauge', text: 'Supervision en erreur : les états affichés sont ceux saisis à la main', sub: Live.error, act: 'sources', ref: '' });
     // Plan d'adressage : sous-réseaux presque pleins
     for (const v of planAdressage().vlans) if (v.pct >= SEUIL_PLEIN_PCT) out.push({ level: 'serious', kind: 'ip', icon: 'floor', text: `Sous-réseau presque plein : VLAN ${v.vlan.id} ${v.vlan.name} (${v.utilisees}/${v.hotes} adresses)`, sub: v.libre ? `Prochaine adresse libre : ${v.libre}` : 'Plus aucune adresse libre', act: 'vlans', ref: '' });
+    // Plan d'adressage : adresses qui ne tombent dans aucun sous-réseau. Sans aucun sous-réseau renseigné, le plan ne sert pas : rien à signaler.
+    { const ip = planAdressage(); if (ip.vlans.length && ip.hors.length) out.push({ level: 'warn', kind: 'ip', icon: 'floor', text: `${ip.hors.length} adresse${ip.hors.length > 1 ? 's' : ''} hors de tout sous-réseau`, sub: `${ip.hors.slice(0, 4).map(x => x.hostname).join(', ')}${ip.hors.length > 4 ? '…' : ''} : complétez les sous-réseaux des VLAN, ou corrigez ces adresses`, act: 'vlans', ref: '' }); }
     // Sécurité du serveur (administrateur seulement : l'état n'est chargé que pour lui)
     out.push(...alertesSecurite());
     const order = { crit: 0, serious: 1, warn: 2 };

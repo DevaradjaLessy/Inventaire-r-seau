@@ -63,6 +63,11 @@ async function ouvrirSession(message) {
   const s = await Sync.appel('GET', '/session'), jeton = new URLSearchParams(location.search).get('reinitialisation');
   Entree.parCourriel = !!s.recuperationParCourriel;
   // Lien de réinitialisation : il passe avant tout, même si une session est ouverte sur ce poste
+  if (jeton) {
+    // Un lien déjà utilisé ou expiré est annoncé tout de suite, au lieu de montrer un formulaire qui sera refusé ; le jeton quitte la barre d'adresse
+    const v = await Sync.appel('POST', '/recuperation/verification', { jeton }).catch(() => null);
+    if (v && v.valable === false) { history.replaceState(null, '', location.pathname); if (!s.connecte) return ecran('connexion', 'Ce lien a déjà servi, ou il a expiré. Demandez-en un nouveau à un administrateur.'); Sync.utilisateur = s.utilisateur; return; }
+  }
   if (jeton) { if (s.connecte) { try { await Sync.appel('DELETE', '/session'); } catch { /* session déjà fermée */ } } Sync.utilisateur = null; return ecran('reinitialisation', '', jeton); }
   if (s.connecte) { Sync.utilisateur = s.utilisateur; return; }
   Sync.utilisateur = null;

@@ -238,6 +238,7 @@ Préfixe : `/api/v1`. Tout est en JSON.
 | `POST /session` | libre | connexion `{ identifiant, motDePasse }` |
 | `POST /initialisation` | libre, une seule fois | création du premier administrateur |
 | `POST /recuperation` | libre | mot de passe perdu `{ compte }` : envoie un lien par courriel si c'est possible ; répond toujours la même chose |
+| `POST /recuperation/verification` | libre | `{ jeton }` : le lien est-il encore valable ? La page le demande avant d'afficher le formulaire |
 | `POST /recuperation/mot-de-passe` | libre, avec un lien valable | `{ jeton, motDePasse }` |
 | `POST /recuperation/lien` | administrateur | `{ id }` : lien de réinitialisation à remettre à un collègue |
 | `DELETE /session` | connecté | déconnexion |
@@ -311,7 +312,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 
 **Lire avant d'écrire.** `GET /catalogue` donne les modèles et leur identifiant ; `GET /sites`, `/batiments`, `/etages`, `/pieces`, `/baies`, `/equipements`, `/prises` donnent l'existant.
 
-**Écrire par lots.** Un lot crée en une fois tout ce qui va ensemble ; s'il contient une erreur, rien n'est écrit. Exemple : un site, son bâtiment, un étage, une pièce, une baie, une borne Wi-Fi et son port.
+**Écrire par lots.** Un lot crée en une fois tout ce qui va ensemble ; s'il contient une erreur, rien n'est écrit. Exemple : un site, son bâtiment, un étage, une pièce, une baie, une borne Wi-Fi et son port, la prise murale et le cordon qui les relie.
 
 ```json
 { "type": "add", "changements": [
@@ -322,6 +323,8 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
   { "collection": "racks", "op": "creer", "cle": "rack-pilote", "apres": { "id": "rack-pilote", "roomId": "room-pilote", "catalogId": "<identifiant d'un modèle de baie>", "name": "BAIE-PIL-01", "heightU": 42, "x": 3, "y": 3, "serial": "", "installDate": "2026-11-25", "status": "active" } },
   { "collection": "devices", "op": "creer", "cle": "dev-pilote-1", "apres": { "id": "dev-pilote-1", "catalogId": "cat-u6-pro", "hostname": "AP-PIL-01", "rackId": null, "u": null, "roomId": "room-pilote", "x": 4, "y": 4, "serial": "", "ip": "10.20.0.10", "mac": "", "firmware": "", "installDate": "2026-11-25", "status": "active", "notes": "" } },
   { "collection": "ports", "op": "creer", "cle": "p-pilote-0", "apres": { "id": "p-pilote-0", "deviceId": "dev-pilote-1", "idx": 0, "name": "Eth0", "kind": "rj45", "role": "access", "speed": 1000, "status": "down", "vlan": 1, "poe": { "capable": false, "watts": 0 }, "mac": "", "connected": "", "description": "" } },
+  { "collection": "outlets", "op": "creer", "cle": "o-pilote-1", "apres": { "id": "o-pilote-1", "roomId": "room-pilote", "label": "PIL-001", "x": 4, "y": 2.3, "usage": "ap" } },
+  { "collection": "cables", "op": "creer", "cle": "cab-pilote-1", "apres": { "id": "cab-pilote-1", "type": "patch", "length": 3, "color": "#3987e5", "label": "", "a": "p-pilote-0", "b": "o-pilote-1" } },
   { "collection": "history", "op": "creer", "cle": "h-pilote-1", "apres": { "id": "h-pilote-1", "ts": 1795600000000, "type": "add", "text": "Site pilote créé par l'agent de saisie", "ref": "site-pilote" } }
 ] }
 ```
@@ -332,7 +335,9 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 - **Historique.** Le serveur ne garde que les 400 lignes les plus récentes de l'historique affiché ; il les élague lui-même. Le journal d'audit, lui, garde tout.
 - **Ports.** Un équipement se crée avec **tous** les ports de son modèle, dans le même lot : un par port, numérotés par `idx` à partir de 0 et nommés comme sur le modèle (`ports` du catalogue, lu par `GET /catalogue`). Le serveur refuse un équipement créé sans eux. La borne de l'exemple n'a qu'un port ; un switch de 48 ports et 4 ports montants en demande 52.
 - **Mêmes règles que dans la page.** Le serveur refuse ce que l'interface refuse : un câble qui relie du cuivre (port RJ45, prise murale) à de l'optique (SFP, SFP+, LC), ou dont le type ne convient pas à ses extrémités ; deux pièces qui se recouvrent ; une prise hors de sa pièce ; un port réglé sur un VLAN qui n'existe pas (le VLAN 1 est toujours admis) ; la suppression d'un VLAN encore affecté. Seul ce que le lot crée ou change est jugé.
-- **Historique.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
+- **Câbles et prises.** Un câble relie deux extrémités, `a` et `b` : l'identifiant d'un port (`p-…`) ou d'une prise (`o-…`). Son `type` vaut `cat6a` (lien permanent), `patch` (cordon RJ45), `om3`, `os2` ou `dac`. Une prise porte un `usage` : `data`, `voice`, `ap`, `camera` ou `printer`.
+- **Stock.** L'API, comme l'import CSV, ne modifie pas le stock : créer un équipement ne retire rien du stock. Pour le tenir, modifiez la ligne `stock` du modèle dans le même lot.
+- **Libellé de l'opération.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.
 - **Modifier.** Lire l'objet, puis envoyer `op: "modifier"` avec `avant` (l'objet lu) et `apres` (l'objet modifié). Si quelqu'un l'a changé entre-temps, la réponse est `409` : relire et recommencer.
 - **Parc existant dans un tableur.** L'import CSV de l'onglet Inventaire reste le plus simple pour une liste d'équipements ou de prises.

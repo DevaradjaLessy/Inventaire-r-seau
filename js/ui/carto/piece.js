@@ -8,7 +8,7 @@ import { lireObj } from '../../services/modele-obj.js';
 import { exempleModele, regleModele } from '../../services/regle-import.js';
 import { Viewer3D } from '../../3d/viewer.js';
 import { HAUTEUR } from '../../3d/piece.js';
-import { Actions, Changes, isMobile, Modal, run, toast, undoAction } from '../socle.js';
+import { Actions, Changes, isMobile, Modal, run, tactile, toast, undoAction } from '../socle.js';
 import { Carto, renderCarto, select, Views3D } from './carto.js';
 import { opt } from './fiches.js';
 
@@ -49,7 +49,7 @@ function renderPieceView() {
     <button class="btn" data-act="piece-modele" data-id="${room.id}" data-tip="Fichier 3D de la pièce|Un fichier OBJ qui habille la pièce : cloisons, mobilier. La fenêtre donne la règle du fichier.">${ico('upload')}${room.model3d ? 'Remplacer le fichier 3D' : 'Importer un fichier 3D'}</button>`;
   const m = v.modele;
   $('#p3d-legend').innerHTML = `<b>${esc(room.name)}</b><span>${metres(room.w)} × ${metres(room.h)} m · ${metres(gabaritDe(room).hauteur)} m sous plafond</span>
-    <span>${room.model3d ? (m ? `Fichier 3D : ${plural(m.triangles, 'triangle')}` : 'Fichier 3D') : 'Murs simples : aucun fichier 3D'}</span><span>Glisser pour tourner · molette pour zoomer · clic : fiche</span>`;
+    <span>${room.model3d ? (m ? `Fichier 3D : ${plural(m.triangles, 'triangle')}` : 'Fichier 3D') : 'Murs simples : aucun fichier 3D'}</span><span>${tactile() ? 'Glisser pour tourner · écarter deux doigts pour zoomer · toucher : fiche' : 'Glisser pour tourner · molette pour zoomer · clic : fiche'}</span>`;
 }
 
 Changes['piece-pick'] = el => { if (el.value) { VuePiece.roomId = el.value; select(el.value, { view: 'piece' }); } };

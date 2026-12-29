@@ -103,3 +103,26 @@ test('Une base déjà enregistrée avec un ancien écart reste modifiable : seul
   const piece = b.rooms.find(x => x.id === o.roomId), fautive = b.outlets.find(x => x.id === o.id);
   assert.doesNotThrow(() => depot.appliquerLot({ changements: [changer('outlets', fautive, { x: piece.x + 0.5 })] }));
 });
+
+/* Messages : ils nomment le vrai fautif (audit par l'usage, constat C12) */
+test('Messages : une adresse déjà prise nomme l\'équipement qui la tient ; supprimer une baie pleine dit pourquoi', async t => {
+  const { depot, d } = await base(t), tient = d.devices.find(x => x.ip && x.mac), baie = d.racks.find(k => d.devices.some(x => x.rackId === k.id)), autre = d.devices.find(x => x.id !== tient.id);
+  assert.throws(() => depot.appliquerLot({ changements: [changer('devices', autre, { ip: tient.ip })] }), e => e.code === 'regle' && e.message.includes(`déjà utilisée par ${tient.hostname}`) && e.message.includes(tient.ip), 'adresse IP : nom de celui qui la tient');
+  assert.throws(() => depot.appliquerLot({ changements: [changer('devices', autre, { mac: tient.mac.toUpperCase() })] }), e => e.code === 'regle' && e.message.includes(`déjà utilisée par ${tient.hostname}`), 'adresse MAC, sans tenir compte des majuscules');
+  assert.throws(() => depot.appliquerLot({ changements: [{ collection: 'racks', op: 'supprimer', cle: baie.id, avant: baie }] }), e => e.code === 'regle' && /Suppression refusée/.test(e.message) && /baie/.test(e.message) && /équipement/.test(e.message) && !/Référence invalide/.test(e.message));
+  // Une référence vers un élément qui n'existe pas garde son message
+  assert.throws(() => depot.appliquerLot({ changements: [changer('devices', autre, { rackId: 'rack-nexiste-pas', u: 1, roomId: null, x: null, y: null })] }), e => e.code === 'regle' && /Référence invalide/.test(e.message));
+});
+
+/* L'exemple du guide de l'API (README.md, « Remplir NetCarto depuis un script ou un agent ») : il doit pouvoir être envoyé tel quel */
+test('Guide de l\'API : l\'exemple de lot s\'applique tel quel sur une base neuve, prise et câble compris', async t => {
+  const fs = require('fs'), { depart, RACINE } = require('./aide');
+  const guide = fs.readFileSync(path.join(RACINE, 'serveur', 'README.md'), 'utf8'), bloc = /```json\n(\{ "type": "add", "changements": \[[\s\S]*?\n\] \})\n```/.exec(guide);
+  assert.ok(bloc, 'exemple trouvé dans le guide');
+  const lot = JSON.parse(bloc[1].replace('<identifiant d\'un modèle de baie>', 'cat-rack42'));
+  const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'g.sqlite'), depart: await depart() }); t.after(() => depot.fermer());
+  assert.doesNotThrow(() => depot.appliquerLot(lot));
+  const b = depot.lireBase();
+  assert.deepStrictEqual([b.sites.length, b.racks.length, b.devices.length, b.ports.length, b.outlets.length, b.cables.length], [1, 1, 1, 1, 1, 1]);
+  assert.match(guide, /ne modifie pas le stock/);
+});

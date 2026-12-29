@@ -6,7 +6,7 @@ Petit service à installer **sur votre réseau interne**. Il interroge vos outil
 - Les identifiants restent dans le relais. Ils ne sont jamais envoyés au navigateur.
 - Il peut aussi **servir NetCarto lui-même** : la page et le relais ont alors la même adresse.
 
-> **État de validation.** Les connecteurs PRTG et SNMP ont été testés contre des simulateurs (`npm test`), pas sur du matériel réel. Prévoyez une vérification sur vos équipements avant de vous y fier.
+> **État de validation.** La source SNMP a été essayée contre un véritable agent `net-snmp` et rejouée contre des relevés de vrais Juniper ; la source Zabbix, contre un Zabbix 7.0. La source PRTG n'a été testée que contre un simulateur (`npm test`). Aucune n'a encore lu un vrai switch en direct : prévoyez une vérification sur vos équipements avant de vous y fier. Le détail est plus bas, source par source.
 
 ## Sources disponibles
 

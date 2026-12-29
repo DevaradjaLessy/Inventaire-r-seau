@@ -331,6 +331,8 @@ test('Base vide : site, bâtiment, étage, pièces (formulaire et tracé), baie,
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]');
   assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db; return [d.sites.length, d.devices.length, d.catalog.length, d.meta.demo, d.stock.every(s => s.available === 0)]; }), [0, 0, 38, false, true]);
   assert.ok(await page.isVisible('.empty-state')); assert.ok(await page.isHidden('.demo-tag'));
+  // Les VLAN usuels sont proposés sans sous-réseau : ceux de la démonstration ne sont pas ceux de l'entreprise
+  assert.deepStrictEqual(await page.evaluate(() => { const v = NetCarto.Store.db.vlans; return [v.length, v.every(x => x.subnet === '' && x.name)]; }), [8, true]);
   // Les quatre onglets s'affichent sans erreur sur une base vide
   for (const t of ['inv', 'mat', 'dash', 'carto']) await page.click(`[data-tab=${t}]`);
   const creer = async (bouton, champs) => { await page.click(bouton); await page.waitForSelector('.modal'); for (const [k, v] of Object.entries(champs)) await page.fill(`.modal [name=${k}]`, String(v)); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(120); };
@@ -376,6 +378,64 @@ test('VLAN : un sous-réseau impossible est refusé avec un message, au lieu d\'
   // Même contrôle quand on modifie un VLAN existant
   assert.match(await page.evaluate(() => { try { NetCarto.saveVlan({ id: 61, name: 'faux', subnet: '10.256.0.0/16' }, 61); return ''; } catch (e) { return e.message; } }), /Sous-réseau impossible/);
 });
+/* --- Corrections d'ergonomie issues de l'audit par l'usage (décembre 2026) --- */
+test('Baie 3D depuis une prise ou un terminal : la baie où arrive sa liaison est proposée en premier', async page => {
+  const ids = await page.evaluate(() => { const d = NetCarto.Store.db, o = d.outlets.find(x => x.label === 'A1-010'), sw = d.devices.find(x => x.hostname === 'SW-A1-ACC-01'); return { prise: o.id, port: d.ports.find(p => p.deviceId === sw.id && p.name === 'Gi1/0/10').id, baie: sw.rackId, tel: d.devices.find(x => x.hostname === 'TEL-A1-01').id, libre: d.outlets.find(x => !d.cables.some(c => c.a === x.id || c.b === x.id))?.id }; });
+  await page.evaluate(i => NetCarto.select(i, { view: 'rack' }), ids.prise);
+  const bouton = page.locator('#elev [data-act=sel]');
+  assert.match(await bouton.innerText(), /SW-A1-ACC-01 · Gi1\/0\/10/); assert.match(await page.locator('#elev').innerText(), /Sa liaison arrive/);
+  assert.strictEqual(await page.inputValue('#elev [data-chg=rack-pick]'), ids.baie, 'la baie de la liaison est déjà choisie dans la liste');
+  await bouton.click();
+  await page.waitForFunction(([p, b]) => NetCarto.Carto.sel === p && NetCarto.Carto.rackId === b && NetCarto.Carto.view === 'rack', [ids.port, ids.baie]);
+  // Un téléphone branché : même proposition, vers le port du switch qui le dessert
+  await page.evaluate(i => NetCarto.select(i, { view: 'rack' }), ids.tel);
+  assert.match(await page.locator('#elev [data-act=sel]').innerText(), /SW-A1-ACC-01 · Gi1\/0\//);
+  // Une prise qui n'est reliée à rien : pas de proposition, la liste reste sur « Choisir… »
+  if (ids.libre) { await page.evaluate(i => NetCarto.select(i, { view: 'rack' }), ids.libre); assert.strictEqual(await page.locator('#elev [data-act=sel]').count(), 0); assert.strictEqual(await page.inputValue('#elev [data-chg=rack-pick]'), ''); }
+});
+test('Plan : les repères de prises voisines ne se recouvrent pas ; topologie : « 1 borne », pas « 1 bornes »', async page => {
+  // Trois prises à un mètre l'une de l'autre, comme dans un bureau
+  const etage = await page.evaluate(() => { const d = NetCarto.Store.db, r = d.rooms.find(x => x.w >= 6 && x.h >= 4); NetCarto.Store.commit('add', 'Prises serrées', db => { for (let i = 0; i < 4; i++) db.outlets.push({ id: 'o-serre-' + i, roomId: r.id, label: 'SERRE-00' + i, x: r.x + 1 + i, y: r.y + 0.3, usage: 'data' }); }); NetCarto.select(r.floorId, { view: 'plan' }); return r.floorId; });
+  await page.waitForSelector('svg.plan'); await page.evaluate(() => document.querySelector('#v-plan svg.plan').classList.add('zoomed'));
+  const croisements = await page.evaluate(() => { const b = [...document.querySelectorAll('#v-plan svg.plan .lbl')].filter(t => t.textContent && t.getBBox().width > 0).map(t => { const r = t.getBoundingClientRect(); return { t: t.textContent, l: r.left, r: r.right, h: r.top, b: r.bottom }; });
+    const out = []; for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) { const x = Math.min(b[i].r, b[j].r) - Math.max(b[i].l, b[j].l), y = Math.min(b[i].b, b[j].b) - Math.max(b[i].h, b[j].h); if (x > 0.5 && y > 0.5) out.push(b[i].t + ' / ' + b[j].t); } return out; });
+  assert.deepStrictEqual(croisements, [], 'aucun repère ne recouvre un autre');
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#v-plan svg.plan .lbl')].filter(t => /^SERRE-/.test(t.textContent)).length >= 2), 'les repères restent affichés quand il y a la place, au besoin sous la prise');
+  // L'infobulle donne toujours le repère, même quand il n'est pas écrit
+  assert.strictEqual(await page.evaluate(() => [...document.querySelectorAll('#v-plan [data-id^=o-serre-]')].every(g => /Prise SERRE-00\d/.test(g.dataset.tip))), true);
+  await page.evaluate(() => NetCarto.select(NetCarto.Store.db.devices.find(x => x.hostname === 'SW-A0-CORE-01').id, { view: 'topo' }));
+  const textes = await page.evaluate(() => [...document.querySelectorAll('#v-topo text')].map(t => t.textContent).join(' | '));
+  assert.doesNotMatch(textes, /(^|[^0-9])1 (bornes|serveurs|postes)\b/); assert.match(textes, /(^|[^0-9])1 (borne|serveur|poste)\b/);
+});
+test('Adressage : des adresses hors de tout sous-réseau font une alerte, sauf si aucun sous-réseau n\'est renseigné', async page => {
+  const alertes = () => page.evaluate(() => NetCarto.alertes().filter(a => /hors de tout sous-réseau/.test(a.text)).map(a => [a.level, a.text, a.sub, a.act]));
+  assert.deepStrictEqual(await alertes(), [], 'démonstration : toutes les adresses sont dans un sous-réseau');
+  await page.evaluate(() => NetCarto.Store.commit('edit', 'Adresses hors plan', db => { db.devices[0].ip = '172.16.5.5'; db.devices[1].ip = '172.16.5.6'; }));
+  const a = await alertes();
+  assert.strictEqual(a.length, 1); assert.strictEqual(a[0][0], 'warn'); assert.match(a[0][1], /^2 adresses hors de tout sous-réseau/); assert.match(a[0][2], new RegExp(await page.evaluate(() => NetCarto.Store.db.devices[0].hostname))); assert.strictEqual(a[0][3], 'vlans');
+  // Personne n'a renseigné de sous-réseau : le plan d'adressage ne sert pas, il n'y a rien à signaler
+  await page.evaluate(() => NetCarto.Store.commit('edit', 'Sans sous-réseau', db => { for (const v of db.vlans) v.subnet = ''; }));
+  assert.deepStrictEqual(await alertes(), []);
+});
+test('Téléphone : la légende de la vue 3D parle de doigts, pas de molette', async page => {
+  await page.evaluate(() => { const d = NetCarto.Store.db; NetCarto.select(d.rooms.find(x => d.outlets.some(o => o.roomId === x.id)).id, { view: 'piece' }); });
+  await page.waitForFunction(() => NetCarto.Views3D.piece?.ok, null, { timeout: 20000 });
+  const legende = await page.locator('#p3d-legend').innerText();
+  assert.match(legende, /deux doigts/); assert.match(legende, /toucher/i); assert.doesNotMatch(legende, /molette|clic/);
+}, { mobile: true });
+test('Serveur : un lien de mot de passe déjà utilisé le dit dès l\'ouverture, au lieu de montrer le formulaire', async page => {
+  const tech = (await api(page, '/utilisateurs')).json.find(u => u.identifiant === 'tech'), lien = (await api(page, '/recuperation/lien', 'POST', { id: tech.id })).json.lien, origine = new URL(page.url()).origin;
+  const autre = await page.context().browser().newContext(), p2 = await autre.newPage();
+  // Lien neuf : le formulaire
+  await p2.goto(origine + lien); await p2.waitForSelector('#auth form[data-mode=reinitialisation]');
+  await p2.fill('#auth input[name=motDePasse]', 'Un-nouveau-mot-de-passe-41'); await p2.fill('#auth input[name=confirmation]', 'Un-nouveau-mot-de-passe-41'); await p2.click('#auth button[type=submit]');
+  await p2.waitForSelector('#auth form[data-mode=connexion]');
+  // Le même lien, rouvert : plus de formulaire de mot de passe, mais l'écran de connexion et la raison
+  await p2.goto(origine + lien); await p2.waitForSelector('#auth form[data-mode=connexion]');
+  assert.match(await p2.locator('#auth').innerText(), /Ce lien a déjà servi, ou il a expiré/); assert.strictEqual(await p2.locator('#auth input[name=confirmation]').count(), 0);
+  assert.ok(!/reinitialisation=/.test(p2.url()), 'le jeton ne reste pas dans la barre d\'adresse');
+  await autre.close();
+}, { serveur: true, erreursAttendues: /./ });
 test('Thème clair et sombre, mémorisé', async page => {
   await page.click('[data-act=theme]');
   assert.strictEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(243, 246, 244)');
@@ -1545,6 +1605,9 @@ test('Serveur : modification faite ailleurs entre-temps → prévenu, données r
   await page.click('#detail [data-act=dev-edit]'); await page.fill('.modal [name=firmware]', 'IOS-XE 99'); await page.click('[data-act=modal-ok]');
   const avis = await (await page.waitForSelector('.toast.warn')).innerText();   // lu tout de suite : la notification s'efface seule
   await synchro(page); assert.match(avis, /modifié entre-temps/);
+  // Le refus dit d'abord l'essentiel, et le message « Équipement modifié », affiché une seconde plus tôt, ne reste pas à l'écran : il serait faux
+  assert.match(avis, /^Votre modification n'a pas été enregistrée/);
+  assert.strictEqual(await page.evaluate(() => [...document.querySelectorAll('.toast.ok')].filter(t => /modifié/.test(t.innerText)).length), 0, 'plus de « Équipement modifié » après le refus');
   assert.deepStrictEqual(await page.evaluate(i => { const x = NetCarto.Store.idx.id.get(i); return [x.notes, x.firmware]; }, dev.id), ['changé par un collègue', dev.firmware]);
   assert.strictEqual((await api(page, '/equipements/' + dev.id)).json.notes, 'changé par un collègue');
 }, { serveur: true, erreursAttendues: /409/ });
@@ -1952,11 +2015,16 @@ test('Mot de passe perdu : l\'administrateur remet un lien, le collègue choisit
   await p2.fill('#auth [name=identifiant]', 'tech@exemple.test'); await p2.fill('#auth [name=motDePasse]', 'Nouveau-mot-de-passe-2'); await p2.click('#auth button[type=submit]');
   await p2.waitForFunction(() => window.NetCarto?.Store.db && !document.querySelector('#auth'));
   assert.strictEqual(await p2.evaluate(() => NetCarto.Store.utilisateur.identifiant), 'tech');
-  // Lien déjà utilisé : refusé clairement
-  const p3 = await autre.newPage(); await p3.goto(lien); await p3.waitForSelector('#auth form[data-mode=reinitialisation]');
-  await p3.fill('#auth [name=motDePasse]', 'Encore-un-autre-mot-3'); await p3.fill('#auth [name=confirmation]', 'Encore-un-autre-mot-3'); await p3.click('#auth button[type=submit]');
-  await p3.waitForSelector('#auth .auth-err:not(:empty)'); assert.match(await p3.locator('#auth .auth-err').innerText(), /invalide ou expiré/);
+  // Lien déjà utilisé, rouvert sur le poste où le collègue est maintenant connecté : sa session est gardée, et le jeton quitte l'adresse
+  const p3 = await autre.newPage(); await p3.goto(lien); await p3.waitForFunction(() => window.NetCarto?.Store.db && !document.querySelector('#auth'));
+  assert.deepStrictEqual(await p3.evaluate(() => [NetCarto.Store.utilisateur.identifiant, location.search]), ['tech', '']);
   await autre.close();
+  // Rouvert sur un poste sans session : l'écran de connexion le dit tout de suite, sans montrer un formulaire voué au refus
+  const neuf = await page.context().browser().newContext(), p4 = await neuf.newPage(); await p4.goto(lien); await p4.waitForSelector('#auth form[data-mode=connexion]');
+  assert.match(await p4.locator('#auth').innerText(), /Ce lien a déjà servi, ou il a expiré/); assert.strictEqual(await p4.locator('#auth [name=confirmation]').count(), 0);
+  // Le serveur refuse toujours un lien usé, pour qui passerait outre la page
+  assert.strictEqual(await p4.evaluate(async j => (await fetch('/api/v1/recuperation/mot-de-passe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeton: j, motDePasse: 'Encore-un-autre-mot-3' }) })).status, new URL(lien).searchParams.get('reinitialisation')), 422);
+  await neuf.close();
 }, { serveur: true, erreursAttendues: /422/ });
 test('Écran de connexion : « Mot de passe oublié » explique quoi faire quand aucun serveur d\'envoi n\'est réglé', async page => {
   await page.waitForSelector('#auth form[data-mode=connexion]');

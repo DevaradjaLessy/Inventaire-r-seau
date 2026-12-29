@@ -50,6 +50,16 @@ function planSvg(floor, mini) {
       ${mini ? '' : `<text class="rlabel" y="${d / 2 + 9}">${esc(rk.name)}</text>`}</g>`);
   }
   if (mini) return o.join('');
+  /* Repères des prises et des équipements : chacun se pose à droite de son objet ; si la place est prise, dessous, puis dessus.
+     S'il recouvrait encore un autre repère ou un autre objet, il n'est pas écrit : l'infobulle le donne toujours. */
+  const occupes = [], libre = b => !occupes.some(z => b[0] < z[2] && z[0] < b[2] && b[1] < z[3] && z[1] < b[3]);
+  for (const r of rooms) for (const ot of I.outByRoom.get(r.id) || []) { const off = ot.usage === 'ap' || ot.usage === 'camera' ? 0.55 : 0, cx = (ot.x + off) * K, cy = (ot.y + off) * K; occupes.push([cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5]); }
+  for (const d of devs) { const r = catOf(d)?.category === 'phone' ? 5 : 8; occupes.push([d.x * K - r, d.y * K - r, d.x * K + r, d.y * K + r]); }
+  const repere = (cx, cy, texte, ecart) => {
+    const w = String(texte).length * 2.95 + 1.5;
+    for (const [dx, dy] of [[ecart, 1.8], [-w / 2, ecart + 5.4], [-w / 2, -ecart - 1.6]]) { const b = [cx + dx - 0.4, cy + dy - 4.4, cx + dx + w, cy + dy + 1.3]; if (libre(b)) { occupes.push(b); return `<text class="lbl" x="${dx.toFixed(1)}" y="${dy.toFixed(1)}">${esc(texte)}</text>`; } }
+    return '';
+  };
   // Prises murales
   for (const r of rooms) for (const ot of I.outByRoom.get(r.id) || []) {
     const inf = outletInfo(ot.id), hollow = inf.status === 'idle' || inf.status === 'free';
@@ -58,7 +68,7 @@ function planSvg(floor, mini) {
     o.push(`<g class="pobj ${sel === ot.id ? 'sel' : ''}" transform="translate(${(ot.x + off) * K},${(ot.y + off) * K})" data-act="psel" data-id="${ot.id}" data-drag="${ot.id}" data-tip="${esc(tip)}">
       <rect class="hit" x="-6" y="-6" width="12" height="12"/><rect class="ring" x="-6.5" y="-6.5" width="13" height="13" rx="2"/>
       <rect x="-3.5" y="-3.5" width="7" height="7" rx="1" fill="${hollow ? 'var(--floor)' : STATE_COL[inf.status]}" stroke="${hollow ? 'var(--txt3)' : 'var(--ink)'}" stroke-width="${hollow ? 1.2 : 0.8}" ${inf.status === 'disabled' ? 'stroke-dasharray="1.5 1.2" stroke="var(--txt2)"' : ''}/>
-      <text class="lbl" x="5.5" y="1.8">${esc(ot.label)}</text></g>`);
+      ${repere((ot.x + off) * K, (ot.y + off) * K, ot.label, 5.5)}</g>`);
   }
   // Équipements hors baie
   for (const d of devs) {
@@ -71,7 +81,7 @@ function planSvg(floor, mini) {
       ${c.category === 'camera' ? `<path d="M0 0 L-26 14 A30 30 0 0 0 -14 26 Z" fill="${cc.color}" opacity=".22"/>` : ''}
       <circle r="${r}" fill="${cc.color}" stroke="${bad || 'var(--ink)'}" stroke-width="${bad ? 2 : 1}"/>
       <path d="${ICONS[cc.icon]}" transform="translate(${-r * 0.62},${-r * 0.62}) scale(${r * 0.052})" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-      <text class="lbl" x="${r + 2}" y="1.8">${esc(d.hostname)}</text></g>`);
+      ${repere(d.x * K, d.y * K, d.hostname, r + 2)}</g>`);
   }
   o.push('<g id="plan-trace"></g>');
   // Échelle : 5 m

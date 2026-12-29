@@ -240,6 +240,13 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
       .catch(e => journal(`Réinitialisation : courriel non envoyé (${e.message})`));
   }
   /* Choix du nouveau mot de passe avec un lien valable */
+  /* Le lien est-il encore utilisable ? La page le demande avant d'afficher le formulaire : un lien déjà utilisé ou expiré est annoncé tout de suite. */
+  function lienValable(jeton) {
+    const r = c.reinitialisation(empreinte(String(jeton || '')));
+    if (!r || r.expire_le < horloge()) return false;
+    const u = c.parId(r.utilisateur_id);
+    return !!(u && u.actif);
+  }
   async function reinitialiser(jeton, motDePasse, { ip = '' } = {}) {
     const refus = new ErreurMetier('regle', 'Lien de réinitialisation invalide ou expiré. Demandez-en un nouveau.');
     const r = c.reinitialisation(empreinte(String(jeton || ''))), t = horloge();
@@ -276,7 +283,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     };
   }
   return {
-    ROLES, limiteur, etat, changerPreferences, lienReinitialisation, demanderReinitialisation, reinitialiser, recuperationParCourriel: () => !!courrier?.actif, creerUtilisateur, connecter, session, deconnecter, changerMotDePasse, modifierUtilisateur, supprimerUtilisateur, initialiser,
+    ROLES, limiteur, etat, changerPreferences, lienReinitialisation, lienValable, demanderReinitialisation, reinitialiser, recuperationParCourriel: () => !!courrier?.actif, creerUtilisateur, connecter, session, deconnecter, changerMotDePasse, modifierUtilisateur, supprimerUtilisateur, initialiser,
     lister: () => c.lister().map(u => publique(u)), trouver: identifiant => publique(c.parIdentifiant(identifiant)),
     aInitialiser: () => c.nombre() === 0, get codeInitialisation() { return codeInitialisation; },
   };

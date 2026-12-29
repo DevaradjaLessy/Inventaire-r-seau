@@ -4,9 +4,9 @@ import { $, esc, typeOf } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
 import { byId, cablesOf, catOf, deviceIcon, labelOf, locLabel, locOf, portsOf, rackMap, rackUsage, vlanOf } from '../../services/requetes.js';
-import { connectedLabel, effStatus, STATE_COL, STATE_LABEL } from '../../services/cablage.js';
+import { connectedLabel, effStatus, farEnd, outletInfo, STATE_COL, STATE_LABEL } from '../../services/cablage.js';
 import { Viewer3D } from '../../3d/viewer.js';
-import { Actions, Changes, isMobile } from '../socle.js';
+import { Actions, Changes, isMobile, tactile } from '../socle.js';
 import { Carto, select, Views3D } from './carto.js';
 import { opt } from './fiches.js';
 import { initElevEvents, renderPalette } from '../materiel/palette.js';
@@ -35,9 +35,12 @@ function renderRackView() {
     // Objet seul : équipement hors baie ou prise murale
     const key = `obj|${objDev?.id || sel}|${Store.rev}`;
     if (View3D.key !== key) { View3D.key = key; v.showObject(objCat, objDev); }
+    // Sa liaison arrive sur un port d'équipement en baie : c'est là qu'on veut aller en dépannant. Cette baie est proposée en premier.
+    const p0 = objDev ? portsOf(objDev.id)[0] : null, arrivee = objDev ? (p0 ? farEnd(p0.id) : null) : outletInfo(sel).net, baieArrivee = arrivee ? byId(arrivee.deviceId)?.rackId || '' : '';
     $('#elev').innerHTML = `<h4>${ico(objDev ? deviceIcon(objDev) : 'outlet')}${esc(labelOf(objDev?.id || sel))}</h4><div class="sub">${esc(objCat.brand)} ${esc(objCat.model)}</div><p class="muted">Aperçu 3D de l'objet seul. Cet élément n'est pas installé dans une baie.</p>
-      <label class="f"><span>Ouvrir une baie</span><select data-chg="rack-pick"><option value="">Choisir…</option>${racksOpt('')}</select></label>`;
-    $('#r3d-tools').innerHTML = ''; $('#r3d-etiquette').classList.add('hidden'); legend = 'Aperçu 3D · glisser pour tourner, molette pour zoomer';
+      ${baieArrivee ? `<p class="muted" style="margin-bottom:6px">Sa liaison arrive dans la baie ${esc(byId(baieArrivee).name)} :</p><p><button class="btn sm pri" data-act="sel" data-id="${arrivee.id}" data-tip="Ouvrir la baie|Affiche la baie et choisit le port où arrive cette liaison">${ico('cube')}${esc(labelOf(arrivee.id))}</button></p>` : ''}
+      <label class="f"><span>Ouvrir une baie</span><select data-chg="rack-pick"><option value="">Choisir…</option>${racksOpt(baieArrivee)}</select></label>`;
+    $('#r3d-tools').innerHTML = ''; $('#r3d-etiquette').classList.add('hidden'); legend = tactile() ? 'Aperçu 3D · glisser pour tourner, écarter deux doigts pour zoomer' : 'Aperçu 3D · glisser pour tourner, molette pour zoomer';
   } else {
     const rack = byId(Carto.rackId) || Store.db.racks[0];
     if (!rack) { $('#elev').innerHTML = '<div class="empty">Aucune baie</div>'; $('#r3d-etiquette').classList.add('hidden'); $('#r3d-tools').innerHTML = ''; $('#r3d-legend').innerHTML = ''; return; }
@@ -79,7 +82,7 @@ function renderRackView() {
     if (View3D.mode === 'status') legend = '<b>État</b>' + ['up', 'down', 'disabled', 'error', 'idle', 'free'].map(s => lg(STATE_COL[s], STATE_LABEL[s])).join('');
     else if (View3D.mode === 'vlan') { const used = new Set(rackUsage(rack.id).devices.flatMap(d => portsOf(d.id)).filter(p => p.role !== 'pp' && (p.status === 'up' || cablesOf(p.id).length)).map(p => p.vlan)); legend = '<b>VLAN</b>' + [...used].sort((a, b) => (a ?? 1e9) - (b ?? 1e9)).map(x => x == null ? lg('#e4e9ef', 'Trunk') : lg(vlanOf(x).color, `${x} ${esc(vlanOf(x).name)}`)).join(''); }
     else if (View3D.mode === 'poe') legend = '<b>PoE</b>' + POE_STEPS.map(s => lg(s.color, s.label)).join('') + lg('#2a3646', 'Port PoE sans charge');
-    else legend = `<b>Aspect réel</b>${lg('#3dff66', 'LED verte : lien actif', 'border-radius:50%')}${lg('#ff9a1f', 'LED orange : erreur', 'border-radius:50%')}<span>Survol : détails du port · clic : fiche</span>`;
+    else legend = `<b>Aspect réel</b>${lg('#3dff66', 'LED verte : lien actif', 'border-radius:50%')}${lg('#ff9a1f', 'LED orange : erreur', 'border-radius:50%')}<span>${tactile() ? 'Toucher un port : sa fiche' : 'Survol : détails du port · clic : fiche'}</span>`;
   }
   $('#r3d-legend').innerHTML = legend;
   renderPalette?.('rack');

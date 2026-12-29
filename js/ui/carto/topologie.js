@@ -72,8 +72,9 @@ function renderTopo() {
     } else if (Topo.ends !== 'aucun') {
       const g2 = groupBy(e, x => catOf(x).category);
       const pcs = portsOf(d.id).filter(x => x.role === 'access' && x.status === 'up' && x.connected && !farEnd(x.id)).length;
-      const short = { ap: 'bornes', phone: 'tél.', camera: 'cam.', server: 'serveurs', ups: 'ond.' };
-      const parts = [...g2].map(([k, a]) => `${a.length} ${short[k] || CATEGORIES[k].label.toLowerCase()}`); if (pcs) parts.push(`${pcs} postes`);
+      // Libellés courts, accordés : « 1 borne », « 2 bornes » (les abréviations ne changent pas)
+      const short = { ap: ['borne', 'bornes'], phone: ['tél.', 'tél.'], camera: ['cam.', 'cam.'], server: ['serveur', 'serveurs'], ups: ['ond.', 'ond.'] };
+      const parts = [...g2].map(([k, a]) => `${a.length} ${short[k] ? short[k][a.length > 1 ? 1 : 0] : CATEGORIES[k].label.toLowerCase()}`); if (pcs) parts.push(`${pcs} poste${pcs > 1 ? 's' : ''}`);
       const lines = []; for (let i = 0; i < parts.length; i += 2) lines.push(parts.slice(i, i + 2).join(' · '));
       lines.slice(0, 2).forEach((s, i) => o.push(`<text x="${p.x}" y="${p.y + NH / 2 + 14 + i * 12}" text-anchor="middle" fill="var(--txt3)" font-size="9.5" pointer-events="none">${esc(s)}</text>`));
     }

@@ -21,6 +21,8 @@ const remplacementPermis = () => Store.mode !== 'serveur' || estAdmin();
 const ongletsVisibles = () => TABS.filter(t => !t.admin || estAdmin());
 /* Vrai sur un écran étroit (téléphone) : même seuil que la feuille de styles */
 const isMobile = () => matchMedia('(max-width: 900px)').matches;
+/* Écran tactile sans souris : les légendes parlent de doigts, pas de molette ni de survol */
+const tactile = () => matchMedia('(hover: none), (pointer: coarse)').matches;
 const Views = {};       // chaque onglet enregistre ici { render() }
 const Actions = {};     // gestionnaires des attributs data-act (clic)
 const Changes = {};     // gestionnaires des attributs data-chg (change)
@@ -82,7 +84,11 @@ function renderActive(force) {
 Store.onSaveError = () => toast('Sauvegarde locale impossible (stockage plein ou bloqué). Pensez à exporter vos données.', 'warn');
 /* Mode serveur : état de l'enregistrement, refus du serveur, changements faits par un autre poste */
 Sync.surEtat = () => { if (Store.db) renderShell(); };
-Store.onSyncError = e => toast(e.code === 'conflit' ? e.message : e.code === 'reseau' ? e.message : `Modification refusée par le serveur : ${e.message}`, e.code === 'conflit' ? 'warn' : 'err');
+/* Refus du serveur. La page avait déjà dit « modifié » : ce message, devenu faux, est retiré avant d'expliquer le refus. */
+Store.onSyncError = e => {
+  if (e.code !== 'reseau') for (const t of document.querySelectorAll('#toasts .toast.ok')) t.remove();
+  toast(e.code === 'conflit' ? `Votre modification n'a pas été enregistrée : ${e.message}` : e.code === 'reseau' ? e.message : `Modification refusée par le serveur : ${e.message}`, e.code === 'conflit' ? 'warn' : 'err');
+};
 Store.rechargementPermis = () => !Modal.ouverte();
 Sync.surNouvelleVersion = v => toast(`Le serveur NetCarto a été mis à jour (version ${v}). Rechargez la page pour utiliser la nouvelle interface.`, 'warn', { label: 'Recharger', fn: () => location.reload() }, true);
 /* La base du serveur ne passe plus le contrôle (une ligne écrite par un autre outil) : dit une fois, pas à chaque passage de la surveillance */
@@ -210,4 +216,4 @@ $('#file-import').addEventListener('change', async e => {
     }, 'Importer');
   } catch (err) { toast(`Import impossible : ${err.message}`, 'err'); }
 });
-export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip };
+export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, tactile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip };

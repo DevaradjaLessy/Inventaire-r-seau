@@ -2,6 +2,31 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.22.2 — 29 décembre 2026
+
+Suite et fin des corrections de l'audit par l'usage : confort d'usage et documentation. Le schéma de la base ne change pas.
+
+**À savoir avant de mettre à jour**
+
+- **Une base neuve n'a plus de sous-réseaux préremplis.** Les huit VLAN usuels sont toujours proposés, avec leur numéro, leur nom et leur couleur ; leurs sous-réseaux, qui étaient ceux de la démonstration (`10.10.x`), restent vides. Une base déjà en service n'est pas touchée.
+
+**Corrigé**
+
+- **Depuis une prise ou un terminal, l'onglet « Baie 3D » propose la baie où arrive sa liaison** : un bouton y mène, port du switch choisi. Auparavant, il ne montrait que l'objet seul et une liste de toutes les baies.
+- **Conflit entre deux personnes** : le message « modifié », affiché une seconde avant le refus, restait à l'écran. Il est retiré, et le refus commence par « Votre modification n'a pas été enregistrée ».
+- **Plan** : les repères de prises voisines se recouvraient. Chaque repère se place à droite de sa prise, sinon dessous, sinon dessus ; s'il n'y a pas de place, il n'est pas écrit, et l'infobulle le donne toujours.
+- **Topologie** : « 1 serveurs », « 1 bornes » s'accordent.
+- **Téléphone et tablette** : les légendes des vues 3D parlent de doigts, plus de molette ni de survol.
+- **Messages du serveur** : une adresse IP ou MAC déjà prise nomme l'équipement qui la tient ; supprimer un élément dont d'autres dépendent dit lequel, au lieu de « référence invalide ».
+- **Lien de mot de passe déjà utilisé ou expiré** : il est annoncé dès l'ouverture, sur l'écran de connexion, au lieu d'afficher un formulaire voué au refus. Le jeton quitte la barre d'adresse.
+
+**Ajouté**
+
+- **Alerte « adresses hors de tout sous-réseau »** au tableau de bord, quand au moins un VLAN a un sous-réseau. Elle n'apparaissait que dans la carte du plan d'adressage.
+- **Guide de l'API** : l'exemple crée aussi une prise murale et un câble, et un essai l'envoie tel quel ; il est dit que l'API ne touche pas au stock.
+- **Guide d'installation** : comment vérifier que chaque poste garde son adresse derrière Docker, pour la limite d'échecs de connexion.
+- **Guide de la supervision** : l'état de validation de chaque source est à jour.
+
 ## 0.22.1 — 29 décembre 2026
 
 Corrections issues d'un audit par l'usage : NetCarto installé avec Docker, une société inventée saisie par la page, par fichiers et par l'API, dix-huit situations d'administrateur. Aucun défaut bloquant ; cette version corrige le plus sérieux et les plus simples.

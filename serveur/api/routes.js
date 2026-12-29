@@ -5,6 +5,7 @@
      GET    /session                    connecté ou non ; premier lancement ou non
      POST   /session                    connexion  { identifiant, motDePasse }
      POST   /recuperation               mot de passe perdu  { compte } : envoie un lien par courriel si c'est possible
+     POST   /recuperation/verification  { jeton } : le lien est-il encore valable ? → { valable }
      POST   /recuperation/mot-de-passe  { jeton, motDePasse } : choisit un nouveau mot de passe avec le lien reçu
      POST   /initialisation             création du premier administrateur, avec le code affiché au démarrage
    Tout compte connecté
@@ -112,6 +113,13 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
     }
     // Mot de passe perdu : la demande ne dit jamais si le compte existe ; le lien reçu permet d'en choisir un nouveau
     if (a === 'recuperation' && !b) { methode(req, 'POST'); const v = await lireJson(req, max); await sensible(async () => securite.demanderReinitialisation(v.compte, { ip }), { compte: true }); return { ok: true }; }
+    if (a === 'recuperation' && b === 'verification') {
+      // Sans session : passe par la limite par adresse ; un lien refusé compte comme une tentative
+      methode(req, 'POST'); const v = await lireJson(req, max), attente = securite.limiteur.entrer(ip);
+      if (attente) throw Object.assign(new ErreurMetier('verrouille', `Trop de tentatives depuis cette adresse. Réessayez dans ${Math.ceil(attente / 60)} minute(s).`), { attente });
+      const valable = securite.lienValable(v.jeton); if (valable) securite.limiteur.reussir(ip);
+      return { valable };
+    }
     if (a === 'recuperation' && b === 'mot-de-passe') { methode(req, 'POST'); const v = await lireJson(req, max); return { ok: true, ...(await sensible(() => securite.reinitialiser(v.jeton, v.motDePasse, { ip }))) }; }
     // --- Compte connecté ---
     exiger(moi);

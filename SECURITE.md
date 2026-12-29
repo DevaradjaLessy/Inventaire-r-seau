@@ -332,6 +332,8 @@ La version 0.22.1 suit un audit par l'usage (NetCarto sous Docker, société inv
 - **le conteneur est borné** en mémoire, en processus et en taille de journal ;
 - **un certificat auto-signé expiré est refait** au démarrage.
 
+La version 0.22.2 ajoute une route sans session, `POST /recuperation/verification` : la page y demande si un lien de mot de passe est encore valable, avant d'afficher le formulaire. Elle passe par la limite par adresse, un lien refusé compte comme une tentative, et elle ne dit rien d'autre que « valable » ou non ; le jeton fait 256 bits et ne se devine pas.
+
 Le nom d'hôte reste un texte libre : c'est voulu. Tout texte est neutralisé à l'affichage, et les scénarios « aucun texte saisi n'est interprété comme du code » le vérifient avec des noms piégés.
 
 ### 13.2 Ce qui reste ouvert
