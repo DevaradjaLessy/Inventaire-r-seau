@@ -56,7 +56,7 @@ test('Archive ZIP : ce que le fabricant écrit se relit avec l\'outil du systèm
   assert.strictEqual(lire(path.join(d, 'x', 'LISEZ-MOI.txt')), 'é à ç — NetCarto\r\n'); assert.strictEqual(lire(path.join(d, 'x', 'programme', 'sous', 'dossier', 'gros.txt')), gros);
   assert.strictEqual(fs.statSync(path.join(d, 'x', 'programme', 'vide.txt')).size, 0);
   // Un nom qui sortirait du dossier d'extraction n'est jamais écrit dans une archive
-  for (const nom of ['../dehors.txt', '/racine.txt', 'a/../../b.txt', 'C:/x.txt', 'a\\b.txt', '']) assert.throws(() => ecrireZip([{ nom, contenu: Buffer.from('x') }], path.join(d, 'refus.zip')), /nom de fichier refusé/);
+  for (const nom of ['../dehors.txt', '/racine.txt', 'a/../../b.txt', 'C:/x.txt', 'a\\b.txt', '', 'été.txt', 'a/b?.txt', 'a/b\n.txt']) assert.throws(() => ecrireZip([{ nom, contenu: Buffer.from('x') }], path.join(d, 'refus.zip')), /nom de fichier refusé/);
 });
 
 test('Archive Windows : tout ce qu\'il faut pour installer sans Internet, rien de local ni de secret', { skip: !peutExtraire && 'aucun outil de décompression' }, async t => {
@@ -246,7 +246,8 @@ const api = (methode, chemin, corps) => new Promise((ok, ko) => { const d = corp
 const connexion = () => api('POST', '/session', { identifiant: 'admin-essai', motDePasse: 'Mot-de-passe-d-essai-2026' });
 const psValeur = commande => { const r = ps(['-Command', commande]); assert.strictEqual(r.code, 0, r.sortie); return r.sortie.trim(); };
 let extrait = null;
-async function archiveExtraite() { if (!extrait) { const a = await archivePrete(); extrait = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-extrait-')); extraire(a.zip, extrait); } return extrait; }
+/* Extraite là où un utilisateur l'extrairait : un dossier dont le nom porte des espaces, un accent et des parenthèses */
+async function archiveExtraite() { if (!extrait) { const a = await archivePrete(); extrait = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-extrait-')), 'Téléchargements', `NetCarto-windows-${VERSION} (1)`); extraire(a.zip, extrait); } return extrait; }
 const script = (dossier, nom) => path.join(dossier, 'programme', 'installation', 'windows', nom);
 
 test('Windows : garde-fou de suppression — seuls les dossiers de NetCarto, avec leur témoin, jamais un lien', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui' }, async t => {
@@ -356,6 +357,21 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
     r = ps(['-File', path.join(PROGRAMME, 'installation', 'windows', 'desinstaller.ps1'), '-Tout', '-Oui']); assert.strictEqual(r.code, 0, r.sortie);
     assert.ok(!fs.existsSync(PROGRAMME)); assert.ok(!fs.existsSync(DONNEES), 'avec -Tout, les données partent aussi');
   });
+});
+
+test('Windows : l\'archive s\'extrait aussi avec « Extraire tout » de l\'Explorateur et avec tar', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui', timeout: 600000 }, async t => {
+  const a = await archivePrete(), x = await archiveExtraite(), attendus = fichiers(x).filter(f => !f.startsWith('essai/')), d = temp(t);
+  const sommes = dossier => Object.fromEntries(['programme/noeud/node.exe', 'programme/serveur/netcarto.js', 'programme/installation/windows/installer.ps1', 'LISEZ-MOI.txt', 'Installer.cmd'].map(f => [f, crypto.createHash('sha256').update(fs.readFileSync(path.join(dossier, f))).digest('hex')]));
+  // tar : fourni avec Windows 10, 11 et Server 2019 et suivants
+  const parTar = path.join(d, 'par tar'); fs.mkdirSync(parTar);
+  const r = spawnSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', a.zip, '-C', parTar], { encoding: 'utf8', env: ENV });
+  assert.strictEqual(r.status, 0, r.stderr); assert.deepStrictEqual(fichiers(parTar), attendus); assert.deepStrictEqual(sommes(parTar), sommes(x));
+  // L'Explorateur : c'est ce que fait « Extraire tout ». La copie se fait en arrière-plan : on attend que tous les fichiers soient là.
+  const parExplorateur = path.join(d, 'par explorateur'); fs.mkdirSync(parExplorateur);
+  const copie = ps(['-Command', `$s = New-Object -ComObject Shell.Application; $z = $s.NameSpace('${a.zip}'); if (-not $z) { Write-Output 'INDISPONIBLE'; exit 0 }; $s.NameSpace('${parExplorateur}').CopyHere($z.Items(), 0x614); for ($i = 0; $i -lt 360; $i++) { if (@(Get-ChildItem -LiteralPath '${parExplorateur}' -Recurse -File -Force).Count -ge ${attendus.length}) { break }; Start-Sleep -Milliseconds 500 }; Start-Sleep -Seconds 2`]);
+  assert.strictEqual(copie.code, 0, copie.sortie);
+  if (/INDISPONIBLE/.test(copie.sortie)) return t.diagnostic('L\'Explorateur n\'est pas disponible dans cette session : extraction par l\'Explorateur non essayée.');
+  assert.deepStrictEqual(fichiers(parExplorateur), attendus, 'l\'Explorateur extrait tous les fichiers'); assert.deepStrictEqual(sommes(parExplorateur), sommes(x));
 });
 
 test('Windows : essai sans installation, avec le Node.js de l\'archive et sans droits particuliers', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui' }, async t => {

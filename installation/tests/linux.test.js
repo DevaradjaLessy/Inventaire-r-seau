@@ -44,8 +44,8 @@ test('Version de Node.js : le minimum exigé est une version corrigée de la bra
   // L'image Docker et les tests lancés par GitHub tournent sur la même branche
   const images = lire('installation/docker/Dockerfile').match(/^FROM node:\S+/gm);
   assert.ok(images.length === 2 && images.every(l => /^FROM node:26-[a-z]+-slim@sha256:[0-9a-f]{64}$/.test(l)), `image de base : ${images.join(' ; ')}`);
-  const versionsCi = [...lire('.github/workflows/tests.yml').matchAll(/node-version: (\S+)/g)].map(m => m[1]);
-  assert.ok(versionsCi.length >= 2 && versionsCi.every(v => v === '26'), `tests GitHub : ${versionsCi.join(', ')}`);
+  const versionsCi = [...(lire('.github/workflows/tests.yml') + lire('.github/workflows/windows.yml')).matchAll(/node-version: (\S+)/g)].map(m => m[1]);
+  assert.ok(versionsCi.length >= 3 && versionsCi.every(v => v === '26'), `tests GitHub : ${versionsCi.join(', ')}`);
   // Sur la branche 26, le module de base de données n'émet plus d'avertissement : aucun lanceur de production ne masque les avertissements
   for (const f of ['installation/linux/netcarto.service', 'installation/netcarto', 'serveur/package.json']) assert.doesNotMatch(lire(f), /disable-warning/, `${f} ne masque plus les avertissements`);
   for (const ancien of ['Node.js 22', 'node-v22', 'latest-v22', 'node:22']) for (const f of ['README.md', 'serveur/README.md', 'connecteurs/README.md', 'installation/README.md', 'installation/linux/installer.sh', 'installation/linux/commun.sh', '.github/dependabot.yml']) assert.ok(!lire(f).includes(ancien), `${f} cite encore « ${ancien} »`);

@@ -43,7 +43,8 @@ async function telechargerNode(branche) {
 const DATE_DOS = (() => { const d = new Date(); return { heure: d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, jour: (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate() }; })();
 function nomSur(nom) {
   // Chemin relatif, barres obliques, aucun retour en arrière : rien ne s'extrait hors du dossier choisi
-  if (typeof nom !== 'string' || !nom || nom.startsWith('/') || nom.includes('\\') || /^[A-Za-z]:/.test(nom) || nom.split('/').some(s => !s || s === '.' || s === '..')) throw new Error(`nom de fichier refusé dans l'archive : « ${nom} »`);
+  // Caractères simples seulement : tous les outils d'extraction de Windows, anciens compris, les lisent de la même façon
+  if (typeof nom !== 'string' || !nom || /[^\x20-\x7e]|[<>:"|?*]/.test(nom) || nom.startsWith('/') || nom.includes('\\') || /^[A-Za-z]:/.test(nom) || nom.split('/').some(s => !s || s === '.' || s === '..')) throw new Error(`nom de fichier refusé dans l'archive : « ${nom} »`);
   return nom;
 }
 function ecrireZip(fichiers, cible) {
