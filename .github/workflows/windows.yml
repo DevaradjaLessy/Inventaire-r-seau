@@ -1,0 +1,96 @@
+# Essais sous Windows et archive d'installation pour Windows 10, 11 et Server.
+# Sur deux machines Windows Server de GitHub : suites du serveur et de la supervision, fabrication de l'archive, puis installation
+# réelle avec cette archive (tâche planifiée, pare-feu, droits), mise à jour, retour arrière et désinstallation.
+# L'archive essayée est gardée avec le passage (14 jours). Quand une étiquette de version (v0.23.0…) est posée, elle est publiée
+# sur la page des versions du dépôt : c'est le fichier à télécharger pour installer ou mettre à jour.
+# Les actions sont désignées par leur commit, tenu à jour par Dependabot.
+name: Windows
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows (${{ matrix.systeme }})
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-2022, windows-2025]
+    steps:
+      # Les fichiers gardent les fins de ligne du dépôt : ce sont eux qui entrent dans l'archive
+      - name: Fins de ligne
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Dépendances
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
+          npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
+      - name: Tests du serveur
+        run: npm test --prefix serveur
+      - name: Tests de la supervision
+        run: npm test --prefix connecteurs
+      - name: Archive d'installation
+        run: node installation/windows/fabriquer.js --sortie archive
+      # Installation réelle sur cette machine jetable, avec l'archive qui vient d'être fabriquée et le PowerShell 5.1 de Windows
+      - name: Essais de l'installation
+        env:
+          NETCARTO_TEST_INSTALLATION_WINDOWS: oui
+        run: |
+          $env:NETCARTO_TEST_ARCHIVE = (Get-ChildItem archive\NetCarto-windows-*.zip).FullName
+          node --test --test-concurrency=1 installation/tests/windows.test.js
+      - name: Archive gardée avec ce passage
+        if: matrix.systeme == 'windows-2025'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NetCarto-windows
+          path: archive/
+          retention-days: 14
+          if-no-files-found: error
+
+  publication:
+    name: Publication de l'archive Windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: NetCarto-windows
+          path: archive
+      - name: Archive jointe à la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${ETIQUETTE#v}"
+          fichier="NetCarto-windows-$version.zip"
+          cd archive
+          # L'étiquette doit porter le numéro de la version fabriquée : sinon, rien n'est publié
+          [ -f "$fichier" ] || { echo "::error::L'étiquette $ETIQUETTE ne correspond pas à la version de l'archive ($(ls))."; exit 1; }
+          sha256sum -c "$fichier.sha256"
+          gh release view "$ETIQUETTE" >/dev/null 2>&1 || gh release create "$ETIQUETTE" --verify-tag --title "NetCarto $version" \
+            --notes "Archive d'installation pour Windows 10, 11 et Server (64 bits) : $fichier. Le mode d'emploi, LISEZ-MOI.txt, est dans l'archive. Nouveautés de la version : VERSIONS.md."
+          gh release upload "$ETIQUETTE" "$fichier" "$fichier.sha256" --clobber

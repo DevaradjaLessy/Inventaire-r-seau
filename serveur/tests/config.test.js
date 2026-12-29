@@ -19,6 +19,14 @@ test('fichier TOML, chemins relatifs au fichier, puis variables d\'environnement
   const c2 = chargerConfig({ env: { NETCARTO_CONFIG: f, NETCARTO_PORT: '9100', NETCARTO_DONNEES: path.join(dossier, 'autre') }, args: ['--port', '9200'] });
   assert.deepStrictEqual([c2.serveur.port, c2.donnees.dossier], [9200, path.join(dossier, 'autre')]);
 });
+test('fichier de réglages enregistré par le Bloc-notes de Windows : marque UTF-8 en tête, fins de ligne CRLF, chemins Windows', t => {
+  const dossier = dossierTemporaire(t), f = path.join(dossier, 'netcarto.toml');
+  // Le Bloc-notes pose une marque invisible (BOM) au début du fichier : sans précaution, tout le fichier serait refusé
+  fs.writeFileSync(f, '\uFEFF# réglages\r\n[serveur]\r\nport = 9443\r\n\r\n[donnees]\r\ndossier = "donnees"\r\n\r\n[web]\r\ndossier = "C:/Program Files/NetCarto"\r\n');
+  const c = chargerConfig({ env: {}, args: ['--config', f] });
+  assert.deepStrictEqual([c.serveur.port, c.donnees.dossier], [9443, path.join(dossier, 'donnees')]);
+  assert.match(c.web.dossier, /Program Files[\\/]NetCarto$/);
+});
 test('courriel : un sujet accentué est encodé en morceaux qui tiennent sur une ligne, sans couper un caractère', () => {
   const { enTete } = require('../courrier');
   assert.strictEqual(enTete('NetCarto : lien de connexion'), 'NetCarto : lien de connexion', 'un sujet sans accent part tel quel');

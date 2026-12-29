@@ -1,0 +1,207 @@
+﻿# Fonctions communes aux scripts d'installation Windows de NetCarto (Windows 10, 11 et Server, 64 bits ; PowerShell 5.1).
+# Ce fichier est lu par installer.ps1, desinstaller.ps1 et netcarto.ps1 ; il ne se lance pas seul.
+#
+# Où va NetCarto :
+#   programme  %ProgramFiles%\NetCarto   (modifiable par un administrateur seulement)
+#   données    %ProgramData%\NetCarto    (réglages netcarto.toml, secrets netcarto.env, base et sauvegardes dans « donnees », journal dans « journal »)
+# Le serveur est lancé au démarrage de Windows par une tâche planifiée, sous le compte de service du système
+# (sans mot de passe, sans privilège), désigné ici par son identifiant universel, S-1-5-19 : son nom dépend de la langue de Windows.
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+# Sortie relue par un autre programme (essais, journalisation) : en UTF-8. Dans une fenêtre, Windows affiche déjà les accents.
+try { if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } } catch { }
+
+$racineProgrammes = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$NetCarto = @{
+  Programme     = Join-Path $racineProgrammes 'NetCarto'
+  Donnees       = Join-Path $env:ProgramData 'NetCarto'
+  Temoin        = '.installation-netcarto'    # fichier posé dans le dossier du programme : prouve que ce dossier est bien celui de NetCarto
+  TemoinDonnees = '.donnees-netcarto'         # même preuve pour le dossier des données
+  Tache         = 'NetCarto'
+  Regle         = 'NetCarto'
+  Registre      = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NetCarto'
+  PortParDefaut = 8443
+}
+$NetCarto.Reglages = Join-Path $NetCarto.Donnees 'netcarto.toml'
+$NetCarto.Secrets  = Join-Path $NetCarto.Donnees 'netcarto.env'
+$NetCarto.Base     = Join-Path $NetCarto.Donnees 'donnees'
+$NetCarto.Journal  = Join-Path $NetCarto.Donnees 'journal'
+$NetCarto.Noeud    = Join-Path $NetCarto.Programme 'noeud\node.exe'
+$NetCarto.Serveur  = Join-Path $NetCarto.Programme 'serveur\netcarto.js'
+$SansMarque = New-Object System.Text.UTF8Encoding $false
+
+function Dire([string]$texte = '') { Write-Host $texte }
+function Etape([string]$texte) { Write-Host ''; Write-Host "== $texte" }
+function Echec([string]$texte) { throw (New-Object System.InvalidOperationException $texte) }
+
+function Est-Administrateur {
+  $moi = [Security.Principal.WindowsIdentity]::GetCurrent()
+  return (New-Object Security.Principal.WindowsPrincipal $moi).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Les scripts d'installation modifient le système : lancés sans droits d'administrateur, ils se relancent en les demandant.
+# Avec -Oui (usage dans un script), rien n'est demandé : c'est un refus net.
+function Exiger-Administrateur([string]$script, [string[]]$arguments) {
+  if (Est-Administrateur) { return }
+  if ($arguments -contains '-Oui') { Echec "ce script doit être lancé par un administrateur." }
+  Dire "Les droits d'administrateur sont nécessaires : Windows va vous demander de confirmer."
+  Dire "La suite s'affiche dans une nouvelle fenêtre."
+  $liste = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $script)) + $arguments + @('-Fenetre')
+  try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $liste -Verb RunAs -Wait -PassThru }
+  catch { Echec "droits d'administrateur refusés : rien n'a été modifié." }
+  exit $p.ExitCode
+}
+
+function Exiger-Windows {
+  if (-not [Environment]::Is64BitOperatingSystem) { Echec "NetCarto demande un Windows 64 bits." }
+  if ([Environment]::OSVersion.Version.Major -lt 10) { Echec "NetCarto demande Windows 10, Windows 11 ou Windows Server 2016 et suivants." }
+  if ($PSVersionTable.PSVersion -lt [Version]'5.1') { Echec "PowerShell 5.1 est nécessaire (il fait partie de Windows 10 et de Windows Server 2016)." }
+}
+
+# Supprime un dossier de NetCarto, et seulement cela.
+# Refuse tout chemin qui n'est pas exactement dans la liste, tout lien vers un autre emplacement, et tout dossier sans son fichier témoin :
+# une variable vide ou un chemin modifié par erreur ne peut donc jamais effacer autre chose.
+function Supprimer-DossierNetCarto([string]$dossier, [string]$temoin) {
+  $permis = @($NetCarto.Programme, ($NetCarto.Programme + '.nouveau'), ($NetCarto.Programme + '.ancien'), $NetCarto.Donnees)
+  if (-not $dossier -or -not @($permis | Where-Object { $_ -ieq $dossier }).Count) { Echec "Refus de supprimer « $dossier » : ce n'est pas un dossier de NetCarto." }
+  if (-not $temoin) { Echec "Refus de supprimer « $dossier » : aucun fichier témoin indiqué." }
+  if (-not (Test-Path -LiteralPath $dossier)) { return }
+  $objet = Get-Item -LiteralPath $dossier -Force
+  if (-not $objet.PSIsContainer) { Echec "Refus de supprimer « $dossier » : ce n'est pas un dossier." }
+  if ($objet.Attributes -band [IO.FileAttributes]::ReparsePoint) { Echec "Refus de supprimer « $dossier » : c'est un lien vers un autre emplacement." }
+  if (-not (Test-Path -LiteralPath (Join-Path $dossier $temoin) -PathType Leaf)) { Echec "Refus de supprimer « $dossier » : le fichier « $temoin » n'y est pas. Ce dossier ne semble pas être celui de NetCarto." }
+  # « rd » retire un lien rencontré en chemin sans jamais vider ce vers quoi il pointe
+  for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $dossier); $i++) {
+    if ($i) { Start-Sleep -Seconds 1 }
+    Start-Process -FilePath $env:ComSpec -ArgumentList ('/d /c rd /s /q "{0}"' -f $dossier) -Wait -WindowStyle Hidden
+  }
+  if (Test-Path -LiteralPath $dossier) { Echec "le dossier $dossier n'a pas pu être supprimé entièrement : un de ses fichiers est ouvert dans un autre programme. Fermez-le, puis relancez." }
+}
+
+# Lance un programme sans fenêtre et renvoie @{ Code ; Sortie }. Les variables de $environnement ne valent que pour lui.
+function Lancer-Programme([string]$programme, [string[]]$arguments, [hashtable]$environnement = @{}) {
+  $sortie = [IO.Path]::GetTempFileName(); $erreurs = [IO.Path]::GetTempFileName(); $avant = @{}
+  foreach ($nom in $environnement.Keys) { $avant[$nom] = [Environment]::GetEnvironmentVariable($nom); [Environment]::SetEnvironmentVariable($nom, $environnement[$nom]) }
+  try {
+    $ligne = (@($arguments) | ForEach-Object { if ($_ -match '[\s"]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
+    $p = Start-Process -FilePath $programme -ArgumentList $ligne -NoNewWindow -Wait -PassThru -RedirectStandardOutput $sortie -RedirectStandardError $erreurs
+    $texte = [IO.File]::ReadAllText($sortie, [Text.Encoding]::UTF8) + [IO.File]::ReadAllText($erreurs, [Text.Encoding]::UTF8)
+    return @{ Code = $p.ExitCode; Sortie = $texte.Trim() }
+  } finally {
+    foreach ($nom in $avant.Keys) { [Environment]::SetEnvironmentVariable($nom, $avant[$nom]) }
+    Remove-Item -LiteralPath $sortie, $erreurs -Force -ErrorAction SilentlyContinue
+  }
+}
+# Commande du serveur (sante, sauvegarde…) avec les réglages de l'installation
+function Lancer-NetCarto([string[]]$arguments) {
+  return Lancer-Programme $NetCarto.Noeud (@($NetCarto.Serveur) + $arguments) @{ NETCARTO_CONFIG = $NetCarto.Reglages }
+}
+
+# Vrai si la version $version (« 26.15.1 ») est au moins $minimum
+function Version-Suffisante([string]$version, [string]$minimum) {
+  if ($version -notmatch '^\d+\.\d+\.\d+$' -or $minimum -notmatch '^\d+\.\d+\.\d+$') { return $false }
+  return ([Version]$version -ge [Version]$minimum)
+}
+
+# --- Service : une tâche planifiée, lancée au démarrage de Windows ---
+function Tache-NetCarto { return Get-ScheduledTask -TaskName $NetCarto.Tache -ErrorAction SilentlyContinue }
+function Service-EnMarche { $t = Tache-NetCarto; return [bool]($t -and $t.State -eq 'Running') }
+# Processus Node.js de NetCarto encore en vie (ceux du dossier du programme, pendant une mise à jour compris)
+function Processus-NetCarto {
+  $racine = $NetCarto.Programme
+  return @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -like ($racine + '\*') -or $_.ExecutablePath -like ($racine + '.*\*')) })
+}
+
+function Enregistrer-Tache {
+  $arguments = '"{0}" --reglages "{1}" --journal "{2}" --secrets "{3}"' -f (Join-Path $NetCarto.Programme 'installation\windows\service.js'), $NetCarto.Reglages, $NetCarto.Journal, $NetCarto.Secrets
+  $action = New-ScheduledTaskAction -Execute ('"{0}"' -f $NetCarto.Noeud) -Argument $arguments -WorkingDirectory $NetCarto.Programme
+  $declencheur = New-ScheduledTaskTrigger -AtStartup
+  $compte = (New-Object Security.Principal.SecurityIdentifier 'S-1-5-19').Translate([Security.Principal.NTAccount]).Value
+  $principal = New-ScheduledTaskPrincipal -UserId $compte -LogonType ServiceAccount -RunLevel Limited
+  # Sans durée limite (par défaut, Windows arrête une tâche au bout de trois jours) ; démarre et continue sur batterie (essai sur un portable)
+  $reglages = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  Register-ScheduledTask -TaskName $NetCarto.Tache -Action $action -Trigger $declencheur -Principal $principal -Settings $reglages -Description 'Serveur NetCarto : cartographie et inventaire du réseau. Géré par la commande netcarto.cmd.' -Force | Out-Null
+}
+
+function Demarrer-Service {
+  if (-not (Tache-NetCarto)) { Echec "la tâche planifiée « $($NetCarto.Tache) » n'existe pas : NetCarto n'est pas installé." }
+  Remove-Item -LiteralPath (Join-Path $NetCarto.Journal 'arret.demande') -Force -ErrorAction SilentlyContinue
+  if (-not (Service-EnMarche)) { Start-ScheduledTask -TaskName $NetCarto.Tache }
+}
+
+# Arrêt propre : le fichier « arret.demande » est vu par le lanceur du service, qui laisse le serveur fermer sa base.
+# S'il ne s'arrête pas en vingt secondes, la tâche est arrêtée d'office.
+function Arreter-Service {
+  if (Service-EnMarche) {
+    New-Item -ItemType File -Path (Join-Path $NetCarto.Journal 'arret.demande') -Force | Out-Null
+    for ($i = 0; $i -lt 40 -and (Service-EnMarche); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Service-EnMarche) { Stop-ScheduledTask -TaskName $NetCarto.Tache -ErrorAction SilentlyContinue }
+  }
+  foreach ($p in @(Processus-NetCarto)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+  for ($i = 0; $i -lt 20 -and @(Processus-NetCarto).Count; $i++) { Start-Sleep -Milliseconds 500 }
+  Remove-Item -LiteralPath (Join-Path $NetCarto.Journal 'arret.demande') -Force -ErrorAction SilentlyContinue
+}
+
+# Attend que le serveur réponde. S'arrête tôt si le service a renoncé (le serveur ne démarre pas).
+function Attendre-Sante([int]$secondes = 60) {
+  $debut = Get-Date; $fin = $debut.AddSeconds($secondes)
+  while ((Get-Date) -lt $fin) {
+    if ((Lancer-NetCarto @('sante')).Code -eq 0) { return $true }
+    # Laisse à Windows le temps de lancer la tâche avant de conclure qu'elle s'est arrêtée
+    if (((Get-Date) - $debut).TotalSeconds -gt 10 -and -not (Service-EnMarche)) { Start-Sleep -Seconds 2; if (-not (Service-EnMarche)) { return $false } }
+    Start-Sleep -Seconds 1
+  }
+  return $false
+}
+
+function Dernieres-Lignes([int]$nombre = 20) {
+  $fichier = Join-Path $NetCarto.Journal 'netcarto.log'
+  if (Test-Path -LiteralPath $fichier) { return @(Get-Content -LiteralPath $fichier -Encoding UTF8 -Tail $nombre) }
+  return @()
+}
+
+# Port écrit dans les réglages (8443 si la ligne manque)
+function Port-DesReglages {
+  if (Test-Path -LiteralPath $NetCarto.Reglages) {
+    foreach ($ligne in [IO.File]::ReadAllLines($NetCarto.Reglages, [Text.Encoding]::UTF8)) { if ($ligne -match '^\s*port\s*=\s*(\d+)') { return [int]$Matches[1] } }
+  }
+  return $NetCarto.PortParDefaut
+}
+
+# --- Pare-feu : le port, pour les réseaux « domaine » et « privé » seulement, et pour le seul Node.js de NetCarto ---
+function Fermer-PareFeu {
+  try { Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue } catch { }
+}
+function Ouvrir-PareFeu([int]$port) {
+  try {
+    Fermer-PareFeu
+    New-NetFirewallRule -DisplayName $NetCarto.Regle -Description 'Accès à NetCarto depuis le réseau interne (réseaux de domaine et privés).' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -Profile Domain, Private -Program $NetCarto.Noeud | Out-Null
+    return $true
+  } catch { return $false }
+}
+
+# --- « Programmes et fonctionnalités » ---
+function Inscrire-Programme([string]$version) {
+  New-Item -Path $NetCarto.Registre -Force | Out-Null
+  $desinstaller = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f (Join-Path $NetCarto.Programme 'installation\windows\desinstaller.ps1')
+  $taille = [int]((Get-ChildItem -LiteralPath $NetCarto.Programme -Recurse -File -Force | Measure-Object -Property Length -Sum).Sum / 1KB)
+  Set-ItemProperty -Path $NetCarto.Registre -Name DisplayName -Value 'NetCarto'
+  Set-ItemProperty -Path $NetCarto.Registre -Name DisplayVersion -Value $version
+  Set-ItemProperty -Path $NetCarto.Registre -Name Publisher -Value 'NetCarto'
+  Set-ItemProperty -Path $NetCarto.Registre -Name InstallLocation -Value $NetCarto.Programme
+  Set-ItemProperty -Path $NetCarto.Registre -Name UninstallString -Value $desinstaller
+  Set-ItemProperty -Path $NetCarto.Registre -Name EstimatedSize -Value $taille -Type DWord
+  Set-ItemProperty -Path $NetCarto.Registre -Name NoModify -Value 1 -Type DWord
+  Set-ItemProperty -Path $NetCarto.Registre -Name NoRepair -Value 1 -Type DWord
+}
+function Desinscrire-Programme {
+  if (Test-Path -LiteralPath $NetCarto.Registre) { Remove-Item -LiteralPath $NetCarto.Registre -Force }
+}
+
+# Dossier des données : le système (S-1-5-18), le groupe d'administration (S-1-5-32-544) et le compte du service, personne d'autre.
+# Les droits hérités du dossier parent (lecture pour tous les utilisateurs) sont retirés : la base contient les comptes.
+function Proteger-Donnees {
+  $r = Lancer-Programme 'icacls.exe' @($NetCarto.Donnees, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-19:(OI)(CI)M')
+  if ($r.Code -ne 0) { Echec "les droits du dossier $($NetCarto.Donnees) n'ont pas pu être réglés : $($r.Sortie)" }
+}

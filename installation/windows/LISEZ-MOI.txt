@@ -1,0 +1,120 @@
+﻿NetCarto @VERSION@ pour Windows
+================================
+
+NetCarto est un serveur web. Il s'installe sur UNE machine ; toute l'équipe l'ouvre ensuite dans son
+navigateur, par une adresse du type  https://nom-de-la-machine:8443
+Rien n'est à installer sur les autres postes.
+
+Machines acceptées : Windows 10, Windows 11, Windows Server 2016 et suivants, en 64 bits.
+Cette archive contient tout : aucun accès à Internet n'est nécessaire, et rien d'autre n'est installé
+sur la machine (NetCarto apporte son propre Node.js, rangé dans son dossier).
+
+AVANT DE COMMENCER
+  Si l'archive a été téléchargée depuis Internet : clic droit sur le fichier .zip, Propriétés,
+  cochez « Débloquer », puis OK. Extrayez ensuite TOUTE l'archive dans un dossier (clic droit,
+  « Extraire tout »). Ne lancez rien depuis l'aperçu du fichier .zip.
+  Les fichiers ne sont pas signés : Windows peut afficher « Windows a protégé votre ordinateur ».
+  Cliquez alors sur « Informations complémentaires », puis « Exécuter quand même ».
+  Sur une machine de l'entreprise, un antivirus peut refuser un programme qu'il ne connaît pas :
+  ne le contournez pas, voyez avec votre service informatique.
+
+
+1. ESSAYER SANS RIEN INSTALLER
+------------------------------
+Double-cliquez sur  Essayer.cmd
+
+  - Rien n'est installé et aucun droit d'administrateur n'est demandé.
+  - NetCarto tourne dans la fenêtre noire qui s'ouvre. Il n'écoute que sur ce poste : personne
+    d'autre sur le réseau ne peut l'ouvrir, et aucun port n'est ouvert dans le pare-feu.
+  - Ouvrez  https://localhost:8443  dans votre navigateur. Il affiche un avertissement (le certificat
+    a été créé sur ce poste) : c'est attendu, continuez.
+  - La fenêtre noire affiche un code de la forme XXXX-XXXX-XXXX : il sert à créer le premier compte.
+  - Pour arrêter : fermez la fenêtre noire.
+  - Tout ce que vous saisissez reste dans le dossier « essai », à côté de ce fichier. Pour tout
+    effacer, supprimez le dossier où vous avez extrait l'archive.
+
+Si le port 8443 est déjà pris sur le poste, changez la ligne « port » du fichier essai\netcarto.toml.
+
+
+2. INSTALLER SUR LE SERVEUR
+---------------------------
+Double-cliquez sur  Installer.cmd  et acceptez la demande de droits d'administrateur.
+
+Ce que fait l'installation :
+  - elle vérifie que l'archive est entière ;
+  - programme dans  C:\Program Files\NetCarto
+  - données dans    C:\ProgramData\NetCarto  (réglages, base, sauvegardes, journal) ; seuls le système,
+    un administrateur et le compte du service y ont accès ;
+  - NetCarto démarre tout de suite, puis à chaque démarrage de Windows (tâche planifiée « NetCarto »),
+    sous un compte sans privilège ;
+  - le port 8443 est ouvert dans le pare-feu de Windows pour les réseaux de domaine et privés,
+    pas pour les réseaux publics ;
+  - NetCarto apparaît dans « Programmes et fonctionnalités ».
+
+À la fin, la fenêtre affiche l'adresse à donner à l'équipe et le code qui sert à créer le compte
+administrateur. Ouvrez l'adresse, acceptez l'avertissement du navigateur, créez ce compte.
+Créez tout de suite un deuxième compte administrateur, pour ne jamais rester bloqué.
+
+Un autre port :  ouvrez une invite de commandes en tant qu'administrateur, allez dans le dossier
+de l'archive, puis :  Installer.cmd -Port 9443
+Sans toucher au pare-feu :  Installer.cmd -SansPareFeu
+
+
+3. METTRE À JOUR
+----------------
+Téléchargez la nouvelle archive, extrayez-la dans un NOUVEAU dossier, puis double-cliquez sur
+Mettre-a-jour.cmd
+
+  - Une sauvegarde de la base est faite d'abord.
+  - NetCarto est arrêté une minute ou deux, le temps de remplacer le programme.
+  - Les données et les réglages ne sont pas touchés.
+  - Si la nouvelle version ne démarre pas, l'ancienne est remise en service d'elle-même.
+Les collègues n'ont rien à faire, sauf recharger la page.
+
+
+4. EXPLOITER
+------------
+Dans une invite de commandes ouverte en tant qu'administrateur :
+
+  "C:\Program Files\NetCarto\netcarto.cmd" etat          en marche ou non
+  "C:\Program Files\NetCarto\netcarto.cmd" arreter
+  "C:\Program Files\NetCarto\netcarto.cmd" demarrer
+  "C:\Program Files\NetCarto\netcarto.cmd" redemarrer    après un changement de réglages
+  "C:\Program Files\NetCarto\netcarto.cmd" journal       dernières lignes du journal
+  "C:\Program Files\NetCarto\netcarto.cmd" compte admin  mot de passe perdu : en choisir un nouveau
+  "C:\Program Files\NetCarto\netcarto.cmd" sauvegarde    copie immédiate de la base
+  "C:\Program Files\NetCarto\netcarto.cmd" sauvegardes   liste des sauvegardes
+  "C:\Program Files\NetCarto\netcarto.cmd" restaurer <nom>   (arrêtez NetCarto d'abord)
+
+Où sont les choses :
+  Réglages      C:\ProgramData\NetCarto\netcarto.toml   (puis : netcarto.cmd redemarrer)
+  Secrets       C:\ProgramData\NetCarto\netcarto.env    (mots de passe des sources de supervision)
+  Base          C:\ProgramData\NetCarto\donnees\netcarto.sqlite
+  Sauvegardes   C:\ProgramData\NetCarto\donnees\sauvegardes   (une par nuit, quatorze gardées)
+  Journal       C:\ProgramData\NetCarto\journal\netcarto.log
+
+Copiez régulièrement le dossier des sauvegardes sur une autre machine : une sauvegarde qui reste sur
+le même disque ne protège pas d'une panne de ce disque.
+
+
+5. DÉSINSTALLER
+---------------
+Double-cliquez sur  Desinstaller.cmd  (ou passez par « Programmes et fonctionnalités »).
+Le programme, la tâche planifiée et la règle de pare-feu sont retirés. Les données sont GARDÉES :
+une nouvelle installation les retrouve.
+Pour supprimer aussi les données, les sauvegardes et les réglages :  Desinstaller.cmd -Tout
+(le script demande alors de taper SUPPRIMER).
+
+
+6. À SAVOIR
+-----------
+  - Avertissement du navigateur. NetCarto crée son propre certificat : chaque navigateur demande de
+    l'accepter une fois. Pour l'éviter, posez un certificat de votre autorité interne et indiquez-le
+    dans les réglages (rubrique [https]).
+  - L'équipe ne peut pas ouvrir l'adresse. Vérifiez que le réseau de la machine n'est pas classé
+    « public » dans Windows, et qu'aucun autre pare-feu ne bloque le port.
+  - Comme une application. Dans Edge ou Chrome, le menu propose d'installer la page comme une
+    application : une icône, une fenêtre à part. Ce sont les mêmes données.
+  - Mises à jour. NetCarto ne se met pas à jour seul et n'appelle aucune adresse sur Internet.
+  - NetCarto ne répond plus.  netcarto.cmd etat , puis  netcarto.cmd journal : les dernières lignes
+    disent pourquoi.

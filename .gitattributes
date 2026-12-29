@@ -6,3 +6,5 @@
 *.yml          text eol=lf
 Dockerfile     text eol=lf
 installation/netcarto text eol=lf
+# Les lanceurs Windows (.cmd) exigent des fins de ligne CRLF, où que le dépôt soit récupéré
+*.cmd          text eol=crlf
