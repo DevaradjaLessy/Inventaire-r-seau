@@ -341,6 +341,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.
 - **Modifier.** Lire l'objet, puis envoyer `op: "modifier"` avec `avant` (l'objet lu) et `apres` (l'objet modifié). Si quelqu'un l'a changé entre-temps, la réponse est `409` : relire et recommencer.
 - **Parc existant dans un tableur.** L'import CSV de l'onglet Inventaire reste le plus simple pour une liste d'équipements ou de prises.
+- **Sans accès à l'API.** Une IA qui ne peut pas joindre le serveur travaille par fichiers : le « Dossier pour une IA », sur la fiche d'un bâtiment, lui donne la consigne, l'état du bâtiment et les règles des fichiers d'étage, d'équipements et de câblage. Elle écrit les fichiers, on les importe dans la page, avec aperçu.
 
 Il n'existe pas encore de clé d'API : la connexion se fait par ce compte et sa session.
 

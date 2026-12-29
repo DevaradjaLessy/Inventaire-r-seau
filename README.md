@@ -98,7 +98,7 @@ Préférez une image de moins de 2 Mo : elle est enregistrée dans la base local
 
 ## Décrire un étage dans un fichier
 
-Plutôt que de créer les pièces une à une, un étage peut se décrire dans un fichier JSON : ses dimensions, ses pièces, ses prises murales et la place de ses baies. Le fichier s'écrit à la main, ou se fait écrire par une IA à partir d'un plan.
+Plutôt que de créer les pièces une à une, un étage peut se décrire dans un fichier JSON : ses dimensions, ses pièces, ses prises murales et ses baies (une baie absente est créée, si le fichier donne son modèle). Le fichier s'écrit à la main, ou se fait écrire par une IA à partir d'un plan.
 
 1. Dans la Cartographie, sélectionnez le bâtiment ou l'étage, puis *Importer un étage*.
 2. La fenêtre affiche **la règle du fichier**. *Télécharger la règle (.md)* la donne en Markdown : c'est ce texte qu'on remet à une IA, avec le plan. *Télécharger un exemple* donne un fichier complet.
@@ -108,6 +108,22 @@ Plutôt que de créer les pièces une à une, un étage peut se décrire dans un
 Un étage déjà présent est mis à jour ; l'import ne supprime jamais rien. *Télécharger l'étage*, sur la fiche d'un étage, donne ce même fichier pour un étage existant : à modifier, puis à réimporter.
 
 NetCarto ne contient pas d'IA et n'appelle aucun service extérieur : l'IA travaille de son côté, NetCarto reçoit un fichier.
+
+## Faire décrire un étage complet par une IA
+
+Trois fichiers suffisent à décrire un étage équipé et câblé. Ils s'importent dans cet ordre, chacun avec son aperçu :
+
+| Ordre | Fichier | Ce qu'il crée | Où l'importer |
+|---|---|---|---|
+| 1 | L'étage (JSON) | Pièces, prises murales, baies | Cartographie, fiche du bâtiment, *Importer un étage* |
+| 2 | Les équipements (CSV) | Switchs, panneaux, bornes, téléphones | Inventaire, *Importer* |
+| 3 | Le câblage (JSON) | Les liaisons : prise, panneau, port de switch | Cartographie, fiche du bâtiment, *Importer un câblage* |
+
+Chaque fenêtre d'import affiche la règle de son fichier et la donne à télécharger.
+
+Pour faire écrire ces fichiers par une IA (Cowork, Claude Code ou une autre), la fiche d'un bâtiment propose le **Dossier pour une IA** : un seul fichier, qui contient la consigne, l'état du bâtiment et les règles. On le remet à l'IA ; elle pose ses questions, puis écrit les fichiers un par un. Les adresses IP, les adresses MAC et les numéros de série n'y figurent que si l'on coche la case.
+
+L'IA n'accède jamais à NetCarto. Un import ne supprime rien, et s'annule avec Ctrl+Z : on ajuste ensuite à la main ce qui doit l'être.
 
 ## Voir une pièce en 3D
 
@@ -155,7 +171,8 @@ js/catalogue.js       catalogue par défaut
 js/demo.js            jeu de données fictif
 js/store.js           état, annulation, sauvegarde
 js/forme.js           forme imposée à chaque donnée (contrôle d'un fichier importé)
-js/services/etage-fichier.js, modele-obj.js, regle-import.js   fichiers d'import (étage, fichier 3D d'une pièce) : lecture, contrôle, et leurs règles affichées
+js/services/etage-fichier.js, cablage-fichier.js, modele-obj.js, regle-import.js   fichiers d'import (étage, câblage, fichier 3D d'une pièce) : lecture, contrôle, et leurs règles affichées
+js/services/dossier-ia.js   le « dossier pour une IA » : consigne, état d'un bâtiment et règles en un seul fichier
 js/services/          logique métier (câblage, topologie, traçage, stock…)
 js/3d/                moteur 3D (Three.js) : baie, objet seul, pièce
 js/ui/                interface : socle, cartographie, inventaire, matériel, tableau de bord

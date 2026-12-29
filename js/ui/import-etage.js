@@ -27,7 +27,7 @@ function rapport() {
       <span class="chip">${r.nouvelEtage ? 'Étage créé' : r.etageModifie ? 'Étage mis à jour' : 'Étage existant'} · ${p.etage.width} × ${p.etage.height} m</span>
       ${puce(r.pieces.creees, `pièce${r.pieces.creees > 1 ? 's' : ''} créée${r.pieces.creees > 1 ? 's' : ''}`)}${puce(r.pieces.modifiees, `pièce${r.pieces.modifiees > 1 ? 's' : ''} modifiée${r.pieces.modifiees > 1 ? 's' : ''}`, 'var(--warn)')}
       ${puce(r.prises.creees, `prise${r.prises.creees > 1 ? 's' : ''} créée${r.prises.creees > 1 ? 's' : ''}`)}${puce(r.prises.modifiees, `prise${r.prises.modifiees > 1 ? 's' : ''} déplacée${r.prises.modifiees > 1 ? 's' : ''}`, 'var(--warn)')}
-      ${puce(r.baies.deplacees, `baie${r.baies.deplacees > 1 ? 's' : ''} déplacée${r.baies.deplacees > 1 ? 's' : ''}`, 'var(--warn)')}</div>
+      ${puce(r.baies.creees, `baie${r.baies.creees > 1 ? 's' : ''} créée${r.baies.creees > 1 ? 's' : ''}`)}${puce(r.baies.deplacees, `baie${r.baies.deplacees > 1 ? 's' : ''} déplacée${r.baies.deplacees > 1 ? 's' : ''}`, 'var(--warn)')}</div>
     ${r.rien ? '<p class="muted">Ce fichier décrit l\'étage tel qu\'il est déjà : il n\'y a rien à importer.</p>' : ''}
     ${r.pieces.gardees ? `<p class="muted">${plural(r.pieces.gardees, 'pièce')} de l'étage ${r.pieces.gardees > 1 ? 'sont absentes' : 'est absente'} du fichier : ${r.pieces.gardees > 1 ? 'elles sont conservées' : 'elle est conservée'} (${esc(p.gardees.slice(0, 6).join(', '))}${p.gardees.length > 6 ? '…' : ''}). L'import ne supprime jamais rien.</p>` : ''}
     ${r.suivis ? `<p class="muted">${plural(r.suivis, 'élément')} ${r.suivis > 1 ? 'suivent' : 'suit'} le déplacement de ${r.suivis > 1 ? 'leur' : 'sa'} pièce.</p>` : ''}
@@ -41,7 +41,7 @@ Actions['etage-import'] = () => {
   Modal.open({
     title: 'Importer un étage', wide: true, ok: 'Importer',
     body: `<div class="form-grid"><label class="f full"><span>Fichier d'étage (.json)</span><input type="file" id="etage-file" data-chg="etage-file" accept=".json,application/json"></label></div>
-      <p class="muted" style="margin:10px 0">Le fichier décrit un étage : ses pièces, ses prises, la place de ses baies. Il s'écrit à la main ou se fait écrire par une IA à partir d'un plan, en suivant la règle ci-dessous.
+      <p class="muted" style="margin:10px 0">Le fichier décrit un étage : ses pièces, ses prises, ses baies. Il s'écrit à la main ou se fait écrire par une IA à partir d'un plan, en suivant la règle ci-dessous.
         Tout est vérifié avant l'import ; un fichier refusé n'est jamais importé à moitié. L'import ne supprime rien et s'annule avec Ctrl+Z.</p>
       <div class="btns"><button class="btn sm" data-act="etage-regle" data-tip="Règle du fichier|Le texte à donner à une IA, avec le plan, pour obtenir un fichier que NetCarto accepte">${ico('download')}Télécharger la règle (.md)</button>
         <button class="btn sm" data-act="etage-exemple">${ico('download')}Télécharger un exemple</button></div>

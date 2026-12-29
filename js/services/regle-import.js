@@ -1,9 +1,11 @@
-/* La règle des fichiers que NetCarto importe pour décrire un étage, écrite pour être lue par une personne et donnée à une IA.
-   Elle est affichée dans la fenêtre d'import et se télécharge en Markdown.
+/* Les règles des fichiers que NetCarto importe : l'étage, les équipements, le câblage, le fichier 3D d'une pièce.
+   Chacune est écrite pour être lue par une personne et donnée à une IA, s'affiche dans sa fenêtre d'import et se télécharge en Markdown.
+   Les exemples des trois premières se suivent : l'étage (avec sa baie), puis les équipements de cette baie, puis leur câblage.
+   Un essai les importe l'un après l'autre : le « dossier pour une IA » (dossier-ia.js), qui les réunit, ne peut donc pas se contredire.
 
    Le texte est produit ici, à partir des listes du code (types de pièce, usages de prise) : il ne peut pas annoncer une valeur que
    NetCarto refuserait. Un essai (serveur/tests/etage-fichier.test.js) importe l'exemple qu'il contient. Toutes les valeurs sont inventées. */
-import { OUTLET_USAGE, ROOM_TYPES } from '../config.js';
+import { CABLE_TYPES, DEVICE_STATUS, OUTLET_USAGE, ROOM_TYPES } from '../config.js';
 import { boitesVersObj, MATIERES } from './modele-obj.js';
 
 /* L'exemple de la règle : un étage complet, que le bouton « Télécharger un exemple » donne aussi */
@@ -23,12 +25,15 @@ const exempleEtage = () => ({
     { repere: 'A3-002', piece: 'Bureau 301', x: 3, y: 0.3, usage: 'voice' },
     { repere: 'A3-010', piece: 'Salle de réunion', x: 16, y: 2.5, usage: 'ap' },
   ],
+  baies: [
+    { nom: 'BAIE-A3-01', modele: 'NetShelter SX 42U 750×1070', piece: 'Local technique', x: 22, y: 2.5 },
+  ],
 });
 /* Le fichier d'exemple, mis en forme : une pièce ou une prise par ligne */
 function texteExemple() {
   const e = exempleEtage(), ligne = o => '    ' + JSON.stringify(o).replace(/":/g, '": ').replace(/,"/g, ', "').replace(/^\{/, '{ ').replace(/\}$/, ' }');
   return ['{', `  "format": ${JSON.stringify(e.format)},`, `  "version": ${e.version},`, '  "etage": {', ...Object.entries(e.etage).map(([k, v], i, a) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}${i < a.length - 1 ? ',' : ''}`), '  },',
-    '  "pieces": [', e.pieces.map(ligne).join(',\n'), '  ],', '  "prises": [', e.prises.map(ligne).join(',\n'), '  ]', '}'].join('\n');
+    '  "pieces": [', e.pieces.map(ligne).join(',\n'), '  ],', '  "prises": [', e.prises.map(ligne).join(',\n'), '  ],', '  "baies": [', e.baies.map(ligne).join(',\n'), '  ]', '}'].join('\n');
 }
 
 function regleImport() {
@@ -36,7 +41,7 @@ function regleImport() {
   const usages = Object.entries(OUTLET_USAGE).map(([k, v]) => `| \`${k}\` | ${v} |`).join('\n');
   return `# NetCarto — décrire un étage dans un fichier
 
-Ce fichier décrit un étage : ses pièces, ses prises murales et la place de ses baies. NetCarto l'importe, le contrôle, puis affiche l'étage.
+Ce fichier décrit un étage : ses pièces, ses prises murales et ses baies. NetCarto l'importe, le contrôle, puis affiche l'étage.
 
 Il s'écrit à la main, ou se fait écrire par une IA à partir d'un plan fourni ou dessiné. Cette règle dit exactement ce que NetCarto accepte : la suivre à la lettre, c'est être sûr que le fichier s'importe.
 
@@ -103,15 +108,20 @@ ${usages}
 
 ### Une baie (facultatif)
 
-Le fichier **place** une baie qui existe déjà dans NetCarto ; il n'en crée pas. Une baie s'ajoute dans l'onglet Matériel, avec son modèle.
+Le fichier **crée** une baie qui n'existe pas encore dans NetCarto, et **place** une baie qui existe déjà à cet étage.
 
 | Champ | Obligatoire | Valeur |
 |---|---|---|
-| \`nom\` | oui | Nom exact d'une baie déjà installée à cet étage. Une baie d'un autre étage, ou inconnue, fait refuser le fichier |
+| \`nom\` | oui | Nom de la baie, unique dans toute la base, 100 caractères au plus (« BAIE-A3-01 ») |
+| \`modele\` | pour créer | Nom d'un modèle de baie du catalogue de NetCarto (onglet Matériel), avec ou sans la marque : « NetShelter SX 42U 750×1070 », « APC NetShelter SX 42U 750x1070 ». Les majuscules ne comptent pas, et \`x\` vaut \`×\`. C'est le modèle qui donne la hauteur de la baie, en U |
 | \`piece\` | oui | Nom d'une pièce de l'étage |
 | \`x\`, \`y\` | oui | Position du centre de la baie, dans sa pièce |
 
-Elles s'écrivent dans une liste \`"baies"\`, à la suite de \`"prises"\`, par exemple : \`{ "nom": "BAIE-A3-01", "piece": "Local technique", "x": 21, "y": 1.5 }\`.
+- **La baie n'existe pas** : elle est créée, avec ce modèle. Sans \`modele\`, ou avec un modèle absent du catalogue, le fichier est refusé, et le message donne les modèles de baie du catalogue.
+- **La baie existe à cet étage** : elle est placée. \`modele\` est alors facultatif ; s'il est donné, il doit être le sien : le fichier ne change pas le modèle d'une baie.
+- **La baie existe à un autre étage** : le fichier est refusé. Une baie ne change pas d'étage par un fichier.
+
+Elles s'écrivent dans une liste \`"baies"\`, à la suite de \`"prises"\`, comme dans l'exemple. Une baie créée est vide : ses équipements s'importent ensuite, par le fichier CSV de l'onglet Inventaire.
 
 ## 4. Les règles
 
@@ -121,15 +131,15 @@ Elles s'écrivent dans une liste \`"baies"\`, à la suite de \`"prises"\`, par e
 4. Un couloir est une pièce, de type \`hall\`.
 5. Deux pièces du même étage n'ont pas le même nom.
 6. Une prise ou une baie est posée **dans** la pièce qu'elle nomme.
-7. Le fichier ne contient **ni identifiant technique, ni adresse IP, ni mot de passe**. L'inventaire des équipements s'importe à part, par le fichier CSV de l'onglet Inventaire.
+7. Le fichier ne contient **ni identifiant technique, ni adresse IP, ni mot de passe**. Les équipements s'importent à part, par le fichier CSV de l'onglet Inventaire ; le câblage aussi, par son propre fichier (« Importer un câblage »). L'ordre est toujours : l'étage, puis les équipements, puis le câblage.
 8. Le fond de plan (une image) ne va pas dans ce fichier : il s'ajoute sur la fiche de l'étage.
 
 ## 5. Ce que fait l'import
 
-- **L'étage n'existe pas encore** dans ce bâtiment : il est créé, avec ses pièces et ses prises.
+- **L'étage n'existe pas encore** dans ce bâtiment : il est créé, avec ses pièces, ses prises et ses baies.
 - **L'étage existe déjà** (même bâtiment, même niveau) : il est mis à jour. Son nom et ses dimensions prennent les valeurs du fichier ; sa hauteur aussi, si le fichier en donne une.
 - Une pièce est reconnue par son nom, sans tenir compte des majuscules, une prise par son repère. Une pièce reconnue prend **toutes** les valeurs du fichier : type, position, dimensions. Si vous ne connaissez pas celles d'une pièce existante, téléchargez d'abord l'étage.
-- **L'import ne supprime jamais rien.** Une pièce ou une prise absente du fichier reste où elle est.
+- **L'import ne supprime jamais rien.** Une pièce, une prise ou une baie absente du fichier reste où elle est. Il ne modifie pas le stock : une baie créée décrit du matériel déjà en place.
 - Quand une pièce est déplacée, ce qu'elle contient la suit, sauf ce que le fichier place lui-même.
 - Avant d'importer, NetCarto montre ce qui va être créé et modifié. L'import est une seule opération : Ctrl+Z l'annule.
 - Un fichier refusé n'est jamais importé à moitié. NetCarto dit quel élément pose problème, et pourquoi.
@@ -255,4 +265,211 @@ ${ex.texte.trimEnd()}
 `;
 }
 
-export { exempleEtage, exempleModele, regleImport, regleModele, texteExemple };
+/* --- Les équipements : le fichier CSV de l'onglet Inventaire --- */
+/* L'exemple de la règle : le panneau et le switch de la baie créée par l'exemple de l'étage, et une borne dans la salle de réunion */
+const exempleEquipements = () => [
+  'nom;modele;batiment;etage;piece;baie;u;x;y;ip;mac;numero_serie;firmware;date_installation;statut;notes',
+  'PP-A3-01;Panneau de brassage 24 ports Cat6A 1U;;;;BAIE-A3-01;42;;;;;;;;;Panneau en haut de baie',
+  'SW-A3-01;Catalyst 9200L-24P-4G;;;;BAIE-A3-01;41;;;;;;;;;Switch de l\'étage, sous le panneau',
+  'AP-A3-01;U6-Pro;A;3e étage;Salle de réunion;;;16;2.5;;;;;;;Borne de la salle de réunion',
+].join('\r\n');
+function regleEquipements() {
+  const statuts = Object.entries(DEVICE_STATUS).filter(([k]) => k !== 'retired').map(([, v]) => `« ${v.label} »`).join(', ');
+  return `# NetCarto — décrire des équipements dans un fichier
+
+Ce fichier ajoute des équipements à l'inventaire : switchs, panneaux de brassage, bornes, téléphones, serveurs. NetCarto l'importe depuis l'onglet **Inventaire**, bouton **Importer**, en choisissant « Équipements ».
+
+Il s'écrit dans un tableur, à la main, ou se fait écrire par une IA. Les pièces et les baies doivent déjà exister : **importez l'étage d'abord**.
+
+## 1. Le format
+
+- **CSV**, en texte UTF-8 : une ligne par équipement, les colonnes séparées par un point-virgule. La virgule et la tabulation sont acceptées aussi.
+- **La première ligne donne le nom des colonnes.** Leur ordre est libre. Une colonne inconnue est ignorée, et NetCarto le signale.
+- Une cellule qui contient un point-virgule se met entre guillemets doubles.
+- 5 000 lignes au plus par import.
+
+## 2. Un exemple complet
+
+Toutes les valeurs sont inventées. Cet exemple équipe la baie de l'exemple du fichier d'étage.
+
+\`\`\`csv
+${exempleEquipements().replace(/\r\n/g, '\n')}
+\`\`\`
+
+## 3. Les colonnes
+
+| Colonne | Obligatoire | Valeur |
+|---|---|---|
+| \`nom\` | oui | Nom de l'équipement, unique dans toute la base (« SW-A3-01 ») |
+| \`modele\` | oui | Nom d'un modèle du catalogue de NetCarto (onglet Matériel), avec ou sans la marque : « Catalyst 9200L-24P-4G », « Cisco Catalyst 9200L-24P-4G » |
+| \`baie\` | pour un modèle qui se monte en baie | Nom d'une baie qui existe déjà |
+| \`u\` | non | Emplacement dans la baie : le U le plus bas occupé par l'équipement, compté à partir de 1 en bas de la baie (« 41 » ou « U41 »). Vide : le plus haut emplacement libre |
+| \`piece\` | pour un modèle hors baie | Nom de la pièce où il est posé (borne, téléphone, caméra) |
+| \`batiment\`, \`etage\` | non | Code ou nom du bâtiment, nom ou niveau de l'étage : seulement si deux pièces portent le même nom |
+| \`x\`, \`y\` | non | Position dans le repère de l'étage, en mètres, pour un équipement hors baie. Vides : le centre de la pièce |
+| \`ip\` | non | Adresse IP, unique dans toute la base |
+| \`mac\` | non | Adresse MAC, unique dans toute la base |
+| \`numero_serie\`, \`firmware\`, \`notes\` | non | Textes libres |
+| \`date_installation\` | non | \`AAAA-MM-JJ\` ou \`JJ/MM/AAAA\`. Vide : la date du jour |
+| \`statut\` | non | ${statuts}. Vide : « ${DEVICE_STATUS.active.label} » |
+
+## 4. Les règles
+
+1. **Le modèle décide de l'emplacement.** Un switch, un panneau, un serveur se montent en baie : la colonne \`baie\` est obligatoire, \`piece\` reste vide. Une borne, un téléphone, une caméra se posent dans une pièce : \`piece\` est obligatoire, \`baie\` reste vide.
+2. **Un équipement tient dans sa baie.** Un modèle de 2 U demande deux emplacements libres qui se suivent. Deux équipements ne se superposent pas.
+3. **Les ports ne s'écrivent pas.** NetCarto les crée d'après le modèle, avec leurs noms (« Gi1/0/1 », « 1 », « Eth0 »). Ce sont ces noms que le fichier de câblage utilise.
+4. **Un nom, une adresse IP, une adresse MAC ne servent qu'une fois**, dans la base comme dans le fichier.
+5. **Une baie ou une prise murale n'est pas un équipement** : elles se décrivent dans le fichier d'étage.
+6. Si vous ne connaissez pas une adresse IP, une adresse MAC ou un numéro de série, **laissez la cellule vide**. Elles se complètent ensuite sur la fiche de l'équipement.
+
+## 5. Ce que fait l'import
+
+- **Chaque ligne est jugée à part.** Avant d'importer, NetCarto montre les lignes acceptées et les lignes refusées, avec la raison de chaque refus.
+- Les lignes acceptées sont importées en une seule opération : Ctrl+Z l'annule. Les lignes refusées sont laissées de côté : corrigez-les, puis réimportez-les seules.
+- L'import **ajoute** des équipements. Il ne modifie pas un équipement existant : une ligne dont le nom est déjà pris est refusée.
+- Le stock n'est pas modifié : le fichier décrit du matériel déjà en place.
+
+## 6. Consigne à donner à une IA
+
+À copier, avec cette règle entière, la liste des modèles du catalogue et celle des baies et des pièces.
+
+> Tu écris la liste des équipements réseau d'un étage pour le logiciel NetCarto, au format CSV. Je te donne la règle du fichier, les modèles du catalogue, les baies et les pièces qui existent, et ce que je veux installer.
+>
+> Écris le contenu du fichier CSV, et rien d'autre, en respectant exactement cette règle.
+>
+> - Reprends les noms de modèle du catalogue tels qu'ils sont écrits. N'invente pas de modèle : s'il en manque un, dis-le-moi.
+> - Place chaque équipement de baie à un emplacement libre, sans chevauchement ; mets les panneaux de brassage près des switchs qu'ils desservent.
+> - N'invente ni adresse IP, ni adresse MAC, ni numéro de série : laisse ces cellules vides si je ne te les ai pas données.
+> - S'il te manque une information (le modèle, la baie, le nombre de switchs), ne la devine pas : demande-la-moi.
+>
+> Avant de répondre, vérifie que chaque ligne respecte les règles de la section 4, et dis-moi en une ligne ce que tu as supposé.
+`;
+}
+
+/* --- Le câblage --- */
+/* L'exemple de la règle : deux prises de l'exemple de l'étage, brassées sur le panneau et le switch de l'exemple des équipements, et la borne branchée sur sa prise */
+const exempleCablage = () => ({
+  format: 'netcarto-cablage', version: 1,
+  liaisons: [
+    { de: { prise: 'A3-001' }, vers: { equipement: 'PP-A3-01', port: '1' }, type: 'cat6a', longueur: 28 },
+    { de: { equipement: 'PP-A3-01', port: '1' }, vers: { equipement: 'SW-A3-01', port: 'Gi1/0/1' }, type: 'patch', longueur: 1 },
+    { de: { prise: 'A3-010' }, vers: { equipement: 'PP-A3-01', port: '2' }, type: 'cat6a', longueur: 19 },
+    { de: { equipement: 'PP-A3-01', port: '2' }, vers: { equipement: 'SW-A3-01', port: 'Gi1/0/2' }, type: 'patch', longueur: 1 },
+    { de: { equipement: 'AP-A3-01', port: 'Eth0' }, vers: { prise: 'A3-010' }, type: 'patch', longueur: 3 },
+  ],
+});
+/* Le fichier d'exemple, mis en forme : une liaison par ligne */
+function texteExempleCablage() {
+  const e = exempleCablage(), ligne = o => '    ' + JSON.stringify(o).replace(/":/g, '": ').replace(/,"/g, ', "').replace(/\{"/g, '{ "').replace(/([^ ])\}/g, '$1 }');
+  return ['{', `  "format": ${JSON.stringify(e.format)},`, `  "version": ${e.version},`, '  "liaisons": [', e.liaisons.map(ligne).join(',\n'), '  ]', '}'].join('\n');
+}
+function regleCablage() {
+  const types = Object.entries(CABLE_TYPES).map(([k, v]) => `| \`${k}\` | ${v.label} | ${v.fiber ? 'ports optiques (SFP, SFP+, LC)' : 'ports RJ45 et prises murales'} |`).join('\n');
+  return `# NetCarto — décrire un câblage dans un fichier
+
+Ce fichier décrit des liaisons : quelle prise murale arrive sur quel port de panneau de brassage, quel cordon relie ce panneau à quel port de switch, quel appareil est branché sur quelle prise. NetCarto l'importe, le contrôle, puis trace les liaisons.
+
+Il s'écrit à la main, ou se fait écrire par une IA. Les prises et les équipements doivent déjà exister : **importez d'abord l'étage, puis les équipements**. Cette règle dit exactement ce que NetCarto accepte.
+
+## 1. Le principe
+
+- **Une liaison est un câble**, entre deux extrémités.
+- **Une extrémité** est une prise murale, désignée par son repère, ou un port, désigné par le nom de son équipement et son propre nom.
+- Une prise murale et un port de panneau de brassage laissent passer le signal : ils ont **un câble de chaque côté**. Une liaison complète est donc une suite de câbles :
+
+  appareil → *cordon* → prise murale → *câble dans le mur* → port du panneau → *cordon* → port du switch
+
+- Le fichier est un texte en UTF-8, sans marque en tête.
+
+## 2. Un exemple complet
+
+Toutes les valeurs sont inventées. Cet exemple câble l'étage et les équipements des exemples du fichier d'étage et du fichier d'équipements.
+
+\`\`\`json
+${texteExempleCablage()}
+\`\`\`
+
+Il décrit deux prises brassées jusqu'au switch, et une borne branchée sur la seconde.
+
+## 3. Les champs
+
+Le fichier commence toujours par \`"format": "netcarto-cablage"\` et \`"version": 1\`, puis donne la liste \`"liaisons"\`.
+
+Une clé que NetCarto ne connaît pas fait refuser le fichier. Pour laisser une note, commencez la clé par un tiret bas (\`"_note": "relevé du 12 mars"\`) : elle est ignorée, à la racine du fichier comme dans une liaison ou une extrémité.
+
+### Une liaison
+
+| Champ | Obligatoire | Valeur |
+|---|---|---|
+| \`de\` | oui | Une extrémité |
+| \`vers\` | oui | L'autre extrémité. L'ordre entre \`de\` et \`vers\` ne compte pas |
+| \`type\` | oui | L'un des types ci-dessous |
+| \`longueur\` | non | En mètres, de 0.1 à 10000. Sans valeur : 2 m |
+
+### Une extrémité
+
+| Forme | Désigne |
+|---|---|
+| \`{ "prise": "A3-001" }\` | La prise murale qui porte ce repère |
+| \`{ "equipement": "SW-A3-01", "port": "Gi1/0/1" }\` | Ce port de cet équipement. Le nom du port est celui que NetCarto affiche ; un port de panneau s'appelle « 1 », « 2 »… et peut s'écrire sans guillemets |
+
+Les majuscules ne comptent pas dans un repère, un nom d'équipement ou un nom de port.
+
+### Les types de câble
+
+| \`type\` | Signifie | Se branche sur |
+|---|---|---|
+${types}
+
+En pratique : \`cat6a\` entre une prise murale et le port du panneau où elle arrive ; \`patch\` pour tout cordon RJ45, du panneau au switch comme de l'appareil à la prise.
+
+## 4. Les règles
+
+Ce sont celles de la fenêtre « Connecter » de NetCarto : ce qu'elle refuse à la main, le fichier le refuse aussi.
+
+1. Les deux extrémités **existent déjà** dans NetCarto.
+2. **Un port d'équipement actif** (switch, borne, téléphone, serveur) **ne reçoit qu'un câble.**
+3. **Une prise murale ou un port de panneau reçoit deux câbles au plus : un de chaque côté.** L'un va vers un autre élément passif (prise ↔ panneau : le câble dans le mur), l'autre vers un port actif (le cordon). Deux câbles du même côté sont refusés.
+4. **Deux prises murales ne se relient pas directement.**
+5. Un câble ne relie pas **deux ports du même équipement**, ni un élément à lui-même.
+6. Un câble ne relie pas **du cuivre à de la fibre**, et son type convient à ses extrémités (tableau ci-dessus).
+7. Une même liaison ne s'écrit qu'une fois dans le fichier.
+8. Un équipement retiré du service ne se câble pas.
+9. Le fichier ne contient **ni identifiant technique, ni adresse IP, ni mot de passe**.
+
+## 5. Ce que fait l'import
+
+- **La liaison n'existe pas** : elle est créée.
+- **La liaison existe déjà**, entre les deux mêmes extrémités : elle est laissée telle quelle, ou mise à jour si le type ou la longueur du fichier diffèrent. Un fichier réimporté ne double rien.
+- **L'import ne débranche jamais rien.** Une liaison absente du fichier reste en place. Pour déplacer un cordon, débranchez-le d'abord dans NetCarto.
+- Quand une liaison relie de bout en bout deux ports actifs, NetCarto les passe « actifs », comme lors d'un branchement à la main.
+- Avant d'importer, NetCarto montre ce qui va être créé et modifié. L'import est une seule opération : Ctrl+Z l'annule.
+- Un fichier refusé n'est jamais importé à moitié. NetCarto dit quelle liaison pose problème, et pourquoi.
+
+Pour **reprendre un câblage existant**, téléchargez-le depuis la fenêtre d'import (« Télécharger le câblage ») : le fichier obtenu suit cette règle.
+
+## 6. Consigne à donner à une IA
+
+À copier, avec cette règle entière, la liste des prises, celle des équipements avec leurs ports, et ce que vous voulez relier.
+
+> Tu décris le câblage d'un étage pour le logiciel NetCarto. Je te donne la règle du fichier, les prises murales, les équipements avec le nom de leurs ports, et ce que je veux relier.
+>
+> Écris un fichier JSON, et rien d'autre, qui respecte exactement cette règle.
+>
+> - Reprends les repères de prise, les noms d'équipement et les noms de port tels qu'ils sont écrits. N'en invente aucun.
+> - Pour brasser une prise jusqu'à un switch, écris deux liaisons : la prise vers un port du panneau (\`cat6a\`), puis ce même port du panneau vers un port du switch (\`patch\`).
+> - Utilise les ports dans l'ordre, sans en employer un deux fois du même côté.
+> - Si je ne t'ai pas dit sur quel panneau ou quel switch arrive une prise, ne le devine pas : demande-le-moi.
+> - N'ajoute aucune clé qui n'est pas dans la règle.
+>
+> Avant de répondre, vérifie toi-même les règles de la section 4, et dis-moi en une ligne ce que tu as supposé.
+
+## 7. Ce que cette version ne décrit pas
+
+- Le chemin que suit un câble dans le bâtiment (chemins de câbles, goulottes).
+- Le réglage des ports : VLAN, alimentation PoE, description. Ils se règlent sur la fiche du port.
+- La couleur et l'étiquette d'un câble : NetCarto choisit la couleur d'après le type, ou d'après le VLAN pour un cordon.
+`;
+}
+
+export { exempleCablage, exempleEquipements, exempleEtage, exempleModele, regleCablage, regleEquipements, regleImport, regleModele, texteExemple, texteExempleCablage };

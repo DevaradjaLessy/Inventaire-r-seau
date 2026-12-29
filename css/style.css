@@ -249,6 +249,8 @@ table.t td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowr
 #csv-rapport .sec-t{margin:10px 0 4px}
 .csv-l{display:grid;grid-template-columns:70px minmax(110px,180px) 1fr;gap:10px;padding:5px 8px;border-left:3px solid var(--up);border-bottom:1px solid var(--line)}
 .csv-l.ko{border-left-color:var(--crit)} .csv-l.egal{border-left-color:var(--line);color:var(--txt3)}
+/* Aperçu d'un câblage : le nom d'une liaison (deux extrémités) demande plus de place que celui d'une pièce */
+.csv-l.large{grid-template-columns:60px minmax(200px,1.2fr) minmax(160px,1fr)}
 /* Règle d'un fichier d'import, affichée dans la fenêtre : un texte à lire et à copier */
 .regle{margin-top:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel2)}
 .regle>summary{padding:8px 12px;cursor:pointer;font-weight:600}
@@ -752,7 +754,7 @@ svg.plan,svg.topo{touch-action:none}
   .hb{grid-template-columns:minmax(70px,110px) minmax(0,1fr) auto;gap:10px 8px}
   .rg .tube{width:24px;height:90px}
   .mx td{min-width:44px}
-  .csv-l{grid-template-columns:1fr;gap:2px}
+  .csv-l,.csv-l.large{grid-template-columns:1fr;gap:2px}
 }
 @media (max-width:420px){.demo-tag,.srv-tag,.version{display:none}}
 /* Mouvement réduit, demandé dans les réglages du système : plus d'animation en boucle ni de glissement ; les changements d'état restent visibles, sans mouvement */

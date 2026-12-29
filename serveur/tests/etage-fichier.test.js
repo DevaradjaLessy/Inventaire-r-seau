@@ -74,7 +74,7 @@ test('Chaque règle du fichier est contrôlée, avec un message qui nomme l\'él
   refus(f => { f.prises[0].usage = 'fax'; }, /Prise n° 1.*« usage ».*data/s);
   refus(f => { f.prises[1].repere = 'A3-001'; }, /Prise n° 2.*même repère/s);
   refus(f => { f.prises[0].repere = db.outlets[0].label; }, /Prise n° 1.*existe déjà.*autre étage/s);
-  refus(f => { f.baies = [{ nom: 'BAIE-INCONNUE', piece: 'Bureau 301', x: 1, y: 1 }]; }, /Baie n° 1 \(« BAIE-INCONNUE »\).*n'existe pas/s);
+  refus(f => { f.baies = [{ nom: 'BAIE-INCONNUE', piece: 'Bureau 301', x: 1, y: 1 }]; }, /Baie n° 1 \(« BAIE-INCONNUE »\).*n'existe pas.*« modele »/s);
   refus(f => { f.baies = [{ nom: db.racks[0].name, piece: 'Bureau 301', x: 1, y: 1 }]; }, /Baie n° 1.*autre étage/s);
   refus(f => { f.pieces = Array.from({ length: 2001 }, (_, i) => ({ nom: 'P' + i, type: 'office', x: 0, y: 0, largeur: 1, profondeur: 1 })); }, /2000 pièces au plus/);
   refus('x'.repeat(2e6 + 1), /trop volumineux/);
@@ -102,7 +102,7 @@ test('Un étage existant se télécharge au même format et se réimporte sans r
   assert.ok(f.pieces.length && f.prises.length && f.baies.length);
   assert.deepStrictEqual(Object.keys(f.pieces[0]), ['nom', 'type', 'x', 'y', 'largeur', 'profondeur']);
   assert.deepStrictEqual(Object.keys(f.prises[0]), ['repere', 'piece', 'x', 'y', 'usage']);
-  assert.deepStrictEqual(Object.keys(f.baies[0]), ['nom', 'piece', 'x', 'y']);
+  assert.deepStrictEqual(Object.keys(f.baies[0]), ['nom', 'modele', 'piece', 'x', 'y']);
   assert.ok(!JSON.stringify(f).includes('"id"') && !/room-|flr-|rack-|"o-/.test(JSON.stringify(f)), 'aucun identifiant technique dans le fichier');
   // Mise à jour : une pièce renommée en type et agrandie, une prise déplacée, une pièce ajoutée, une pièce retirée du fichier (elle est gardée)
   const pieces = db.rooms.filter(r => r.floorId === etage.id), retiree = f.pieces.find(p => !f.prises.some(x => x.piece === p.nom) && !f.baies.some(x => x.piece === p.nom)) || null;
@@ -190,4 +190,49 @@ test('La règle de l\'étage dit vrai sur les points qui laissaient un doute : a
   const ailleurs = d.racks.find(k => d.rooms.find(r => r.id === k.roomId).floorId !== etage.id);
   assert.ok(lire(f => { f.baies = [{ nom: ailleurs.name, piece: 'Bureau 301', x: 2, y: 2 }]; }).erreur, 'baie d\'un autre étage refusée');
   assert.ok(lire(f => { f.baies = [{ nom: 'BAIE-INCONNUE', piece: 'Bureau 301', x: 2, y: 2 }]; }).erreur);
+});
+
+/* Depuis la version 0.24.0, le fichier d'étage crée aussi les baies : c'est ce qui permet à une IA de décrire un étage complet */
+test('Une baie absente de NetCarto est créée quand le fichier donne son modèle ; une baie existante garde le sien', async () => {
+  const { lireEtage, ecrireEtage, exporterEtage, resumeEtage } = await interface_('services/etage-fichier.js'), { controlerContenu } = await interface_('forme.js');
+  const db = await demo(), modele = db.catalog.find(k => k.category === 'rack' && k.mount === 'floor'), mural = db.catalog.find(k => k.template === 'wallrack');
+  const avec = (baies, modif = () => {}) => fichier(f => { f.pieces.push({ nom: 'Local technique', type: 'tech', x: 12, y: 0, largeur: 4, profondeur: 5 }); f.baies = baies; modif(f); });
+  const refus = (baies, motif) => { const avant = JSON.stringify(db), r = lireEtage(avec(baies), db); assert.match(r.erreur, motif, JSON.stringify(baies)); assert.strictEqual(r.plan, null); assert.strictEqual(JSON.stringify(db), avant, 'rien n\'a été modifié'); };
+  // Le modèle se donne par son nom, avec ou sans la marque ; « x » vaut « × », les majuscules ne comptent pas
+  for (const ecrit of [modele.model, `${modele.brand} ${modele.model}`, modele.model.replace(/×/g, 'x').toUpperCase(), `  ${modele.model}  `]) {
+    const r = lireEtage(avec([{ nom: 'BAIE-A3-01', modele: ecrit, piece: 'Local technique', x: 14, y: 2.5 }]), db);
+    assert.strictEqual(r.erreur, '', ecrit); assert.deepStrictEqual(r.plan.baies.map(b => [b.action, b.nom, b.piece, b.catalogId, b.heightU]), [['creer', 'BAIE-A3-01', 'Local technique', modele.id, modele.heightU]]);
+  }
+  // Refus : sans modèle, modèle inconnu, modèle qui n'est pas une baie, nom déjà pris à la casse près dans le fichier, position hors de la pièce
+  refus([{ nom: 'BAIE-A3-01', piece: 'Local technique', x: 14, y: 2.5 }], /Baie n° 1 \(« BAIE-A3-01 »\).*n'existe pas.*« modele »/s);
+  refus([{ nom: 'BAIE-A3-01', modele: 'Baie inventée 99U', piece: 'Local technique', x: 14, y: 2.5 }], new RegExp(`Baie n° 1.*modèle « Baie inventée 99U » .*catalogue.*${modele.model.slice(0, 12)}`, 's'));
+  refus([{ nom: 'BAIE-A3-01', modele: db.catalog.find(k => k.category === 'switch').model, piece: 'Local technique', x: 14, y: 2.5 }], /Baie n° 1.*n'est pas un modèle de baie/s);
+  refus([{ nom: 'BAIE-A3-01', modele: modele.model, piece: 'Local technique', x: 14, y: 2.5 }, { nom: 'baie-a3-01', modele: modele.model, piece: 'Local technique', x: 15, y: 2.5 }], /Baie n° 2.*même nom/s);
+  refus([{ nom: 'BAIE-A3-01', modele: modele.model, piece: 'Local technique', x: 2, y: 2 }], /Baie n° 1.*hors de la pièce « Local technique »/s);
+  refus([{ nom: 'x'.repeat(101), modele: modele.model, piece: 'Local technique', x: 14, y: 2.5 }], /trop long/);
+  // Le nom d'une baie d'un autre étage reste refusé : une baie ne change pas d'étage par un fichier, et n'est pas créée en double
+  refus([{ nom: db.racks[0].name, modele: modele.model, piece: 'Local technique', x: 14, y: 2.5 }], /Baie n° 1.*autre étage/s);
+
+  // Import : la baie est créée dans sa pièce, à la hauteur de son modèle, en service, sans toucher au stock
+  const stock = JSON.stringify(db.stock), nombre = db.racks.length;
+  const { plan } = lireEtage(avec([{ nom: 'BAIE-A3-01', modele: modele.model, piece: 'Local technique', x: 14, y: 2.5 }, { nom: 'COFFRET-A3-01', modele: mural.model, piece: 'Open space', x: 23.7, y: 9 }]), db);
+  assert.deepStrictEqual(resumeEtage(plan).baies, { creees: 2, deplacees: 0 });
+  const id = ecrireEtage(db, plan), baie = db.racks.find(r => r.name === 'BAIE-A3-01'), coffret = db.racks.find(r => r.name === 'COFFRET-A3-01');
+  assert.strictEqual(db.racks.length, nombre + 2); assert.strictEqual(JSON.stringify(db.stock), stock, 'le stock n\'est pas modifié');
+  assert.deepStrictEqual([baie.catalogId, baie.heightU, baie.x, baie.y, baie.status, baie.serial, db.rooms.find(r => r.id === baie.roomId).name], [modele.id, modele.heightU, 14, 2.5, 'active', '', 'Local technique']);
+  assert.match(baie.installDate, /^\d{4}-\d\d-\d\d$/); assert.match(baie.id, /^rack-/); assert.strictEqual(coffret.catalogId, mural.id);
+  assert.strictEqual(controlerContenu(db, Object.keys(db).filter(k => k !== 'meta')), null, 'la base obtenue passe le contrôle de l\'interface');
+  // Réimporté tel quel : plus rien à faire. L'étage se télécharge avec le modèle de ses baies, et ce fichier recrée tout sur une base neuve.
+  const encore = lireEtage(avec([{ nom: 'BAIE-A3-01', modele: modele.model, piece: 'Local technique', x: 14, y: 2.5 }]), db);
+  assert.deepStrictEqual(encore.plan.baies.map(b => b.action), ['inchangee']);
+  const exporte = exporterEtage(db, id);
+  assert.deepStrictEqual(exporte.baies.map(b => [b.nom, b.modele]), [['BAIE-A3-01', `${modele.brand} ${modele.model}`], ['COFFRET-A3-01', `${mural.brand} ${mural.model}`]]);
+  const neuve = await demo(), ailleurs = lireEtage(JSON.stringify(exporte), neuve);
+  assert.strictEqual(ailleurs.erreur, ''); assert.deepStrictEqual(ailleurs.plan.baies.map(b => b.action), ['creer', 'creer']);
+  // Une baie existante dont le fichier annonce un autre modèle : refusé, plutôt que de laisser croire que le modèle a changé
+  const autre = lireEtage(avec([{ nom: 'BAIE-A3-01', modele: mural.model, piece: 'Local technique', x: 14, y: 2.5 }]), db);
+  assert.match(autre.erreur, /Baie n° 1.*existe déjà.*autre modèle/s);
+  // Déplacée par le fichier, avec ou sans « modele »
+  const deplacee = lireEtage(avec([{ nom: 'BAIE-A3-01', piece: 'Local technique', x: 15, y: 3 }]), db);
+  assert.deepStrictEqual(deplacee.plan.baies.map(b => b.action), ['deplacer']);
 });

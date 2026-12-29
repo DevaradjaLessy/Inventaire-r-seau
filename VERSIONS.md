@@ -2,6 +2,33 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.24.0 — 29 décembre 2026
+
+Faire décrire un étage complet par l'IA d'un collègue : pièces, prises, baies, équipements et câblage. L'IA n'accède pas à NetCarto : elle écrit des fichiers, le technicien les importe, et chaque import montre un aperçu avant d'écrire. Le schéma de la base ne change pas.
+
+**Ajouté**
+
+- **« Dossier pour une IA »**, sur la fiche d'un bâtiment ou d'un étage. Un seul fichier Markdown à remettre à son IA (Cowork, Claude Code…) :
+  - la consigne : l'ordre des fichiers, où les importer, et les questions à poser au technicien avant d'écrire, au lieu de deviner ;
+  - l'état du bâtiment : étages, pièces, baies et emplacements libres, équipements, ports libres, prises et leur liaison, VLAN, modèles du catalogue ;
+  - les règles des quatre fichiers, avec leurs exemples.
+  Les adresses IP, les adresses MAC et les numéros de série n'y figurent que si l'on coche la case : sans elle, on les complète ensuite à la main.
+- **Le fichier d'étage crée les baies.** Une baie absente de NetCarto est créée quand le fichier donne son modèle (`"modele"`, un modèle de baie du catalogue) ; une baie existante est placée, comme avant. *Télécharger l'étage* donne maintenant le modèle de chaque baie : ce fichier recrée l'étage, baies comprises, sur une autre base.
+- **Câblage par fichier** : *Importer un câblage*, sur la fiche d'un bâtiment ou d'un étage. Le fichier décrit des liaisons entre prises murales et ports d'équipement. Mêmes règles que la fenêtre « Connecter » : un câble par port actif, un de chaque côté pour une prise ou un port de panneau, pas de cuivre vers la fibre, type de câble adapté. Aperçu avant import, refus qui nomme la liaison, une seule opération annulable. *Télécharger le câblage* donne le câblage en place au même format.
+- **Règle du fichier d'équipements** : l'import CSV de l'onglet Inventaire a maintenant sa règle écrite, affichée dans la fenêtre et téléchargeable, comme l'étage et le fichier 3D.
+- **Les exemples des règles se suivent** : l'étage (avec sa baie), puis les équipements de cette baie, puis leur câblage. Un essai les importe l'un après l'autre, dans le navigateur comme sur le serveur.
+
+**Modifié**
+
+- Un fichier donné dans la mauvaise fenêtre est reconnu : un câblage proposé à « Importer un étage » (ou l'inverse) dit par où l'importer, au lieu d'être refusé pour une clé inconnue.
+- La fiche d'un bâtiment et celle d'un étage portent deux boutons de plus : *Importer un câblage* et *Dossier pour une IA*.
+
+**À savoir**
+
+- L'ordre des imports est toujours : l'étage, puis les équipements, puis le câblage. Chaque fichier s'appuie sur le précédent.
+- Un import n'efface rien : ni pièce, ni baie, ni câble. Pour déplacer un cordon, on le débranche d'abord dans NetCarto.
+- Le réglage des ports (VLAN, PoE) ne passe par aucun fichier : il reste sur la fiche du port.
+
 ## 0.23.0 — 29 décembre 2026
 
 NetCarto s'installe sous Windows, sans Docker. Le logiciel lui-même ne change pas, ni le schéma de la base : c'est une troisième façon de l'installer, à côté de Docker et du script Debian et Ubuntu, qui restent tels quels.

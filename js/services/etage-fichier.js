@@ -1,5 +1,5 @@
 /* Fichier « étage » : lecture, contrôle, écriture et téléchargement.
-   Un étage se décrit dans un fichier JSON (pièces, prises, place des baies), écrit à la main ou par une IA à partir d'un plan.
+   Un étage se décrit dans un fichier JSON (pièces, prises, baies), écrit à la main ou par une IA à partir d'un plan.
    La règle de ce fichier est dans regle-import.js ; ce module est ce qui la fait respecter.
 
    Trois fonctions, qui ne touchent ni à la page ni au magasin : elles reçoivent la base et se lancent aussi hors du navigateur.
@@ -9,17 +9,22 @@
 
    L'import ne supprime jamais rien : une pièce, une prise ou une baie absente du fichier reste où elle est. */
 import { OUTLET_USAGE, ROOM_TYPES } from '../config.js';
-import { nextId } from '../utils.js';
+import { nextId, today } from '../utils.js';
 
-const TAILLE_MAX = 2e6, PIECES_MAX = 2000, PRISES_MAX = 20000, NOM_MAX = 100, T = 0.05;   // T : tolérance de chevauchement entre deux pièces (m), la même qu'à la saisie
+const TAILLE_MAX = 2e6, PIECES_MAX = 2000, PRISES_MAX = 20000, BAIES_MAX = 500, NOM_MAX = 100, T = 0.05;   // T : tolérance de chevauchement entre deux pièces (m), la même qu'à la saisie
 const CLES = { racine: ['format', 'version', 'etage', 'pieces', 'prises', 'baies'], etage: ['site', 'batiment', 'niveau', 'nom', 'largeur', 'profondeur', 'hauteur'],
-  piece: ['nom', 'type', 'x', 'y', 'largeur', 'profondeur'], prise: ['repere', 'piece', 'x', 'y', 'usage'], baie: ['nom', 'piece', 'x', 'y'] };
+  piece: ['nom', 'type', 'x', 'y', 'largeur', 'profondeur'], prise: ['repere', 'piece', 'x', 'y', 'usage'], baie: ['nom', 'modele', 'piece', 'x', 'y'] };
 
 class Refus extends Error {}
 const refus = m => { throw new Refus(m); };
 const estObjet = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const cle = s => s.trim().toLowerCase();   // deux noms qui ne diffèrent que par la casse désignent la même pièce
 const arrondi = n => Math.round(n * 100) / 100;
+/* Un modèle se reconnaît par son nom, avec ou sans la marque : les majuscules et les espaces en trop ne comptent pas, « x » vaut « × » */
+const cleModele = s => String(s ?? '').trim().toLowerCase().replace(/×/g, 'x').replace(/\s+/g, ' ');
+const nomsDuModele = k => [k.model, `${k.brand} ${k.model}`, k.ref, k.id].filter(Boolean);
+const trouverModele = (db, ecrit) => db.catalog.find(k => nomsDuModele(k).some(v => cleModele(v) === cleModele(ecrit))) || null;
+const nomComplet = k => `${k.brand} ${k.model}`.trim();
 const dans = (o, r) => o.x >= r.x - 0.001 && o.x <= r.x + r.w + 0.001 && o.y >= r.y - 0.001 && o.y <= r.y + r.h + 0.001;
 
 /* Contrôles d'une valeur ; « ou » dit de quel élément il s'agit (« Pièce n° 2 (« Bureau 102 ») ») */
@@ -49,8 +54,9 @@ function lire(source, db) {
   let f;
   try { f = JSON.parse(source); } catch { refus('Fichier illisible : du JSON est attendu. Vérifiez les accolades, les guillemets et les virgules.'); }
   if (!estObjet(f)) refus('Le fichier doit contenir un objet ({ "format": "netcarto-etage", … }).');
+  // Le format d'abord : un fichier de câblage donné par erreur est reconnu, au lieu d'être refusé pour une clé inconnue
+  if (f.format !== 'netcarto-etage') refus(f.format === 'netcarto-cablage' ? 'Ce fichier décrit un câblage, pas un étage : importez-le par « Importer un câblage ».' : '« format » doit valoir "netcarto-etage" : ce fichier n\'est pas la description d\'un étage.');
   cles(f, CLES.racine, 'Fichier');
-  if (f.format !== 'netcarto-etage') refus('« format » doit valoir "netcarto-etage" : ce fichier n\'est pas la description d\'un étage.');
   if (f.version !== 1) refus('« version » doit valoir 1 : c\'est la seule version du fichier d\'étage que ce NetCarto sait lire.');
 
   /* --- L'étage et son bâtiment --- */
@@ -119,19 +125,30 @@ function lire(source, db) {
     if (avant) places.set(avant.id, v);
   });
 
-  /* --- Les baies : seulement leur place (une baie se crée dans l'onglet Matériel, avec son modèle) --- */
-  const baies = [], noms = new Set();
-  liste(f.baies, 'baies').forEach((k, i) => {
+  /* --- Les baies : une baie qui existe à cet étage est placée ; une baie inconnue est créée, si le fichier donne son modèle --- */
+  const baies = [], noms = new Set(), lues2 = liste(f.baies, 'baies'), modelesDeBaie = db.catalog.filter(k => k.category === 'rack');
+  if (lues2.length > BAIES_MAX) refus(`Fichier trop long : ${BAIES_MAX} baies au plus par étage.`);
+  lues2.forEach((k, i) => {
     let ou = `Baie n° ${i + 1}`;
     cles(k, CLES.baie, ou);
     const nom = texte(k.nom, 'nom', ou); ou += ` (« ${nom} »)`;
-    if (noms.has(nom)) refus(`${ou} : une autre baie du fichier porte le même nom.`);
-    noms.add(nom);
-    const avant = db.racks.find(x => x.name === nom);
-    if (!avant) refus(`${ou} : cette baie n'existe pas dans NetCarto. Le fichier d'étage place une baie existante ; pour en ajouter une, passez par l'onglet Matériel, puis réimportez.`);
-    if (!existant || etageDe(avant.roomId) !== existant.id) refus(`${ou} : cette baie est installée à un autre étage. Déplacez-la d'abord dans NetCarto.`);
+    if (noms.has(cle(nom))) refus(`${ou} : une autre baie du fichier porte le même nom.`);
+    noms.add(cle(nom));
+    const avant = db.racks.find(x => cle(x.name) === cle(nom)) || null;
+    let modele = null;
+    if (k.modele !== undefined && k.modele !== null) {
+      const ecrit = texte(k.modele, 'modele', ou);
+      modele = trouverModele(db, ecrit);
+      const connus = modelesDeBaie.map(nomComplet).join(' ; ') || 'aucun';
+      if (!modele) refus(`${ou} : le modèle « ${ecrit.slice(0, 60)} » n'est pas dans le catalogue de NetCarto. Modèles de baie du catalogue : ${connus}.`);
+      if (modele.category !== 'rack') refus(`${ou} : « ${nomComplet(modele)} » n'est pas un modèle de baie. Modèles de baie du catalogue : ${connus}.`);
+    }
+    if (avant && (!existant || etageDe(avant.roomId) !== existant.id)) refus(`${ou} : cette baie est installée à un autre étage. Déplacez-la d'abord dans NetCarto, ou donnez un autre nom à la nouvelle baie.`);
+    if (!avant && !modele) refus(`${ou} : cette baie n'existe pas dans NetCarto. Pour la créer, ajoutez « modele » : ${modelesDeBaie.map(nomComplet).join(' ; ') || 'aucun modèle de baie dans le catalogue'}.`);
+    if (avant && modele && avant.catalogId !== modele.id) { const sien = db.catalog.find(c => c.id === avant.catalogId); refus(`${ou} : cette baie existe déjà, avec un autre modèle (${sien ? nomComplet(sien) : 'inconnu'}). Retirez « modele » du fichier, ou corrigez-le : un fichier d'étage ne change pas le modèle d'une baie.`); }
     const p = piece(k.piece, ou), v = { x: nombre(k.x, 'x', ou, 0, 1000, ' m'), y: nombre(k.y, 'y', ou, 0, 1000, ' m') };
     if (!dans(v, p.rect)) refus(`${ou} : sa position (${v.x} ; ${v.y}) est hors de la pièce « ${p.nom} ».`);
+    if (!avant) { baies.push({ action: 'creer', id: null, nom, piece: p.nom, v, catalogId: modele.id, heightU: modele.heightU, modele: nomComplet(modele) }); return; }
     baies.push({ action: avant.roomId === p.id && avant.x === v.x && avant.y === v.y ? 'inchangee' : 'deplacer', id: avant.id, nom, piece: p.nom, v });
     places.set(avant.id, v);
   });
@@ -168,7 +185,11 @@ function ecrireEtage(db, plan) {
     if (o.action === 'creer') db.outlets.push({ id: nextId(db, 'o'), roomId, label: o.v.label, x: o.v.x, y: o.v.y, usage: o.v.usage });
     else if (o.action === 'modifier') Object.assign(trouver('outlets', o.id), { roomId, x: o.v.x, y: o.v.y, usage: o.v.usage });
   }
-  for (const k of plan.baies) if (k.action === 'deplacer') Object.assign(trouver('racks', k.id), { roomId: ids.get(cle(k.piece)), x: k.v.x, y: k.v.y });
+  for (const k of plan.baies) {
+    if (k.action === 'deplacer') Object.assign(trouver('racks', k.id), { roomId: ids.get(cle(k.piece)), x: k.v.x, y: k.v.y });
+    // Une baie créée décrit du matériel déjà en place : comme pour l'import CSV, le stock n'est pas modifié
+    else if (k.action === 'creer') db.racks.push({ id: nextId(db, 'rack'), roomId: ids.get(cle(k.piece)), catalogId: k.catalogId, name: k.nom, heightU: k.heightU, x: k.v.x, y: k.v.y, serial: '', installDate: today(), status: 'active' });
+  }
   return etage.id;
 }
 
@@ -180,7 +201,7 @@ function exporterEtage(db, floorId) {
   return { format: 'netcarto-etage', version: 1, etage,
     pieces: pieces.map(r => ({ nom: r.name, type: r.type, x: r.x, y: r.y, largeur: r.w, profondeur: r.h })),
     prises: db.outlets.filter(o => nom.has(o.roomId)).sort((a, c) => a.label.localeCompare(c.label, 'fr', { numeric: true })).map(o => ({ repere: o.label, piece: nom.get(o.roomId), x: o.x, y: o.y, usage: o.usage })),
-    baies: db.racks.filter(k => nom.has(k.roomId)).sort((a, c) => a.name.localeCompare(c.name, 'fr', { numeric: true })).map(k => ({ nom: k.name, piece: nom.get(k.roomId), x: k.x, y: k.y })) };
+    baies: db.racks.filter(k => nom.has(k.roomId)).sort((a, c) => a.name.localeCompare(c.name, 'fr', { numeric: true })).map(k => { const m = db.catalog.find(c => c.id === k.catalogId); return { nom: k.name, ...(m ? { modele: nomComplet(m) } : {}), piece: nom.get(k.roomId), x: k.x, y: k.y }; }) };
 }
 
 /* Ce qu'un plan va faire, en nombres : pour l'aperçu avant import */
@@ -189,8 +210,8 @@ function resumeEtage(plan) {
   return { nouvelEtage: !plan.etageId, etageModifie: plan.etageModifie,
     pieces: { creees: n(plan.pieces, 'creer'), modifiees: n(plan.pieces, 'modifier'), inchangees: n(plan.pieces, 'inchangee'), gardees: plan.gardees.length },
     prises: { creees: n(plan.prises, 'creer'), modifiees: n(plan.prises, 'modifier'), inchangees: n(plan.prises, 'inchangee') },
-    baies: { deplacees: n(plan.baies, 'deplacer') }, suivis: plan.suivis.length,
+    baies: { creees: n(plan.baies, 'creer'), deplacees: n(plan.baies, 'deplacer') }, suivis: plan.suivis.length,
     rien: !!plan.etageId && !plan.etageModifie && !plan.suivis.length && [...plan.pieces, ...plan.prises, ...plan.baies].every(x => x.action === 'inchangee') };
 }
 
-export { ecrireEtage, exporterEtage, lireEtage, resumeEtage };
+export { cleModele, ecrireEtage, exporterEtage, lireEtage, nomComplet, resumeEtage, trouverModele };

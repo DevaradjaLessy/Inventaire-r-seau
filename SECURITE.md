@@ -362,3 +362,18 @@ Les points des sections 11.2 et 12.2, inchangés.
 - **Les lanceurs passent outre la stratégie d'exécution de PowerShell pour leur seul lancement** (`-ExecutionPolicy Bypass`), comme le font la plupart des installateurs par script. Une stratégie imposée par l'entreprise garde la priorité.
 - **Une commande d'exploitation lancée par un administrateur** crée ses fichiers (une sauvegarde, par exemple) avec les droits du dossier des données : le service peut les lire et les purger. Rien n'est créé hors de ce dossier.
 - **Ce qui n'est pas essayé automatiquement** : Windows 10, Windows 11, Windows Server 2016 et 2019 ; la demande de droits d'administrateur au double-clic.
+
+## 15. Imports par fichier et dossier pour une IA (version 0.24.0)
+
+*La version 0.24.0 ajoute le câblage par fichier, la création des baies par le fichier d'étage, et un « dossier pour une IA » téléchargeable. Aucune IA n'accède à NetCarto : elle reçoit un fichier, en rend d'autres.*
+
+| Point | Ce qui est fait | Vérifié par un essai |
+|---|---|---|
+| Ce qui sort de NetCarto | Le dossier pour une IA décrit un bâtiment. Sans la case cochée, il ne contient ni adresse IP, ni adresse MAC, ni numéro de série, ni sous-réseau ; il ne contient jamais de compte, de mot de passe, de note ni de description de port | Oui : aucune de ces valeurs de la base ne figure dans le dossier |
+| Avertissement | Avec la case cochée, le dossier le dit en tête, et la fenêtre rappelle de ne le remettre qu'à une IA autorisée par l'entreprise | Oui |
+| Texte venu de la base | Un nom de pièce ou d'équipement ne peut pas casser un tableau du dossier (barres verticales et retours à la ligne retirés) | Oui |
+| Ce qui entre dans NetCarto | Un fichier de câblage est contrôlé en entier avant toute écriture, borné à 2 Mo et 20 000 liaisons ; une clé inconnue le fait refuser ; il ne porte aucun identifiant technique | Oui |
+| Mêmes règles que la page | Capacité des ports, cuivre et fibre, type de câble : ce que la fenêtre « Connecter » refuse, le fichier le refuse ; le serveur rejuge ensuite le lot avec ses propres règles | Oui, y compris en mode serveur |
+| Texte d'un fichier | Un nom piégé dans un fichier reste un texte : l'aperçu l'affiche, il ne s'exécute pas | Oui |
+
+**À savoir.** Le dossier pour une IA contient les noms des pièces, des baies et des équipements, et le plan de câblage du bâtiment. Ce sont des informations internes : c'est à l'entreprise de dire à quelle IA elles peuvent être remises.

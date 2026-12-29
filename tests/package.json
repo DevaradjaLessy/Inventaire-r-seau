@@ -1,6 +1,6 @@
 {
   "name": "netcarto-tests",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "private": true,
   "description": "Tests de bout en bout de NetCarto dans Chromium (Playwright).",
   "scripts": { "test": "node netcarto.test.js" },
