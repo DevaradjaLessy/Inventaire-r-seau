@@ -1,12 +1,20 @@
 # Installer NetCarto
 
-Deux façons d'installer NetCarto sur un serveur Linux, et une façon de l'essayer sur son poste. Pour un serveur, dans les deux cas :
+Trois façons d'installer NetCarto sur un serveur, et deux façons de l'essayer sur son poste.
 
-| Quoi | Où |
-|---|---|
-| Base de données, sauvegardes, certificat HTTPS | `/var/lib/netcarto` |
-| Réglages | `/etc/netcarto/netcarto.toml` |
-| Adresse | `https://<adresse-du-serveur>:8443` |
+| Serveur | Comment | Section |
+|---|---|---|
+| Linux, avec Docker | une image, un fichier `docker-compose.yml` | [Avec Docker](#avec-docker) |
+| Debian ou Ubuntu, sans Docker | un script, un service systemd | [Sur Debian ou Ubuntu](#sur-debian-ou-ubuntu-sans-docker) |
+| Windows 10, 11 ou Server, sans Docker | une archive à extraire, un double-clic | [Sous Windows](#sous-windows-sans-docker) |
+
+Dans tous les cas, l'équipe ouvre ensuite `https://<adresse-du-serveur>:8443` dans son navigateur : rien n'est à installer sur les postes.
+
+| Quoi | Sous Linux (Docker ou script) | Sous Windows |
+|---|---|---|
+| Base de données, sauvegardes, certificat HTTPS | `/var/lib/netcarto` | `C:\ProgramData\NetCarto\donnees` |
+| Réglages | `/etc/netcarto/netcarto.toml` | `C:\ProgramData\NetCarto\netcarto.toml` |
+| Programme | `/opt/netcarto` (script) | `C:\Program Files\NetCarto` |
 
 Le fichier de réglages est créé à la première installation, puis n'est plus jamais écrasé.
 
@@ -303,10 +311,77 @@ Les mêmes options valent pour `mettre-a-jour.sh`.
 - **Pare-feu.** Si `ufw` est actif, ouvrez le port : `sudo ufw allow 8443/tcp`.
 - **Autres systèmes Linux.** Le script refuse de s'exécuter ailleurs que sur Debian ou Ubuntu : utilisez Docker.
 
+## Sous Windows, sans Docker
+
+Pour Windows 10, Windows 11 et Windows Server 2016 et suivants, en 64 bits. Tout tient dans une archive, `NetCarto-windows-<version>.zip` : le programme, ses composants et son propre Node.js. Aucun accès à Internet n'est nécessaire sur la machine, et rien d'autre n'y est installé. Le mode d'emploi complet, `LISEZ-MOI.txt`, est dans l'archive.
+
+**Où trouver l'archive.** Sur la page GitHub du dépôt, rubrique **Releases** : chaque version y porte son archive et sa somme de contrôle (`.sha256`). GitHub la fabrique et l'essaie sur Windows Server avant de la publier (voir « Tests », plus bas).
+
+1. Téléchargez l'archive. Clic droit sur le fichier, **Propriétés**, cochez **Débloquer**, puis **OK**.
+2. Extrayez **toute** l'archive dans un dossier (clic droit, **Extraire tout**).
+
+### Essayer sans rien installer
+
+Double-cliquez sur `Essayer.cmd`. Aucun droit d'administrateur n'est demandé et rien n'est installé : NetCarto tourne dans la fenêtre qui s'ouvre, n'écoute que sur ce poste (`https://localhost:8443`) et range tout dans le dossier `essai`, à côté. La fenêtre affiche le code d'initialisation. La fermer arrête NetCarto ; supprimer le dossier efface tout.
+
+### Installer
+
+Double-cliquez sur `Installer.cmd` et acceptez la demande de droits d'administrateur. À la fin, la fenêtre donne l'adresse à ouvrir et le **code d'initialisation**, qui sert à créer le compte administrateur.
+
+| Ce qui est fait | Détail |
+|---|---|
+| Contrôle de l'archive | chaque fichier est comparé à sa somme de contrôle ; une archive incomplète ou modifiée est refusée avant toute écriture |
+| Programme | `C:\Program Files\NetCarto`, modifiable par un administrateur seulement |
+| Données | `C:\ProgramData\NetCarto` : réglages, base, sauvegardes, journal. Seuls le système, un administrateur et le compte du service y ont accès |
+| Service | tâche planifiée « NetCarto », lancée tout de suite et à chaque démarrage de Windows, sous le compte de service local, sans privilège |
+| Pare-feu | règle « NetCarto » : le port est ouvert aux réseaux de domaine et privés, pas aux réseaux publics |
+| Désinstallation | NetCarto apparaît dans « Programmes et fonctionnalités » |
+
+Options, dans une invite de commandes ouverte en tant qu'administrateur : `Installer.cmd -Port 9443` (un autre port), `Installer.cmd -SansPareFeu` (ne touche pas au pare-feu).
+
+### Commandes utiles
+
+Dans une invite de commandes ouverte en tant qu'administrateur :
+
+| Pour… | Commande |
+|---|---|
+| Savoir si NetCarto répond | `"C:\Program Files\NetCarto\netcarto.cmd" etat` |
+| Arrêter, démarrer, redémarrer | `netcarto.cmd arreter`, `demarrer`, `redemarrer` |
+| Lire le journal | `netcarto.cmd journal` (fichier : `C:\ProgramData\NetCarto\journal\netcarto.log`) |
+| Créer un compte ou changer un mot de passe perdu | `netcarto.cmd compte <identifiant>` |
+| Sauvegarder tout de suite, lister, restaurer | `netcarto.cmd sauvegarde`, `sauvegardes`, `restaurer <sauvegarde>` (arrêtez d'abord) |
+
+Après une modification de `netcarto.toml` : `netcarto.cmd redemarrer`. Un mot de passe de source de supervision ne s'écrit pas dans les réglages : la valeur `"env:NOM"` est lue dans `C:\ProgramData\NetCarto\netcarto.env`, une ligne `NOM=valeur` par secret.
+
+### Mettre à jour
+
+Téléchargez la nouvelle archive, extrayez-la dans un **nouveau** dossier, puis double-cliquez sur `Mettre-a-jour.cmd`. Une sauvegarde est faite, NetCarto est arrêté le temps de remplacer le programme, les données et les réglages sont gardés. Si la nouvelle version ne démarre pas, l'ancienne est remise en service d'elle-même. Rien n'est automatique : NetCarto ne va chercher aucune version sur Internet.
+
+### Désinstaller
+
+`Desinstaller.cmd`, ou « Programmes et fonctionnalités » : le programme, la tâche planifiée et la règle de pare-feu sont retirés, les données sont **gardées**. `Desinstaller.cmd -Tout` supprime aussi les données, les sauvegardes et les réglages, après avoir demandé de taper `SUPPRIMER`.
+
+### À savoir
+
+- **Fichiers non signés.** Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur « Informations complémentaires », puis « Exécuter quand même ». Sur une machine d'entreprise, un antivirus peut refuser un programme qu'il ne connaît pas : voyez avec le service informatique plutôt que de le contourner.
+- **Scripts.** Les lanceurs `.cmd` appellent des scripts PowerShell (`programme\installation\windows`), lisibles avant de les lancer. Si une stratégie de l'entreprise interdit tout script non signé, ils ne démarreront pas.
+- **Réseau classé « public ».** Sur un tel réseau, le pare-feu garde le port fermé : c'est voulu. L'installation le signale.
+- **Pas de service Windows au sens strict.** NetCarto est lancé par le Planificateur de tâches, qui fait partie de Windows : aucun outil supplémentaire n'est installé. Il n'apparaît donc pas dans la console « Services », mais dans le Planificateur de tâches.
+- **Journal.** Chaque ligne est datée. Le fichier tourne à 5 Mo ; cinq anciens fichiers sont gardés.
+- **Ce qui n'a pas été essayé.** GitHub essaie l'archive sur Windows Server 2022 et 2025. Windows 10, Windows 11 et Windows Server 2016 et 2019 utilisent les mêmes outils (PowerShell 5.1, Planificateur de tâches), mais l'installation n'y a pas été déroulée par ces essais : commencez par `Essayer.cmd`.
+
 ## Tests
 
 Les essais construisent un vrai conteneur : l'image Docker d'une part, une Debian 12 avec systemd d'autre part, où l'installation, la mise à jour, le retour arrière et la désinstallation sont déroulés pour de bon. Ils sont ignorés si Docker n'est pas disponible.
 
 ```bash
 node --test --test-concurrency=1 "installation/tests/*.test.js"
+```
+
+L'installation Windows a ses essais dans `installation/tests/windows.test.js`. Une partie tourne partout : fabrication de l'archive, lanceur du service (journal, relance, arrêt propre), essai sans installation, syntaxe des scripts. L'installation réelle (dossier « Program Files », tâche planifiée, pare-feu, mise à jour, retour arrière, désinstallation) ne tourne que sous Windows et seulement avec `NETCARTO_TEST_INSTALLATION_WINDOWS=oui` : elle modifie la machine, et sert sur les machines jetables de GitHub (`.github/workflows/windows.yml`), pas sur un poste de travail.
+
+Fabriquer l'archive soi-même, sur toute machine, après `npm ci` dans `serveur/` et `connecteurs/` :
+
+```bash
+node installation/windows/fabriquer.js --sortie archive
 ```

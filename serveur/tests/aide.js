@@ -4,10 +4,14 @@ const fs = require('fs'), os = require('os'), path = require('path'), http = req
 const { pathToFileURL } = require('url');
 
 const RACINE = path.join(__dirname, '..', '..');
-/* Dossier de données jetable, supprimé à la fin du test */
+/* Dossier de données jetable, supprimé à la fin du test.
+   Sous Windows, un dossier ne se supprime pas tant qu'un de ses fichiers est ouvert : si le serveur du test n'est pas encore arrêté
+   (il l'est par un nettoyage enregistré après celui-ci), la suppression est remise à la fin du processus. */
+const restes = [];
+process.on('exit', () => { for (const d of restes) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* dossier temporaire laissé au système */ } } });
 function dossierTemporaire(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-test-'));
-  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  t.after(() => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { if (!['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES'].includes(e.code)) throw e; restes.push(d); } });
   return d;
 }
 /* Le jeu de démonstration et le modèle de départ viennent des modules de l'interface (une seule source de vérité) */

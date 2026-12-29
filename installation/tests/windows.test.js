@@ -15,7 +15,8 @@ const RACINE = path.join(__dirname, '..', '..'), WIN = path.join(RACINE, 'instal
 const { fabriquer, ecrireZip, minimumNode } = require(path.join(WIN, 'fabriquer.js'));
 const VERSION = require(path.join(RACINE, 'serveur', 'package.json')).version;
 const sousWindows = process.platform === 'win32';
-const temp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-win-')); t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })); return d; };
+/* Sous Windows, un dossier ne se supprime pas tant qu'un fichier y est ouvert : un reste est laissé au système plutôt que de faire échouer l'essai */
+const temp = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'netcarto-win-')); t.after(() => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* fichier encore ouvert */ } }); return d; };
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 const attendre = async (fn, ms = 20000, quoi = 'condition') => { const fin = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > fin) throw new Error(`délai dépassé : ${quoi}`); await pause(150); } };
 const lire = f => fs.readFileSync(f, 'utf8');
