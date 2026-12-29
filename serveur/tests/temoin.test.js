@@ -19,7 +19,11 @@ const portLibre = () => new Promise(ok => { const s = net.createServer(); s.list
 const lireTemoin = d => JSON.parse(fs.readFileSync(path.join(d, TEMOIN), 'utf8'));
 /* Le serveur tourne-t-il ? Vu par un AUTRE processus, comme la commande de restauration */
 const vuParUnAutre = d => spawnSync(process.execPath, ['-e', `process.stdout.write(String(require(${JSON.stringify(APP)}).serveurEnMarche(${JSON.stringify(d)})))`], { encoding: 'utf8' }).stdout === 'true';
-const lancer = (t, args) => { const p = spawn(process.execPath, node(args), { stdio: 'ignore' }); t.after(() => { try { p.kill('SIGKILL'); } catch { /* déjà arrêté */ } }); return p; };
+/* Windows n'a pas de signal d'arrêt : « SIGTERM » y coupe le processus net, comme une panne. L'arrêt propre y passe par un message,
+   que le lanceur du service envoie au serveur (installation/windows/arret-doux.js). Les essais lancent donc le serveur comme lui. */
+const WINDOWS = process.platform === 'win32', ARRET_DOUX = path.join(RACINE, 'installation', 'windows', 'arret-doux.js');
+const lancer = (t, args, sortie = 'ignore') => { const p = spawn(process.execPath, [...(WINDOWS ? ['--require', ARRET_DOUX] : []), ...node(args)], { stdio: ['ignore', sortie, 'ignore', ...(WINDOWS ? ['ipc'] : [])] }); t.after(() => { try { p.kill('SIGKILL'); } catch { /* déjà arrêté */ } }); return p; };
+const arreterProprement = p => { if (WINDOWS) p.send('arret'); else p.kill('SIGTERM'); };
 const fin = p => new Promise(ok => (p.exitCode !== null || p.signalCode ? ok() : p.once('exit', ok)));
 
 test('Deux lancements sur le même dossier : le second est refusé sans toucher au témoin du premier ; la restauration reste refusée', async t => {
@@ -43,7 +47,7 @@ test('Deux lancements sur le même dossier : le second est refusé sans toucher 
   const r = spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d]), { encoding: 'utf8' });
   assert.strictEqual(r.status, 1); assert.match(r.stderr, /en marche/); assert.match(r.stderr, /--forcer/, 'le message dit comment passer outre en connaissance de cause');
   // Arrêt propre : le témoin est retiré, la restauration passe
-  a.kill('SIGTERM'); await fin(a);
+  arreterProprement(a); await fin(a);
   assert.ok(!fs.existsSync(path.join(d, TEMOIN)));
   assert.match(spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d]), { encoding: 'utf8' }).stdout, /restaurée/i);
 });
@@ -113,13 +117,13 @@ test('Arrêt brutal : la restauration reste refusée tant que le témoin est fra
   r = spawnSync(process.execPath, node(['restaurer', nom, '--donnees', d, '--forcer']), { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr); assert.match(r.stdout, /restaurée/i);
   // Le serveur redémarre seul : il regarde le témoin le temps d'un rafraîchissement, ne le voit pas bouger, le remplace
-  const debut = Date.now(), b = spawn(process.execPath, node(['--donnees', d, '--port', String(port), '--http']), { stdio: ['ignore', 'pipe', 'ignore'] }); t.after(() => { try { b.kill('SIGKILL'); } catch { /* déjà arrêté */ } });
+  const debut = Date.now(), b = lancer(t, ['--donnees', d, '--port', String(port), '--http'], 'pipe');
   let sortie = ''; b.stdout.on('data', c => { sortie += c; });
   await attendre(async () => await sante(port) === 200);
   assert.ok(Date.now() - debut < 30000, 'redémarrage en moins de trente secondes');
   assert.match(sortie, /vérification qu'aucun autre serveur ne tourne/);
   assert.notStrictEqual(lireTemoin(d).jeton, jeton);
-  b.kill('SIGTERM'); await fin(b);
+  arreterProprement(b); await fin(b);
   assert.ok(!fs.existsSync(path.join(d, TEMOIN)));
 });
 

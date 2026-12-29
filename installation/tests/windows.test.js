@@ -22,12 +22,17 @@ const attendre = async (fn, ms = 20000, quoi = 'condition') => { const fin = Dat
 const lire = f => fs.readFileSync(f, 'utf8');
 /* Interpréteur PowerShell disponible : celui de Windows (5.1, présent sur Windows 10, 11 et Server) en priorité */
 const POWERSHELL = ['powershell.exe', 'pwsh'].find(p => spawnSync(p, ['-NoProfile', '-Command', 'exit 0'], { stdio: 'ignore', timeout: 60000 }).status === 0) || null;
-const ps = (args, options = {}) => { const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8', timeout: 600000, ...options }); return { code: r.status, sortie: `${r.stdout || ''}${r.stderr || ''}` }; };
+/* Environnement d'une session Windows ordinaire : lancé depuis PowerShell 7 (le cas sur GitHub), le PowerShell 5.1 de Windows hériterait
+   de PSModulePath et chargerait des modules qui ne sont pas les siens */
+const ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^psmodulepath$/i.test(k)));
+const ps = (args, options = {}) => { const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { encoding: 'utf8', timeout: 600000, env: ENV, ...options }); return { code: r.status, sortie: `${r.stdout || ''}${r.stderr || ''}` }; };
 /* Décompresse une archive : outil du système (Expand-Archive sous Windows, celui qu'utilisera l'administrateur ; unzip ailleurs) */
 function extraire(zip, cible) {
   fs.mkdirSync(cible, { recursive: true });
-  const r = sousWindows ? spawnSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${cible}' -Force`], { encoding: 'utf8' }) : spawnSync('unzip', ['-q', zip, '-d', cible], { encoding: 'utf8' });
+  const r = sousWindows ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; try { Expand-Archive -LiteralPath '${zip}' -DestinationPath '${cible}' -Force } catch { Write-Output ('ERREUR : ' + $_.Exception.Message); exit 1 }`], { encoding: 'utf8', env: ENV })
+    : spawnSync('unzip', ['-q', zip, '-d', cible], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `extraction impossible : ${r.stderr || r.stdout || r.error}`);
+  assert.ok(fs.readdirSync(cible).length, `rien n'a été extrait de ${zip} : ${r.stdout}${r.stderr}`);
 }
 const peutExtraire = sousWindows || spawnSync('unzip', ['-v'], { stdio: 'ignore' }).status === 0;
 /* L'archive n'est fabriquée qu'une fois pour tout le fichier */
@@ -236,7 +241,7 @@ test('Scripts PowerShell : syntaxe correcte, marque UTF-8, aucun chemin en dur h
 /* --- Installation réelle, sous Windows : machine jetable seulement --- */
 const REELLE = sousWindows && process.env.NETCARTO_TEST_INSTALLATION_WINDOWS === 'oui';
 const PORT = 18443, PROGRAMME = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'NetCarto'), DONNEES = path.join(process.env.ProgramData || 'C:\\ProgramData', 'NetCarto');
-const netcarto = (args, env = {}) => { const r = spawnSync('cmd.exe', ['/d', '/c', path.join(PROGRAMME, 'netcarto.cmd'), ...args], { encoding: 'utf8', timeout: 180000, env: { ...process.env, ...env } }); return { code: r.status, sortie: `${r.stdout || ''}${r.stderr || ''}` }; };
+const netcarto = (args, env = {}) => { const r = spawnSync('cmd.exe', ['/d', '/c', path.join(PROGRAMME, 'netcarto.cmd'), ...args], { encoding: 'utf8', timeout: 180000, env: { ...ENV, ...env } }); return { code: r.status, sortie: `${r.stdout || ''}${r.stderr || ''}` }; };
 const api = (methode, chemin, corps) => new Promise((ok, ko) => { const d = corps ? JSON.stringify(corps) : ''; const q = https.request({ host: '127.0.0.1', port: PORT, path: '/api/v1' + chemin, method: methode, rejectUnauthorized: false, headers: d ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(d) } : {} }, r => { let c = ''; r.on('data', x => { c += x; }); r.on('end', () => { let json = null; try { json = JSON.parse(c); } catch { /* pas du JSON */ } ok({ code: r.statusCode, json }); }); }); q.on('error', ko); q.end(d); });
 const connexion = () => api('POST', '/session', { identifiant: 'admin-essai', motDePasse: 'Mot-de-passe-d-essai-2026' });
 const psValeur = commande => { const r = ps(['-Command', commande]); assert.strictEqual(r.code, 0, r.sortie); return r.sortie.trim(); };
@@ -355,7 +360,7 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
 
 test('Windows : essai sans installation, avec le Node.js de l\'archive et sans droits particuliers', { skip: !REELLE && 'installation réelle : Windows et NETCARTO_TEST_INSTALLATION_WINDOWS=oui' }, async t => {
   const x = await archiveExtraite(), port = 19443;
-  const p = spawn('cmd.exe', ['/d', '/c', path.join(x, 'Essayer.cmd')], { env: { ...process.env, NETCARTO_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn('cmd.exe', ['/d', '/c', path.join(x, 'Essayer.cmd')], { env: { ...ENV, NETCARTO_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let sortie = ''; p.stdout.on('data', c => { sortie += c; }); p.stderr.on('data', c => { sortie += c; });
   t.after(() => { spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f']); });
   await attendre(() => /Aucun compte n'existe encore/.test(sortie), 60000, `serveur d'essai prêt :\n${sortie}`);

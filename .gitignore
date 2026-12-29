@@ -3,6 +3,7 @@ node_modules/
 donnees-locales/
 netcarto.toml
 !installation/netcarto.toml
+!installation/windows/netcarto.toml
 connecteurs/config.json
 .env
 .env.*
