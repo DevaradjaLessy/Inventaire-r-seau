@@ -28,6 +28,9 @@ $NetCarto.Secrets  = Join-Path $NetCarto.Donnees 'netcarto.env'
 $NetCarto.Base     = Join-Path $NetCarto.Donnees 'donnees'
 $NetCarto.Journal  = Join-Path $NetCarto.Donnees 'journal'
 $NetCarto.Noeud    = Join-Path $NetCarto.Programme 'noeud\node.exe'
+$NetCarto.Icone    = Join-Path $NetCarto.Programme 'netcarto.ico'
+# Menu Démarrer de tous les utilisateurs : le dossier est donné par Windows, son nom dépend de la langue
+$NetCarto.Raccourci = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NetCarto.lnk'
 $NetCarto.Serveur  = Join-Path $NetCarto.Programme 'serveur\netcarto.js'
 $SansMarque = New-Object System.Text.UTF8Encoding $false
 
@@ -214,9 +217,32 @@ function Inscrire-Programme([string]$version) {
   Set-ItemProperty -Path $NetCarto.Registre -Name EstimatedSize -Value $taille -Type DWord
   Set-ItemProperty -Path $NetCarto.Registre -Name NoModify -Value 1 -Type DWord
   Set-ItemProperty -Path $NetCarto.Registre -Name NoRepair -Value 1 -Type DWord
+  if (Test-Path -LiteralPath $NetCarto.Icone) { Set-ItemProperty -Path $NetCarto.Registre -Name DisplayIcon -Value $NetCarto.Icone }
 }
 function Desinscrire-Programme {
   if (Test-Path -LiteralPath $NetCarto.Registre) { Remove-Item -LiteralPath $NetCarto.Registre -Force }
+}
+
+# --- Menu Démarrer ---
+# NetCarto est un service, sans fenêtre : sans raccourci, chercher « NetCarto » dans le menu Démarrer ne trouvait que le fichier d'installation.
+# Le raccourci ouvre l'adresse de NetCarto dans le navigateur par défaut. Il suit le port des réglages.
+# Un raccourci qui ne se crée pas ne fait pas échouer l'installation : la fonction rend alors un message, sinon rien.
+function Adresse-Locale([int]$port) { return "https://$($env:COMPUTERNAME.ToLower()):$port" }
+function Poser-Raccourci([int]$port) {
+  try {
+    $dossier = Split-Path -Parent $NetCarto.Raccourci
+    if (-not (Test-Path -LiteralPath $dossier)) { New-Item -ItemType Directory -Path $dossier -Force | Out-Null }
+    $lien = (New-Object -ComObject WScript.Shell).CreateShortcut($NetCarto.Raccourci)
+    $lien.TargetPath = Join-Path $env:SystemRoot 'explorer.exe'
+    $lien.Arguments = Adresse-Locale $port
+    $lien.Description = 'Ouvrir NetCarto dans le navigateur'
+    if (Test-Path -LiteralPath $NetCarto.Icone) { $lien.IconLocation = "$($NetCarto.Icone),0" }
+    $lien.Save()
+    return $null
+  } catch { return "Raccourci du menu Démarrer non créé : $($_.Exception.Message)" }
+}
+function Retirer-Raccourci {
+  if (Test-Path -LiteralPath $NetCarto.Raccourci) { Remove-Item -LiteralPath $NetCarto.Raccourci -Force -ErrorAction SilentlyContinue }
 }
 
 # Dossier des données : le système (S-1-5-18), le groupe d'administration (S-1-5-32-544) et le compte du service, personne d'autre.

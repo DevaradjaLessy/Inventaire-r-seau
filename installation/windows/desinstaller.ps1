@@ -26,6 +26,7 @@ function Desinstaller {
   } else { Arreter-Service; Dire "Aucune tâche planifiée à retirer." }
   Fermer-PareFeu
   Desinscrire-Programme
+  Retirer-Raccourci
 
   Etape "Programme"
   $echecs = 0

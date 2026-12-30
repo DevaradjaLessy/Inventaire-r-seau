@@ -50,6 +50,8 @@ Ce que fait l'installation :
   - le port 8443 est ouvert dans le pare-feu de Windows pour les réseaux de domaine et privés,
     pas pour les réseaux publics ;
   - NetCarto apparaît dans « Programmes et fonctionnalités ».
+  - Un raccourci « NetCarto » est ajouté au menu Démarrer : il ouvre NetCarto dans le navigateur.
+    NetCarto n'a pas de fenêtre à lui : c'est un service, qui tourne même quand personne n'a ouvert de session.
 
 À la fin, la fenêtre affiche l'adresse à donner à l'équipe et le code qui sert à créer le compte
 administrateur. Ouvrez l'adresse, acceptez l'avertissement du navigateur, créez ce compte.

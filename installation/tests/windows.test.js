@@ -68,7 +68,7 @@ test('Archive Windows : tout ce qu\'il faut pour installer sans Internet, rien d
   // Quatre lanceurs et le mode d'emploi à la racine ; le programme complet dessous, avec son Node.js et ses composants
   for (const f of ['LISEZ-MOI.txt', 'Essayer.cmd', 'Installer.cmd', 'Mettre-a-jour.cmd', 'Desinstaller.cmd', 'programme/index.html', 'programme/css/style.css', 'programme/js/main.js', 'programme/js/vendor/three/build/three.module.min.js',
     'programme/serveur/netcarto.js', 'programme/serveur/package.json', 'programme/serveur/node_modules/smol-toml/package.json', 'programme/connecteurs/node_modules/net-snmp/package.json', 'programme/connecteurs/node_modules/asn1-ber/package.json',
-    'programme/noeud/node.exe', 'programme/noeud/LICENCE-NODE.txt', 'programme/netcarto.cmd', 'programme/SOMMES.txt', 'programme/installation/windows/installer.ps1', 'programme/installation/windows/desinstaller.ps1', 'programme/installation/windows/commun.ps1',
+    'programme/noeud/node.exe', 'programme/noeud/LICENCE-NODE.txt', 'programme/netcarto.cmd', 'programme/netcarto.ico', 'programme/SOMMES.txt', 'programme/installation/windows/installer.ps1', 'programme/installation/windows/desinstaller.ps1', 'programme/installation/windows/commun.ps1',
     'programme/installation/windows/netcarto.ps1', 'programme/installation/windows/service.js', 'programme/installation/windows/arret-doux.js', 'programme/installation/windows/essai.js', 'programme/installation/windows/netcarto.toml', 'programme/installation/windows/archive.json']) assert.ok(a_(f), `${f} manque dans l'archive`);
   // Ni essais, ni base, ni réglages locaux, ni clé, ni scripts Linux, ni outil de fabrication
   const interdits = liste.filter(f => /(^|\/)(tests|donnees-locales|\.git|linux|docker)\//.test(f) || /\.(sqlite|sqlite-\w+|key|pem|p12|pfx|env|sh)$/.test(f) || /(^|\/)(\.env.*|config\.json|netcarto\.toml)$/.test(f) && !f.endsWith('installation/windows/netcarto.toml') || /fabriquer\.js$/.test(f));
@@ -293,6 +293,13 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
     assert.strictEqual(psValeur(`[int](Get-NetFirewallRule -DisplayName NetCarto).Profile`), '3', 'profils Domaine (1) et Privé (2), pas Public (4)');
     // Programmes et fonctionnalités
     assert.strictEqual(psValeur(`(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetCarto').DisplayVersion`), VERSION);
+    // Menu Démarrer : chercher « NetCarto » doit trouver de quoi l'ouvrir. Le raccourci lance le navigateur sur l'adresse du service, avec l'icône de NetCarto.
+    const RACCOURCI = `(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NetCarto.lnk'))`;
+    assert.strictEqual(psValeur(`Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NetCarto.lnk')`), 'True');
+    assert.match(psValeur(`${RACCOURCI}.TargetPath`), /explorer\.exe$/i);
+    assert.match(psValeur(`${RACCOURCI}.Arguments`), new RegExp(`^https://[a-z0-9-]+:${PORT}$`));
+    assert.match(psValeur(`${RACCOURCI}.IconLocation`), /NetCarto\\netcarto\.ico,0$/i);
+    assert.match(psValeur(`(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NetCarto').DisplayIcon`), /netcarto\.ico$/i);
     // Santé, page, API
     const s = netcarto(['sante']); assert.strictEqual(s.code, 0, s.sortie); assert.match(s.sortie, /NetCarto est en marche/);
     assert.strictEqual((await api('GET', '/sante')).json.ok, true);
@@ -377,7 +384,29 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
     // Désinstallation lancée depuis le dossier installé (ce que fait « Programmes et fonctionnalités »), données comprises
     r = ps(['-File', path.join(PROGRAMME, 'installation', 'windows', 'desinstaller.ps1'), '-Tout', '-Oui']); assert.strictEqual(r.code, 0, r.sortie);
     assert.ok(!fs.existsSync(PROGRAMME)); assert.ok(!fs.existsSync(DONNEES), 'avec -Tout, les données partent aussi');
+    assert.strictEqual(psValeur(`Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'NetCarto.lnk')`), 'False', 'le raccourci du menu Démarrer part avec le programme');
   });
+});
+
+/* --- Icône : le dessin de la page, fabriqué sans outil ni fichier binaire dans le dépôt --- */
+test('Windows : l\'icône de NetCarto est un fichier .ico valide, en quatre tailles, et l\'archive la contient', () => {
+  const { COTES, icone, tracer } = require('../windows/icone.js'), ico = icone();
+  assert.deepStrictEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, COTES.length], 'en-tête d\'un fichier .ico');
+  COTES.forEach((cote, n) => {
+    const o = 6 + 16 * n, taille = ico.readUInt32LE(o + 8), place = ico.readUInt32LE(o + 12), image = ico.subarray(place, place + taille);
+    assert.strictEqual(ico[o], cote % 256, `taille ${cote}`);
+    assert.strictEqual(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `image PNG de ${cote} points`);
+    assert.deepStrictEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [cote, cote]);
+    // L'image se décompresse et a la bonne taille : une ligne par rangée, précédée de son octet de filtre
+    const idat = image.indexOf('IDAT'), donnees = require('zlib').inflateSync(image.subarray(idat + 4, idat + 4 + image.readUInt32BE(idat - 4)));
+    assert.strictEqual(donnees.length, cote * (cote * 4 + 1));
+  });
+  // Le dessin : coins transparents, fond sombre au centre, trait vert sur la barre de la lettre N
+  const p = tracer(48), point = (x, y) => [...p.subarray((y * 48 + x) * 4, (y * 48 + x) * 4 + 4)];
+  assert.strictEqual(point(0, 0)[3], 0, 'coin transparent');
+  assert.deepStrictEqual(point(28, 6), [0x11, 0x1a, 0x18, 255], 'fond');
+  assert.deepStrictEqual(point(10, 24), [0x34, 0xd3, 0x99, 255], 'trait');
+  assert.strictEqual(icone().equals(ico), true, 'toujours le même fichier : la somme de contrôle de l\'archive ne change pas d\'une fabrication à l\'autre');
 });
 
 /* --- Installateur .exe : un seul fichier, fabriqué avec IExpress (fourni avec Windows). Il s'extrait, puis lance l'installation ci-dessus. --- */

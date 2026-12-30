@@ -9,6 +9,7 @@
    et fonctionne sur toute machine (GitHub la fabrique et l'essaie sous Windows à chaque version). */
 'use strict';
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto = require('crypto');
+const { icone } = require('./icone.js');
 
 const sha256 = octets => crypto.createHash('sha256').update(octets).digest('hex');
 const crlf = texte => texte.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
@@ -128,7 +129,7 @@ async function fabriquer({ racine, sortie, node = '', versionNode = '' }) {
   const win = path.join(racine, 'installation', 'windows'), texte = f => fs.readFileSync(path.join(win, f), 'utf8').replace(/^\uFEFF/, '');
   for (const f of fs.readdirSync(win).sort()) {
     // Ni les outils de fabrication, ni le lanceur de l'installateur .exe (il n'a de sens que dans le .exe)
-    if (['fabriquer.js', 'fabriquer-exe.js', 'lancer-exe.cmd', 'LISEZ-MOI.txt'].includes(f) || fs.statSync(path.join(win, f)).isDirectory()) continue;
+    if (['fabriquer.js', 'fabriquer-exe.js', 'icone.js', 'lancer-exe.cmd', 'LISEZ-MOI.txt'].includes(f) || fs.statSync(path.join(win, f)).isDirectory()) continue;
     if (f.endsWith('.ps1')) ajouter(`programme/installation/windows/${f}`, avecMarque(Buffer.from(crlf(texte(f)))));
     else if (f.endsWith('.cmd')) {
       const contenu = Buffer.from(crlf(texte(f)), 'latin1');
@@ -137,6 +138,8 @@ async function fabriquer({ racine, sortie, node = '', versionNode = '' }) {
       ajouter(f === 'netcarto.cmd' ? 'programme/netcarto.cmd' : f, contenu);
     } else ajouter(`programme/installation/windows/${f}`, f.endsWith('.toml') ? Buffer.from(crlf(texte(f))) : fs.readFileSync(path.join(win, f)));
   }
+  // Icône du menu Démarrer et de la liste des programmes : fabriquée ici, aucun fichier binaire dans le dépôt
+  ajouter('programme/netcarto.ico', icone());
   ajouter('programme/installation/windows/archive.json', Buffer.from(JSON.stringify({ version, node: versionNode, nodeMinimum: minimum }, null, 2) + '\r\n'));
   ajouter('LISEZ-MOI.txt', avecMarque(Buffer.from(crlf(texte('LISEZ-MOI.txt').replace(/@VERSION@/g, version)))));
   // Sommes de contrôle de tout le programme : l'installateur refuse une archive abîmée ou incomplète

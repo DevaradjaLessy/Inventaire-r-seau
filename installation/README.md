@@ -337,7 +337,8 @@ Double-cliquez sur `Installer.cmd` et acceptez la demande de droits d'administra
 | Données | `C:\ProgramData\NetCarto` : réglages, base, sauvegardes, journal. Seuls le système, un administrateur et le compte du service y ont accès |
 | Service | tâche planifiée « NetCarto », lancée tout de suite et à chaque démarrage de Windows, sous le compte de service local, sans privilège |
 | Pare-feu | règle « NetCarto » : le port est ouvert aux réseaux de domaine et privés, pas aux réseaux publics |
-| Désinstallation | NetCarto apparaît dans « Programmes et fonctionnalités » |
+| Menu Démarrer | Raccourci « NetCarto », avec son icône : il ouvre l'adresse du service dans le navigateur, et suit le port après `netcarto.cmd redemarrer`. NetCarto est un service, sans fenêtre : sans ce raccourci, la recherche de Windows ne trouvait rien |
+| Désinstallation | NetCarto apparaît dans « Programmes et fonctionnalités », avec son icône |
 
 Options, dans une invite de commandes ouverte en tant qu'administrateur : `Installer.cmd -Port 9443` (un autre port), `Installer.cmd -SansPareFeu` (ne touche pas au pare-feu).
 

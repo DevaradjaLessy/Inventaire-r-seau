@@ -88,7 +88,7 @@ function instBody() {
   const modele = I.ajout ? s('modele', 'Modèle', parCategorie.map(([k, l]) => `<optgroup label="${esc(CATEGORIES[k].label)}">${l.map(c => opt(c.id, `${c.brand} ${c.model}`, cat.id)).join('')}</optgroup>`).join(''), true) : '';
   const choixLieu = modes.length > 1 ? s('ou', 'Emplacement', modes.map(k => opt(k, k === 'piece' && cat.mount === 'rack' ? 'Dans une pièce, hors baie' : MODES[k], I.ou)).join(''), true) : '';
   const lieu = I.ou === 'aucun'
-    ? `<div class="avert sans-lieu full"><b>Cet équipement n'aura pas d'emplacement.</b><span>Il sera plus difficile à retrouver. Il apparaîtra dans la liste « Sans emplacement » de l'Inventaire, pour le compléter plus tard.</span>
+    ? `<div class="avert sans-lieu full"><b>Cet équipement n'aura pas d'emplacement.</b><span>Il sera plus difficile à retrouver. Il apparaîtra dans la liste « Sans emplacement » de l'Inventaire, pour le compléter plus tard.</span><span>Matériel de réserve ? Ajoutez-le plutôt au stock, dans l'onglet Matériel : il n'a pas besoin d'emplacement.</span>
         ${carteVide ? `<span>La carte n'a encore aucun étage : créez un site, un bâtiment et un étage dans la Cartographie pour pouvoir choisir un lieu.</span><div class="btns"><button class="btn sm" data-act="inst-vers-carto">Ouvrir la Cartographie</button></div>`
           : `<div class="btns"><button class="btn sm pri" data-act="inst-renseigner">Renseigner l'emplacement</button></div>`}</div>`
     : `${s('bld', 'Bâtiment', Store.db.buildings.map(b => opt(b.id, b.name, I.bld)).join(''))}

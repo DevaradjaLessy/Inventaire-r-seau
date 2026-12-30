@@ -22,6 +22,8 @@ function Demarrer-EtAttendre {
   # Le port a pu changer dans les réglages : la règle de pare-feu suit, sinon NetCarto ne répondrait plus qu'à cette machine
   $parefeu = Accorder-PareFeu
   if ($parefeu) { Dire $parefeu }
+  # Le raccourci du menu Démarrer suit lui aussi le port
+  if (Test-Path -LiteralPath $NetCarto.Raccourci) { $raccourci = Poser-Raccourci (Port-DesReglages); if ($raccourci) { Dire $raccourci } }
   Demarrer-Service
   if (Attendre-Sante) { Dire "NetCarto est en marche (port $(Port-DesReglages))."; return 0 }
   Dire "NetCarto ne répond pas. Dernières lignes de son journal :"

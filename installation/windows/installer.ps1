@@ -122,6 +122,7 @@ function Installer {
   Deplacer-Dossier $nouveau $programme
   Enregistrer-Tache
   Inscrire-Programme $version
+  $raccourci = Poser-Raccourci $Port
   $pareFeu = $null
   if (-not $SansPareFeu) { $pareFeu = Ouvrir-PareFeu $Port }
 
@@ -150,7 +151,9 @@ function Installer {
 
   $commande = Join-Path $programme 'netcarto.cmd'
   Etape "NetCarto $version est en service"
-  Dire "Adresse      : https://$($env:COMPUTERNAME.ToLower()):$Port"
+  Dire "Adresse      : $(Adresse-Locale $Port)"
+  if ($raccourci) { Dire "Raccourci    : $raccourci" }
+  else { Dire "Raccourci    : menu Démarrer, « NetCarto » (ouvre cette adresse dans le navigateur)" }
   Dire "Réglages     : $($NetCarto.Reglages)   (puis : netcarto.cmd redemarrer)"
   Dire "Données      : $($NetCarto.Base)"
   Dire "Journal      : $fichierJournal"
