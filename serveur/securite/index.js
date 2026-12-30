@@ -9,15 +9,18 @@ const { creerLimiteur } = require('./limiteur');
 const ROLES = ['lecture', 'technicien', 'administrateur'], SESSIONS_PAR_COMPTE = 20;
 const DEFAUTS = { echecsMax: 5, verrouillageMinutes: 15, sessionHeures: 12, inactiviteMinutes: 120, reinitialisationMinutes: 30, reinitialisationsParHeure: 3, tentativesParAdresse: 20, fenetreMinutes: 10, coutMotDePasse: 17 };
 /* Valeur écrite au journal du service : sans caractère de contrôle (pas de fausse ligne injectée), et courte */
-const propre = v => String(v ?? '').replace(/[^\x21-\x7e]/g, '?').slice(0, 64) || '-';
+/* Texte reçu d'une requête. Une valeur qui n'est ni un texte ni un nombre (objet, tableau…) vaut « rien » :
+   la convertir de force lèverait une erreur pour { "toString": 1 }, et le serveur répondrait « erreur interne » avec une trace au journal. */
+const texte = v => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean' ? `${v}` : '');
+const propre = v => texte(v ?? '').replace(/[^\x21-\x7e]/g, '?').slice(0, 64) || '-';
 /* Adresse de courriel : en minuscules, ou '' ; lève une erreur si la forme est invalide */
 function courrielValide(v) {
-  const c = String(v || '').trim().toLowerCase();
+  const c = texte(v || '').trim().toLowerCase();
   // Jeu de caractères restreint : ni balise, ni guillemet, ni séparateur, pour que l'adresse ne puisse rien porter d'autre qu'une adresse
   if (c && (c.length > 254 || !/^[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(c) || c.includes('..'))) throw new ErreurMetier('regle', 'Adresse de courriel invalide.');
   return c;
 }
-const empreinte = jeton => crypto.createHash('sha256').update(String(jeton)).digest('hex');
+const empreinte = jeton => crypto.createHash('sha256').update(texte(jeton)).digest('hex');
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // sans caractères ambigus (0/O, 1/I)
 const code = () => [0, 1, 2].map(() => Array.from(crypto.randomBytes(4), b => ALPHABET[b % ALPHABET.length]).join('')).join('-');
 
@@ -58,12 +61,12 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   let codeInitialisation = c.nombre() === 0 ? code() : null;
 
   async function creerUtilisateur({ identifiant, nom = '', courriel = '', role, motDePasse }, auteur = null) {
-    identifiant = String(identifiant || '').trim();
+    identifiant = texte(identifiant || '').trim();
     if (!/^[A-Za-z0-9._-]{2,40}$/.test(identifiant)) throw new ErreurMetier('regle', 'Identifiant invalide : 2 à 40 lettres, chiffres, points ou tirets.');
     if (!ROLES.includes(role)) throw new ErreurMetier('regle', `Rôle inconnu (attendu : ${ROLES.join(', ')}).`);
     const refus = controlerMotDePasse(motDePasse, identifiant);
     if (refus) throw new ErreurMetier('regle', refus);
-    const u = { id: 'u-' + crypto.randomBytes(8).toString('hex'), identifiant, nom: String(nom || '').trim().slice(0, 80), courriel: courrielValide(courriel), role, mot_de_passe: await hacher(motDePasse), cree_le: horloge() };
+    const u = { id: 'u-' + crypto.randomBytes(8).toString('hex'), identifiant, nom: texte(nom || '').trim().slice(0, 80), courriel: courrielValide(courriel), role, mot_de_passe: await hacher(motDePasse), cree_le: horloge() };
     ensemble(() => { c.creer(u); audit(auteur, 'utilisateur_creer', u, { identifiant, nom: u.nom, courriel: u.courriel, role }); });
     return publique(c.parId(u.id));
   }
@@ -80,19 +83,19 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   }
   /* Vérifie l'identifiant et le mot de passe ; ouvre une session et renvoie son jeton */
   async function connecter(identifiant, motDePasse, { ip = '' } = {}) {
-    const saisie = String(identifiant || '').trim(), trouve = c.parIdentifiant(saisie) || (saisie.includes('@') ? c.parCourriel(saisie) : null);
+    const saisie = texte(identifiant || '').trim(), trouve = c.parIdentifiant(saisie) || (saisie.includes('@') ? c.parCourriel(saisie) : null);
     const cle = trouve ? 'compte:' + trouve.id : 'inconnu:' + saisie.toLowerCase().slice(0, 254);
-    return unParUn(cle, () => connecterSeul(identifiant, motDePasse, { ip }), async () => { await verifier(String(motDePasse || ''), empreinteFactice()); throw new ErreurMetier('acces', `Identifiant ou mot de passe incorrect. Après ${regle.echecsMax} échecs, un compte est verrouillé ${regle.verrouillageMinutes} minutes.`); });
+    return unParUn(cle, () => connecterSeul(identifiant, motDePasse, { ip }), async () => { await verifier(texte(motDePasse || ''), empreinteFactice()); throw new ErreurMetier('acces', `Identifiant ou mot de passe incorrect. Après ${regle.echecsMax} échecs, un compte est verrouillé ${regle.verrouillageMinutes} minutes.`); });
   }
   async function connecterSeul(identifiant, motDePasse, { ip = '' } = {}) {
     // Une seule réponse pour tous les refus : compte inconnu, mauvais mot de passe, compte verrouillé ou désactivé.
     // Elle ne dit donc pas si un compte existe, et le temps de calcul est le même dans tous les cas.
     const refus = new ErreurMetier('acces', `Identifiant ou mot de passe incorrect. Après ${regle.echecsMax} échecs, un compte est verrouillé ${regle.verrouillageMinutes} minutes.`), t = horloge();
     // On se connecte avec son identifiant, ou avec son adresse de courriel
-    const saisi = String(identifiant || '').trim(), u = c.parIdentifiant(saisi) || (saisi.includes('@') ? c.parCourriel(saisi) : null);
-    if (!u) { await verifier(String(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: saisi, adresse: ip }); c.ajouterAudit({ date: Date.now(), identifiant: String(identifiant || '').slice(0, 40), action: 'echec_connexion', collection: 'utilisateurs', libelle: 'compte inconnu', ip }); throw refus; }
-    if (u.verrouille_jusqu_a && u.verrouille_jusqu_a > t) { await verifier(String(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: u.identifiant, adresse: ip, motif: 'verrouille' }); throw refus; }
-    if (!u.actif || !(await verifier(String(motDePasse || ''), u.mot_de_passe))) {
+    const saisi = texte(identifiant || '').trim(), u = c.parIdentifiant(saisi) || (saisi.includes('@') ? c.parCourriel(saisi) : null);
+    if (!u) { await verifier(texte(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: saisi, adresse: ip }); c.ajouterAudit({ date: Date.now(), identifiant: texte(identifiant || '').slice(0, 40), action: 'echec_connexion', collection: 'utilisateurs', libelle: 'compte inconnu', ip }); throw refus; }
+    if (u.verrouille_jusqu_a && u.verrouille_jusqu_a > t) { await verifier(texte(motDePasse || ''), empreinteFactice()); evenement('echec_connexion', { compte: u.identifiant, adresse: ip, motif: 'verrouille' }); throw refus; }
+    if (!u.actif || !(await verifier(texte(motDePasse || ''), u.mot_de_passe))) {
       const echecs = u.echecs + 1, verrou = !!u.actif && echecs >= regle.echecsMax;
       ensemble(() => { if (u.actif) c.modifier(u.id, { echecs: verrou ? 0 : echecs, verrouille_jusqu_a: verrou ? t + regle.verrouillageMinutes * 60000 : null }); audit(u, 'echec_connexion', u, null, ip); });
       if (verrou) evenement('compte_verrouille', { compte: u.identifiant, adresse: ip, minutes: regle.verrouillageMinutes });
@@ -101,7 +104,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     }
     const jeton = crypto.randomBytes(32).toString('base64url');
     // Empreinte calculée avec un coût plus faible que le réglage actuel : elle est refaite maintenant que le mot de passe est connu
-    const releve = aRelever(u.mot_de_passe) ? { mot_de_passe: await hacher(String(motDePasse)) } : {};
+    const releve = aRelever(u.mot_de_passe) ? { mot_de_passe: await hacher(texte(motDePasse)) } : {};
     ensemble(() => {
       c.modifier(u.id, { echecs: 0, verrouille_jusqu_a: null, derniere_connexion: t, ...releve });
       c.creerSession(empreinte(jeton), u.id, t, ip);
@@ -134,11 +137,11 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     // Compte verrouillé : aucun essai n'est accepté tant que le verrou tient, et le verrou n'est pas touché. Sans ce contrôle, un essai raté
     // fait ici après le verrouillage remettait « verrouillé jusqu'à » à zéro : une session volée suffisait à lever le verrou et à reprendre les essais.
     if (u && u.verrouille_jusqu_a && u.verrouille_jusqu_a > t) {
-      await verifier(String(actuel || ''), empreinteFactice());   // même temps de calcul que pour un essai normal
+      await verifier(texte(actuel || ''), empreinteFactice());   // même temps de calcul que pour un essai normal
       evenement('echec_mot_de_passe_actuel', { compte: u.identifiant, adresse: ip, motif: 'verrouille' });
       throw new ErreurMetier('interdit', 'Mot de passe actuel incorrect.');
     }
-    if (!u || !(await verifier(String(actuel || ''), u.mot_de_passe))) {
+    if (!u || !(await verifier(texte(actuel || ''), u.mot_de_passe))) {
       if (u) {
         const echecs = u.echecs + 1, verrou = echecs >= regle.echecsMax;
         ensemble(() => {
@@ -179,7 +182,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     const u = c.parId(id);
     if (!u) throw new ErreurMetier('regle', 'Compte introuvable.');
     const champs = {}, trace = {};
-    if (v.nom !== undefined) { champs.nom = String(v.nom).trim().slice(0, 80); trace.nom = champs.nom; }
+    if (v.nom !== undefined) { champs.nom = texte(v.nom).trim().slice(0, 80); trace.nom = champs.nom; }
     if (v.courriel !== undefined) { champs.courriel = courrielValide(v.courriel); trace.courriel = champs.courriel; }
     if (v.role !== undefined && v.role !== u.role) {
       if (!ROLES.includes(v.role)) throw new ErreurMetier('regle', `Rôle inconnu (attendu : ${ROLES.join(', ')}).`);
@@ -207,7 +210,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   }
   /* Création du premier administrateur, avec le code affiché au démarrage du serveur */
   async function initialiser({ code: recu, identifiant, nom, courriel, motDePasse }) {
-    const a = Buffer.from(String(recu || '').trim().toUpperCase()), b = Buffer.from(codeInitialisation || '');
+    const a = Buffer.from(texte(recu || '').trim().toUpperCase()), b = Buffer.from(codeInitialisation || '');
     if (!codeInitialisation || c.nombre() > 0 || a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new ErreurMetier('interdit', 'Code d\'initialisation incorrect, ou serveur déjà initialisé.');
     const u = await creerUtilisateur({ identifiant, nom, courriel, role: 'administrateur', motDePasse });
     codeInitialisation = null;
@@ -222,14 +225,14 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   }
   /* Lien remis par un administrateur à un collègue (aucun courriel nécessaire) */
   function lienReinitialisation(id, auteur) {
-    const u = c.parId(String(id || ''));
+    const u = c.parId(texte(id || ''));
     if (!u) throw new ErreurMetier('regle', 'Compte introuvable.');
     const { jeton, expire } = ensemble(() => { const lien = nouveauLien(u, 'administrateur'); audit(auteur, 'lien_reinitialisation', u, { minutes: regle.reinitialisationMinutes }); return lien; });
     return { lien: `/?reinitialisation=${jeton}`, expire, identifiant: u.identifiant };
   }
   /* Demande faite depuis l'écran de connexion. Ne dit jamais si le compte existe ; n'envoie rien sans serveur d'envoi. */
   function demanderReinitialisation(compte, { ip = '' } = {}) {
-    const saisi = String(compte || '').trim(), t = horloge();
+    const saisi = texte(compte || '').trim(), t = horloge();
     const u = saisi ? c.parIdentifiant(saisi) || (saisi.includes('@') ? c.parCourriel(saisi) : null) : null;
     if (!u || !u.actif || !u.courriel || !courrier?.actif) return;
     // Limite par compte, comptée dans le journal d'audit : elle tient même après une réinitialisation réussie
@@ -242,14 +245,14 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
   /* Choix du nouveau mot de passe avec un lien valable */
   /* Le lien est-il encore utilisable ? La page le demande avant d'afficher le formulaire : un lien déjà utilisé ou expiré est annoncé tout de suite. */
   function lienValable(jeton) {
-    const r = c.reinitialisation(empreinte(String(jeton || '')));
+    const r = c.reinitialisation(empreinte(texte(jeton || '')));
     if (!r || r.expire_le < horloge()) return false;
     const u = c.parId(r.utilisateur_id);
     return !!(u && u.actif);
   }
   async function reinitialiser(jeton, motDePasse, { ip = '' } = {}) {
     const refus = new ErreurMetier('regle', 'Lien de réinitialisation invalide ou expiré. Demandez-en un nouveau.');
-    const r = c.reinitialisation(empreinte(String(jeton || ''))), t = horloge();
+    const r = c.reinitialisation(empreinte(texte(jeton || ''))), t = horloge();
     if (!r || r.expire_le < t) throw refus;
     const u = c.parId(r.utilisateur_id);
     if (!u || !u.actif) throw refus;
@@ -258,7 +261,7 @@ function creerSecurite({ depot, config = {}, horloge = () => Date.now(), courrie
     const nouvelle = await hacher(motDePasse);
     ensemble(() => {
       // Le lien ne sert qu'une fois : il est relu ici, après le calcul, au cas où une autre demande l'aurait utilisé entre-temps
-      if (!c.reinitialisation(empreinte(String(jeton || '')))) throw refus;
+      if (!c.reinitialisation(empreinte(texte(jeton || '')))) throw refus;
       c.modifier(u.id, { mot_de_passe: nouvelle, echecs: 0, verrouille_jusqu_a: null });
       c.supprimerReinitialisationsDe(u.id); c.supprimerSessionsDe(u.id);
       audit(u, 'mot_de_passe_reinitialise', u, { origine: r.origine }, ip);

@@ -81,7 +81,7 @@ test('Le serveur garde le fichier 3D d\'une pièce ; sa règle de forme est cell
   for (const v of ['', null, undefined]) { assert.strictEqual(serveur(v), ''); assert.strictEqual(page(v), ''); }
   // De bout en bout : rangé, rendu, retiré ; une pièce sans fichier n'en porte pas la propriété
   const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'm.sqlite') }); t.after(() => depot.fermer());
-  assert.strictEqual(depot.versionSchema(), 8);
+  assert.strictEqual(depot.versionSchema(), 9);
   d.rooms[0].model3d = bon; depot.remplacerBase(JSON.parse(JSON.stringify(d)));
   const lue = depot.lireBase();
   assert.strictEqual(lue.rooms.find(r => r.id === piece.id).model3d, bon);

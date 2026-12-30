@@ -6,11 +6,14 @@
 function baies(p) {
   const lignes = p.tous(`SELECT e.nom_hote, e.u, MAX(1, c.hauteur_u) AS h, b.id AS baie, b.nom AS baie_nom, b.hauteur_u AS total
     FROM equipements e JOIN baies b ON b.id = e.baie_id JOIN catalogue c ON c.id = e.catalogue_id ORDER BY b.id, e.u`);
-  let baie = null, occupe = null;
+  // Les lignes arrivent triées par baie puis par U : un équipement chevauche le précédent s'il commence avant la fin déjà occupée.
+  // Aucune boucle sur les U : une hauteur démesurée, écrite dans une base, ne doit pas figer le serveur à chaque écriture.
+  let baie = null, fin = 0, dernier = '';
   for (const l of lignes) {
-    if (l.baie !== baie) { baie = l.baie; occupe = new Map(); }
+    if (l.baie !== baie) { baie = l.baie; fin = 0; dernier = ''; }
     if (l.u < 1 || l.u + l.h - 1 > l.total) return `${l.nom_hote} dépasse de la baie ${l.baie_nom} (U${l.u} à U${l.u + l.h - 1}, hauteur ${l.total} U).`;
-    for (let u = l.u; u < l.u + l.h; u++) { if (occupe.has(u)) return `${l.nom_hote} chevauche ${occupe.get(u)} dans la baie ${l.baie_nom} (U${u}).`; occupe.set(u, l.nom_hote); }
+    if (l.u <= fin) return `${l.nom_hote} chevauche ${dernier} dans la baie ${l.baie_nom} (U${l.u}).`;
+    if (l.u + l.h - 1 > fin) { fin = l.u + l.h - 1; dernier = l.nom_hote; }
   }
   return null;
 }
@@ -101,7 +104,29 @@ function portsDuModele(p, lot) {
     (SELECT COUNT(*) FROM ports po WHERE po.equipement_id = e.id) AS n FROM equipements e WHERE e.id IN (?)) WHERE attendu <> n LIMIT 1`);
   return l ? `${l.nom_hote} doit être créé avec les ${l.attendu} ports de son modèle (${l.n} reçu${l.n > 1 ? 's' : ''}). Un équipement se crée avec ses ports, dans le même lot.` : null;
 }
-const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseaux, portsDuModele];
+/* Grandeurs démesurées : aucune baie ne fait cent U, aucun modèle n'a mille ports, aucun étage ne mesure dix kilomètres.
+   Sans borne, un seul lot rendait le serveur et la page inutilisables (boucles sur chaque U, chaque port, chaque mètre). */
+const BORNES = { hauteur: 100, portsDuGroupe: 1000, portsDuModele: 4000, cote: 10000, repere: 120 };
+function grandeurs(p, lot) {
+  const ecrits = (c, champs) => [...(lot.get(c)?.ecrits || [])].filter(([, m]) => change(m, champs)).map(([, m]) => m.apres);
+  for (const c of ecrits('catalog', ['heightU', 'ports'])) {
+    if (c.heightU > BORNES.hauteur) return `Hauteur démesurée pour le modèle ${c.model} : ${BORNES.hauteur} U au plus.`;
+    const tailles = (Array.isArray(c.ports) ? c.ports : []).map(g => (Array.isArray(g?.names) ? g.names.length : +g?.count || 0));
+    if (tailles.some(n => n > BORNES.portsDuGroupe) || tailles.reduce((a, b) => a + b, 0) > BORNES.portsDuModele) return `Trop de ports pour le modèle ${c.model} : ${BORNES.portsDuGroupe} par groupe et ${BORNES.portsDuModele} en tout, au plus.`;
+  }
+  for (const b of ecrits('racks', ['heightU'])) if (b.heightU > BORNES.hauteur) return `Hauteur démesurée pour la baie ${b.name} : ${BORNES.hauteur} U au plus.`;
+  for (const e of ecrits('floors', ['width', 'height'])) if (e.width > BORNES.cote || e.height > BORNES.cote) return `Étage ${e.name} démesuré : ${BORNES.cote} m de côté au plus.`;
+  // Le repère de rangement : même longueur que dans l'interface (js/services/rangement.js)
+  for (const s of ecrits('stock', ['location'])) if (typeof s.location === 'string' && s.location.length > BORNES.repere) return `Repère de rangement trop long : ${BORNES.repere} caractères au plus.`;
+  return null;
+}
+/* Un équipement posé dans une pièce, avec une position, reste dans cette pièce, bords compris. Sans position, il est seulement rattaché à la pièce. */
+function equipementsEnPlace(p, lot) {
+  const l = chercher(p, vises(lot, 'devices', ['roomId', 'x', 'y']), `SELECT e.nom_hote, pi.nom FROM equipements e JOIN pieces pi ON pi.id = e.piece_id WHERE e.id IN (?) AND e.x IS NOT NULL AND e.y IS NOT NULL
+    AND (e.x < pi.x - 0.001 OR e.x > pi.x + pi.largeur + 0.001 OR e.y < pi.y - 0.001 OR e.y > pi.y + pi.profondeur + 0.001) LIMIT 1`);
+  return l ? `${l.nom_hote} serait hors de la pièce « ${l.nom} ». Un équipement se place dans sa pièce, ou sans position.` : null;
+}
+const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseaux, portsDuModele, grandeurs, equipementsEnPlace];
 
 /* Règles à contrôler selon les collections touchées par la transaction */
 const DECLENCHEURS = [[['devices', 'racks', 'catalog'], baies], [['cables', 'ports', 'outlets'], cables], [['rooms', 'floors'], pieces]];

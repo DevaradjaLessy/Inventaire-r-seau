@@ -16,7 +16,7 @@ function creerDepot(pilote, versionSchema) {
   const poserMeta = (cle, valeur) => p.lancer('INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT (cle) DO UPDATE SET valeur = excluded.valeur', [cle, String(valeur)]);
   const revision = () => +(meta('revision') || 0);
   // Object.hasOwn : « constructor » ou « toString » existent sur tout objet du langage sans être des collections
-  const spec = c => { if (typeof c !== 'string' || !Object.hasOwn(COLLECTIONS, c)) throw new ErreurMetier('invalide', `Collection inconnue : « ${String(c).slice(0, 40)} ».`); return COLLECTIONS[c]; };
+  const spec = c => { if (typeof c !== 'string' || !Object.hasOwn(COLLECTIONS, c)) throw new ErreurMetier('invalide', `Collection inconnue : « ${typeof c === 'string' ? c.slice(0, 40) : typeof c} ».`); return COLLECTIONS[c]; };
   const cleValide = (c, cle) => { if (c === 'vlans' ? !Number.isSafeInteger(cle) : typeof cle !== 'string' || !ID.test(cle)) throw new ErreurMetier('invalide', `${c} : identifiant invalide.`); return cle; };
   const comptes = creerComptes(p);
   /* Ligne d'audit d'un changement. ctx : { utilisateur: { id, identifiant }, ip } */
@@ -172,7 +172,11 @@ function creerDepot(pilote, versionSchema) {
     });
     return true;
   }
-  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, identifiantsHorsNorme, initialiser, revision, versionSchema: () => versionSchema, estVide: () => !p.un('SELECT 1 AS x FROM sites LIMIT 1'), fermer: () => p.fermer(),
+  /* La base est-elle vide, au sens « rien à perdre » ? Ni site, ni équipement, ni baie, ni stock saisi.
+     Depuis la version 0.27.0, une base sans aucun site peut contenir du stock et des équipements sans emplacement :
+     « aucun site » ne suffit plus, sans quoi un import l'écraserait sans la sauvegarder. */
+  const estVide = () => !p.un('SELECT 1 AS x FROM sites LIMIT 1') && !p.un('SELECT 1 AS x FROM equipements LIMIT 1') && !p.un('SELECT 1 AS x FROM baies LIMIT 1') && !p.un('SELECT 1 AS x FROM stock WHERE disponible > 0 LIMIT 1');
+  return { comptes, tracer, lire, lister, lireBase, appliquerLot, remplacerBase, identifiantsHorsNorme, initialiser, revision, versionSchema: () => versionSchema, estVide, fermer: () => p.fermer(),
     /* La base se lit-elle ET s'écrit-elle ? Renvoie '' si oui, sinon la cause. Une simple lecture réussit encore disque plein ou en lecture seule. */
     defautEcriture() { try { poserMeta('sante', Date.now()); return ''; } catch (e) { return e.message; } },
     /* Repères gardés par le serveur lui-même (dernière sauvegarde planifiée…) */

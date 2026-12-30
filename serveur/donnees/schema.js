@@ -10,13 +10,16 @@ const { ErreurMetier } = require('./erreurs');
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /* Formes imposées aux valeurs que l'interface insère dans la page, et longueur maximale d'un texte libre */
 const COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/, IMAGE_MAX = 8 * 1048576, TEXTE_MAX = 20000;
+/* Catégories du catalogue : la même liste que CATEGORIES dans js/config.js (serveur/tests/categories.test.js les compare).
+   Elle était écrite dans une contrainte de la base jusqu'à la migration 009 ; elle est ici pour qu'une catégorie s'ajoute sans reconstruire une table. */
+const CATEGORIES = ['switch', 'router', 'firewall', 'ap', 'passive', 'rack', 'ups', 'server', 'phone', 'camera', 'printer', 'other', 'consumable'];
 const COLLECTIONS = {
   vlans:     { table: 'vlans', cle: 'id', ordre: 'id', champs: [['id', 'id', 'int'], ['name', 'nom', 'txt!'], ['color', 'couleur', 'coul'], ['subnet', 'sous_reseau', 'txt']] },
   sites:     { table: 'sites', cle: 'id', champs: [['id', 'id', 'id'], ['name', 'nom', 'txt!'], ['code', 'code', 'txt'], ['address', 'adresse', 'txt']] },
   buildings: { table: 'batiments', cle: 'id', champs: [['id', 'id', 'id'], ['siteId', 'site_id', 'ref'], ['code', 'code', 'txt!'], ['name', 'nom', 'txt!']] },
   floors:    { table: 'etages', cle: 'id', champs: [['id', 'id', 'id'], ['buildingId', 'batiment_id', 'ref'], ['level', 'niveau', 'int'], ['name', 'nom', 'txt!'], ['width', 'largeur', 'num'], ['height', 'profondeur', 'num'], ['planImage', 'image_plan', 'img'], ['ceiling', 'hauteur_plafond', 'num~']] },
   rooms:     { table: 'pieces', cle: 'id', champs: [['id', 'id', 'id'], ['floorId', 'etage_id', 'ref'], ['name', 'nom', 'txt!'], ['type', 'type', 'txt!'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['w', 'largeur', 'num'], ['h', 'profondeur', 'num'], ['model3d', 'modele_3d', 'obj~']] },
-  catalog:   { table: 'catalogue', cle: 'id', enfants: 'ports', champs: [['id', 'id', 'id'], ['category', 'categorie', 'txt!'], ['brand', 'marque', 'txt'], ['model', 'modele', 'txt!'], ['ref', 'reference', 'txt'], ['template', 'gabarit', 'txt!'], ['mount', 'montage', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['layer', 'niveau', 'txt?'],
+  catalog:   { table: 'catalogue', cle: 'id', enfants: 'ports', champs: [['id', 'id', 'id'], ['category', 'categorie', `parmi:${CATEGORIES.join('|')}`], ['brand', 'marque', 'txt'], ['model', 'modele', 'txt!'], ['ref', 'reference', 'txt'], ['template', 'gabarit', 'txt!'], ['mount', 'montage', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['layer', 'niveau', 'txt?'],
                ['poeBudgetW', 'budget_poe_w', 'num'], ['poeDrawW', 'conso_poe_w', 'num'], ['powerW', 'puissance_w', 'num'], ['firmware', 'firmware', 'txt'], ['specs', 'caracteristiques', 'objet'],
                ['visual.color', 'couleur', 'coul'], ['visual.accent', 'accent', 'coul'], ['visual.logo', 'logo', 'txt'], ['visual.frontImage', 'image_facade', 'img'], ['visual.width', 'largeur_m', 'num~'], ['visual.depth', 'profondeur_m', 'num~'], ['description', 'description', 'txt']] },
   stock:     { table: 'stock', cle: 'catalogId', champs: [['catalogId', 'catalogue_id', 'id'], ['available', 'disponible', 'int'], ['threshold', 'seuil', 'int'], ['location', 'lieu', 'txt'], ['roomId', 'piece_id', 'ref?']] },
@@ -138,4 +141,4 @@ function versObjet(collection, ligne, filles = null) {
 const colonnes = collection => { const s = COLLECTIONS[collection]; return [...s.champs.map(c => c[1]), ...(s.extremites ? ['a_port_id', 'a_prise_id', 'b_port_id', 'b_prise_id'] : [])]; };
 const colonneCle = collection => { const s = COLLECTIONS[collection]; return s.champs.find(c => c[0] === s.cle)[1]; };
 
-module.exports = { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, PREFIXES, RESSOURCES, ID, versLigne, versObjet, colonnes, colonneCle };
+module.exports = { CATEGORIES, COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, PREFIXES, RESSOURCES, ID, versLigne, versObjet, colonnes, colonneCle };

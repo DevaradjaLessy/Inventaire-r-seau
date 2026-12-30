@@ -28,11 +28,11 @@ test('une base neuve reçoit le schéma et le modèle de départ, sans aucun sit
   // Les VLAN usuels sont proposés par leur numéro et leur nom, sans sous-réseau : ceux de l'entreprise ne sont pas ceux de la démonstration
   assert.ok(b.vlans.every(v => v.subnet === '' && v.name && v.color), JSON.stringify(b.vlans.map(v => v.subnet)));
   assert.ok(b.stock.length === 38 && b.stock.every(s => s.available === 0));
-  assert.strictEqual(depot.versionSchema(), 8);
+  assert.strictEqual(depot.versionSchema(), 9);
   depot.fermer();
   // Réouverture : rien n'est recréé ni perdu, les migrations ne sont pas rejouées
   const d2 = ouvrirBase({ fichier, depart: await depart() });
-  assert.strictEqual(d2.lireBase().catalog.length, 38); assert.strictEqual(d2.versionSchema(), 8);
+  assert.strictEqual(d2.lireBase().catalog.length, 38); assert.strictEqual(d2.versionSchema(), 9);
   d2.fermer();
 });
 
