@@ -9,7 +9,7 @@ import { canAccept } from './connexion.js';
 import { ipValide, verifierUnicite } from './doublons.js';
 
 /* --- Installation, déplacement et retrait --- */
-const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', rack: 'BAIE' }, PREFIXE_PASSIF = { patch: 'PP', fiber: 'FO', cablemgr: 'PC' };
+const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', printer: 'IMP', rack: 'BAIE' }, PREFIXE_PASSIF = { patch: 'PP', fiber: 'FO', cablemgr: 'PC' };
 sansHeritage(HOST_PREFIX, PREFIXE_PASSIF);
 const stockOf = catId => Store.idx.stock.get(catId) || { catalogId: catId, available: 0, threshold: 0, location: '', roomId: null };
 const installedCount = catId => (Store.idx.devByCat.get(catId) || []).length + (catId === 'cat-outlet' ? Store.db.outlets.length : 0);

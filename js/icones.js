@@ -31,6 +31,7 @@ const ICONS = {
   ups: 'M3 8h16v8H3zM21 11v2M10 9.5 7.5 12.5h3L8.5 15',
   phone: 'M4 9h16v11H4zM7 9V5h4v4M14 13h3M14 16h3M7 13h4v3H7z',
   camera: 'M3 7h12v10H3zM15 10.5l6-3v9l-6-3',
+  printer: 'M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z',
   outlet: 'M4 4h16v16H4zM9 9h6v5h-1.5v2h-3v-2H9z',
   passive: 'M3 9h18v6H3zM6 11.5h1.5V13H6zM10 11.5h1.5V13H10zM14 11.5h1.5V13H14zM18 12h.01',
   cable: 'M7 3v5a3 3 0 0 0 3 3h4a3 3 0 0 1 3 3v7M5 3h4M15 21h4',

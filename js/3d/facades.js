@@ -31,6 +31,7 @@ const GABARITS = {
   rack:     { type: 'enclosure' },
   wallrack: { type: 'enclosure', wall: true },
   ap:       { type: 'object' }, phone: { type: 'object' }, camera: { type: 'object' }, outlet: { type: 'object' }, sfp: { type: 'object' }, cable: { type: 'object' },
+  printer:  { type: 'object' }, deskprinter: { type: 'object' }, box: { type: 'object' },
 };
 sansHeritage(PORT_DIM, GABARITS);
 const gabarit = cat => GABARITS[cat.template] || GABARITS.switch;

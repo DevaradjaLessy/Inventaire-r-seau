@@ -1,4 +1,4 @@
-/* Moteur 3D — objets autonomes en géométrie procédurale (borne, téléphone, caméra, prise, module SFP, cordon). */
+/* Moteur 3D — objets autonomes en géométrie procédurale (borne, téléphone, caméra, imprimantes, boîtier, prise, module SFP, cordon). */
 import { sansHeritage } from '../config.js';
 import { shade } from '../utils.js';
 import { THREE } from './three.js';
@@ -52,6 +52,48 @@ const OBJECTS = {
     const lens = new T.Mesh(new T.CylinderGeometry(0.014, 0.016, 0.02, 20), v.mat('#15181c', 0.8, 0.2)); lens.position.set(0, 0.078, 0.03); lens.rotation.x = 0.9; g.add(lens);
     const glass = new T.Mesh(new T.SphereGeometry(0.063, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshPhysicalMaterial({ color: '#20262c', metalness: 0, roughness: 0.05, transparent: true, opacity: 0.38 })); glass.position.y = 0.045; g.add(glass);
     return { g, h: 0.11, size: 0.15 };
+  },
+  /* Imprimante multifonction au sol : meuble à bacs, corps, sortie papier, scanner et son chargeur, pupitre */
+  printer(v, cat) {
+    const T = THREE, g = new T.Group(), col = cat.visual?.color || '#e6e8ea', clair = v.mat(col, 0.05, 0.5), sombre = v.mat('#23272c', 0.1, 0.6), gris = v.mat(shade(col, -0.12), 0.05, 0.5);
+    v.box(g, 0.56, 0.48, 0.54, 0, 0.26, 0, clair);                                          // meuble à bacs, sur roulettes
+    for (const [x, z] of [[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]]) v.box(g, 0.05, 0.02, 0.05, x, 0.01, z, sombre);
+    for (const y of [0.14, 0.3]) { v.box(g, 0.5, 0.004, 0.004, 0, y + 0.075, 0.271, sombre); v.box(g, 0.12, 0.018, 0.012, 0, y, 0.274, gris); }   // deux bacs et leurs poignées
+    v.box(g, 0.56, 0.24, 0.54, 0, 0.62, 0, clair);                                          // corps
+    v.box(g, 0.44, 0.07, 0.4, -0.03, 0.775, 0.03, sombre);                                  // sortie papier, en creux
+    v.box(g, 0.3, 0.004, 0.22, -0.03, 0.745, 0.04, v.mat('#fbfbf8', 0, 0.9));               // feuilles sorties
+    v.box(g, 0.08, 0.07, 0.54, 0.24, 0.775, 0, clair); v.box(g, 0.48, 0.07, 0.1, -0.04, 0.775, -0.22, clair);   // montants autour de la sortie
+    v.box(g, 0.58, 0.07, 0.56, 0, 0.845, 0, gris);                                          // scanner
+    v.box(g, 0.5, 0.06, 0.38, -0.02, 0.91, -0.06, clair);                                   // chargeur de documents
+    v.box(g, 0.34, 0.008, 0.2, -0.04, 0.944, -0.05, gris);
+    // Pupitre incliné, à droite, et son écran
+    const pupitre = new T.Group(); pupitre.position.set(0.17, 0.9, 0.24); pupitre.rotation.x = -0.9; g.add(pupitre);
+    v.box(pupitre, 0.2, 0.012, 0.11, 0, 0, 0, sombre);
+    const ecran = new T.Mesh(new T.PlaneGeometry(0.12, 0.075), new T.MeshBasicMaterial({ color: '#2f6fb0', toneMapped: false })); ecran.rotation.x = -Math.PI / 2; ecran.position.set(-0.03, 0.0065, 0); pupitre.add(ecran);
+    const led = new T.Mesh(new T.CylinderGeometry(0.006, 0.006, 0.002, 16), new T.MeshBasicMaterial({ color: '#3dff66', toneMapped: false })); led.position.set(0.075, 0.0065, 0.03); pupitre.add(led);
+    // Marque, en façade
+    const lg = new T.Mesh(new T.PlaneGeometry(0.2, 0.05), new T.MeshBasicMaterial({ map: v.canvasTex(labelCanvas(cat.visual?.logo || cat.brand, { w: 256, h: 64, bg: col, fg: cat.visual?.accent || '#555', px: 34 })) })); lg.position.set(-0.14, 0.66, 0.2705); g.add(lg);
+    return { g, h: 0.95, size: 0.9 };
+  },
+  /* Imprimante de bureau : corps, bac en bas, sortie sur le dessus */
+  deskprinter(v, cat) {
+    const T = THREE, g = new T.Group(), col = cat.visual?.color || '#e6e8ea', clair = v.mat(col, 0.05, 0.5), sombre = v.mat('#23272c', 0.1, 0.6);
+    g.add(new T.Mesh(roundedSlab(T, 0.38, 0.36, 0.24, 0.03), clair));
+    v.box(g, 0.32, 0.004, 0.004, 0, 0.06, 0.181, sombre); v.box(g, 0.1, 0.014, 0.01, 0, 0.035, 0.184, v.mat(shade(col, -0.12), 0.05, 0.5));   // bac
+    v.box(g, 0.28, 0.02, 0.2, 0, 0.235, 0.01, sombre);                                      // sortie sur le dessus
+    v.box(g, 0.24, 0.004, 0.16, 0, 0.238, 0.03, v.mat('#fbfbf8', 0, 0.9));
+    v.box(g, 0.09, 0.03, 0.006, 0.12, 0.17, 0.182, sombre);                                 // petit écran
+    const led = new T.Mesh(new T.CylinderGeometry(0.005, 0.005, 0.002, 16), new T.MeshBasicMaterial({ color: '#3dff66', toneMapped: false })); led.rotation.x = Math.PI / 2; led.position.set(0.15, 0.125, 0.182); g.add(led);
+    const lg = new T.Mesh(new T.PlaneGeometry(0.14, 0.035), new T.MeshBasicMaterial({ map: v.canvasTex(labelCanvas(cat.visual?.logo || cat.brand, { w: 256, h: 64, bg: col, fg: cat.visual?.accent || '#555', px: 34 })) })); lg.position.set(-0.09, 0.17, 0.1815); g.add(lg);
+    return { g, h: 0.25, size: 0.36 };
+  },
+  /* Boîtier simple : pour tout matériel qui n'a pas sa forme ici (passerelle, convertisseur, lecteur…) */
+  box(v, cat) {
+    const T = THREE, g = new T.Group(), col = cat.visual?.color || '#2a3038';
+    g.add(new T.Mesh(roundedSlab(T, 0.24, 0.16, 0.045, 0.012), v.mat(col, 0.15, 0.5)));
+    const lg = new T.Mesh(new T.PlaneGeometry(0.13, 0.032), new T.MeshBasicMaterial({ map: v.canvasTex(labelCanvas(cat.visual?.logo || cat.brand, { w: 256, h: 64, bg: col, fg: cat.visual?.accent || '#cfd6dd', px: 34 })) })); lg.rotation.x = -Math.PI / 2; lg.position.set(-0.03, 0.0455, 0.03); g.add(lg);
+    const led = new T.Mesh(new T.CylinderGeometry(0.004, 0.004, 0.002, 12), new T.MeshBasicMaterial({ color: '#3dff66', toneMapped: false })); led.position.set(0.09, 0.0455, 0.055); g.add(led);
+    return { g, h: 0.05, size: 0.2 };
   },
   outlet(v, cat) {
     const T = THREE, g = new T.Group(), up = new T.Group(); up.rotation.x = -Math.PI / 2 + 1.15; up.position.y = 0.045; g.add(up);

@@ -11,9 +11,11 @@ import { opt } from '../carto/fiches.js';
 import { Mat, portSummary } from './catalogue.js';
 
 /* ---------- Formulaire « Nouveau modèle » ---------- */
-const TPL_BY_CAT = { switch: ['switch'], router: ['router'], firewall: ['firewall'], ap: ['ap'], passive: ['patch', 'fiber', 'cablemgr', 'outlet'], rack: ['rack', 'wallrack'], ups: ['ups'], server: ['server'], phone: ['phone'], camera: ['camera'], consumable: ['sfp', 'cable'] };
-const TPL_LABEL = { switch: 'Switch 19"', router: 'Routeur 19"', firewall: 'Pare-feu 19"', ap: 'Borne Wi-Fi', patch: 'Panneau de brassage', fiber: 'Tiroir optique', cablemgr: 'Passe-câbles', outlet: 'Prise murale', rack: 'Baie au sol', wallrack: 'Coffret mural', ups: 'Onduleur 19"', server: 'Serveur 19"', phone: 'Téléphone', camera: 'Caméra dôme', sfp: 'Module SFP', cable: 'Cordon / câble' };
-const TPL_MOUNT = { ap: 'ceiling', camera: 'ceiling', phone: 'desk', outlet: 'wall', rack: 'floor', wallrack: 'wall', sfp: 'none', cable: 'none' };
+const TPL_BY_CAT = { switch: ['switch'], router: ['router'], firewall: ['firewall'], ap: ['ap'], passive: ['patch', 'fiber', 'cablemgr', 'outlet'], rack: ['rack', 'wallrack'], ups: ['ups'], server: ['server'], phone: ['phone'], camera: ['camera'], printer: ['printer', 'deskprinter'], other: ['box'], consumable: ['sfp', 'cable'] };
+const TPL_LABEL = { switch: 'Switch 19"', router: 'Routeur 19"', firewall: 'Pare-feu 19"', ap: 'Borne Wi-Fi', patch: 'Panneau de brassage', fiber: 'Tiroir optique', cablemgr: 'Passe-câbles', outlet: 'Prise murale', rack: 'Baie au sol', wallrack: 'Coffret mural', ups: 'Onduleur 19"', server: 'Serveur 19"', phone: 'Téléphone', camera: 'Caméra dôme', printer: 'Imprimante multifonction (au sol)', deskprinter: 'Imprimante de bureau', box: 'Boîtier simple', sfp: 'Module SFP', cable: 'Cordon / câble' };
+const TPL_MOUNT = { ap: 'ceiling', camera: 'ceiling', phone: 'desk', printer: 'floor', deskprinter: 'desk', box: 'desk', outlet: 'wall', rack: 'floor', wallrack: 'wall', sfp: 'none', cable: 'none' };
+/* Gabarits hors baie qui ont des ports réseau */
+const TPL_PORTS = ['ap', 'phone', 'camera', 'printer', 'deskprinter', 'box'];
 sansHeritage(TPL_BY_CAT, TPL_LABEL, TPL_MOUNT);
 let ModelForm = null;
 function modelGroupsHtml() {
@@ -65,7 +67,7 @@ function openModelForm(c) {
       const tplName = ModelForm.locked ? c.template : f.template, category = ModelForm.locked ? c.category : f.category, facade = GABARITS[tplName]?.type === 'facade', encl = GABARITS[tplName]?.type === 'enclosure';
       const heightU = ModelForm.locked ? c.heightU : (facade || encl) ? Math.max(1, f.heightU || 1) : 0;
       if (facade && heightU > 8) throw new Error('Hauteur maximale d\'un équipement : 8 U.');
-      const ports = facade || ['ap', 'phone', 'camera'].includes(tplName) ? ModelForm.ports.map(g2 => g2.names && g2.names.length === g2.count ? g2 : (({ names, ...r }) => r)(g2)) : [];
+      const ports = facade || TPL_PORTS.includes(tplName) ? ModelForm.ports.map(g2 => g2.names && g2.names.length === g2.count ? g2 : (({ names, ...r }) => r)(g2)) : [];
       const data = { category, brand: f.brand, model: f.model, ref: f.ref, template: tplName, mount: facade ? 'rack' : TPL_MOUNT[tplName] || 'none', heightU, ports, poeBudgetW: f.poeBudgetW || 0, poeDrawW: f.poeDrawW || 0, powerW: f.powerW || 0, firmware: f.firmware, description: f.description };
       if (edit) {
         Store.commit('catalog', `Modification du modèle ${f.brand} ${f.model}`, () => { Object.assign(c, data); c.visual = { ...c.visual, color: f.color, frontImage: f.frontImage }; }, c.id);
@@ -87,7 +89,14 @@ Actions['model-new'] = () => openModelForm(null);
 Actions['model-edit'] = el => openModelForm(Store.idx.cat.get(el.dataset.id));
 Actions['model-grp-add'] = () => { modelReadGroups(); ModelForm.ports.push({ kind: 'sfp+', count: 4, speed: 10000, role: 'uplink', prefix: 'Te1/1/', start: 1, poe: false }); $('#model-groups').innerHTML = modelGroupsHtml(); };
 Actions['model-grp-del'] = el => { modelReadGroups(); ModelForm.ports.splice(+el.dataset.i, 1); $('#model-groups').innerHTML = modelGroupsHtml(); };
-Changes['model-cat'] = el => { $('#model-tpl').innerHTML = TPL_BY_CAT[el.value].map(t => opt(t, TPL_LABEL[t], '')).join(''); };
+/* Couleur proposée pour un nouveau modèle, selon sa catégorie : une imprimante ou une borne est claire, un équipement de baie est sombre */
+const COULEUR_CAT = { printer: '#e6e8ea', ap: '#f1f2f3', camera: '#f0f0ee' };
+sansHeritage(COULEUR_CAT);
+Changes['model-cat'] = el => {
+  $('#model-tpl').innerHTML = TPL_BY_CAT[el.value].map(t => opt(t, TPL_LABEL[t], '')).join('');
+  const couleur = $('.modal [name=color]');
+  if (couleur && !ModelForm.edit) couleur.value = COULEUR_CAT[el.value] || '#2a3038';
+};
 Actions['model-del'] = el => {
   const c = Store.idx.cat.get(el.dataset.id);
   if (installedCount(c.id)) throw new Error('Ce modèle est installé : retirez d\'abord les équipements concernés.');

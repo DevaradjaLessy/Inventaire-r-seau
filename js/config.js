@@ -51,6 +51,8 @@ const CATEGORIES = {
   server:     { label: 'Serveurs',      one: 'Serveur',       icon: 'server',   color: '#d55181' },
   phone:      { label: 'Téléphones IP', one: 'Téléphone IP',  icon: 'phone',    color: '#d95926' },
   camera:     { label: 'Caméras IP',    one: 'Caméra IP',     icon: 'camera',   color: '#b98a2e' },
+  printer:    { label: 'Imprimantes',   one: 'Imprimante',    icon: 'printer',  color: '#2aa7b8' },
+  other:      { label: 'Autres',        one: 'Autre matériel', icon: 'box',     color: '#7f8ea3' },
   consumable: { label: 'Consommables',  one: 'Consommable',   icon: 'cable',    color: '#5d6c80' },
 };
 /* Types de pièce */

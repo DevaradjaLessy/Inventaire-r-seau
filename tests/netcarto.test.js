@@ -322,6 +322,56 @@ test('Matériel : installation, retrait hors service, glisser-déposer, nouveau 
   await page.fill('.modal [name=brand]', 'Netgear'); await page.fill('.modal [name=model]', 'M4300-28G'); await page.click('[data-act=model-grp-add]'); await page.click('[data-act=modal-ok]');
   assert.deepStrictEqual(await page.evaluate(() => { const c = NetCarto.Store.db.catalog.at(-1); return [c.id, c.mount, c.ports.length]; }), ['cat-netgear-m4300-28g', 'rack', 2]);
 });
+test('Catalogue : les catégories Imprimantes et Autres — un modèle s\'y crée, garde ses ports, se voit en 3D, s\'ajoute à l\'inventaire dans une pièce et s\'y affiche', async page => {
+  const erreurs = []; page.on('pageerror', e => erreurs.push(e.message));
+  await page.click('[data-tab=mat]');
+  const categories = await page.locator('#mat-cats [data-act=mat-cat]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  assert.ok(categories.includes('Imprimantes 0') && categories.includes('Autres 0'), categories.join(' | '));
+  assert.ok(categories.indexOf('Imprimantes 0') < categories.indexOf('Autres 0') && categories.indexOf('Autres 0') < categories.findIndex(t => /^Consommables/.test(t)), 'avant les consommables');
+  // Une imprimante multifonction : la catégorie propose ses gabarits, et le port réseau est gardé
+  const creer = async (categorie, gabarit, marque, modele) => {
+    await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
+    await page.selectOption('.modal [name=category]', categorie);
+    if (gabarit) await page.selectOption('#model-tpl', gabarit);
+    await page.fill('.modal [name=brand]', marque); await page.fill('.modal [name=model]', modele);
+    await page.fill('#model-groups [data-f=count]', '1'); await page.fill('#model-groups [data-f=prefix]', 'LAN');
+    await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+    return page.evaluate(() => { const c = NetCarto.Store.db.catalog.at(-1); return { id: c.id, categorie: c.category, gabarit: c.template, montage: c.mount, ports: c.ports.map(g => g.count), u: c.heightU }; });
+  };
+  assert.deepStrictEqual(await page.evaluate(() => { document.querySelector('[data-act=model-new]').click(); const s = document.querySelector('.modal [name=category]'); s.value = 'printer'; s.dispatchEvent(new Event('change', { bubbles: true }));
+    const g = [...document.querySelectorAll('#model-tpl option')].map(o => [o.value, o.textContent]); document.querySelector('.modal [data-act=modal-close]').click(); return g; }),
+    [['printer', 'Imprimante multifonction (au sol)'], ['deskprinter', 'Imprimante de bureau']]);
+  const mfp = await creer('printer', 'printer', 'Fictiprint', 'MF-4000');
+  assert.deepStrictEqual(mfp, { id: 'cat-fictiprint-mf-4000', categorie: 'printer', gabarit: 'printer', montage: 'floor', ports: [1], u: 0 });
+  const bureau = await creer('printer', 'deskprinter', 'Fictiprint', 'LJ-200');
+  assert.deepStrictEqual([bureau.gabarit, bureau.montage, bureau.ports], ['deskprinter', 'desk', [1]]);
+  const autre = await creer('other', '', 'Fictibox', 'Passerelle K1');
+  assert.deepStrictEqual([autre.categorie, autre.gabarit, autre.montage, autre.ports], ['other', 'box', 'desk', [1]]);
+  assert.ok((await page.locator('#mat-cats [data-act=mat-cat]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()))).includes('Imprimantes 2'));
+  // Aperçu 3D de chaque modèle : l'objet est construit, sans erreur
+  for (const m of [mfp, bureau, autre]) {
+    await page.click(`.mcard[data-id=${m.id}]`); await page.waitForTimeout(300);
+    // L'objet a sa propre forme : ce n'est pas la façade d'un switch (qui aurait des ports survolables), et il a la hauteur de son gabarit
+    const objet = await page.evaluate(() => { const v = NetCarto.Views3D.preview, T = v.camera.position.constructor; let haut = 0; const p = new T();
+      v.root.traverse(o => { if (o.isMesh && !o.userData.noShadow) { o.getWorldPosition(p); haut = Math.max(haut, p.y); } }); return { ports: v.ports.length, haut: +haut.toFixed(2) }; });
+    assert.strictEqual(objet.ports, 0, `${m.id} : pas une façade 19 pouces`);
+    assert.ok(m === mfp ? objet.haut > 0.8 : objet.haut < 0.4, `${m.id} : hauteur ${objet.haut} m`);
+  }
+  // L'imprimante s'ajoute à l'inventaire, dans une pièce de la carte, avec un nom proposé ; elle se filtre par son type
+  const piece = await page.evaluate(() => { const r = NetCarto.Store.db.rooms.find(x => x.name === 'Reprographie'); return { id: r.id, etage: r.floorId, bat: NetCarto.Store.db.floors.find(f => f.id === r.floorId).buildingId }; });
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]');
+  await page.selectOption('#inst-body select[name=modele]', mfp.id);
+  await page.selectOption('#inst-body select[name=bld]', piece.bat); await page.selectOption('#inst-body select[name=floor]', piece.etage); await page.selectOption('#inst-body select[name=room]', piece.id);
+  await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+  const imp = await page.evaluate(() => { const d = NetCarto.Store.db, x = d.devices.at(-1); return { id: x.id, nom: x.hostname, piece: x.roomId, ports: d.ports.filter(p => p.deviceId === x.id).map(p => p.name) }; });
+  assert.match(imp.nom, /^IMP-/); assert.strictEqual(imp.piece, piece.id); assert.deepStrictEqual(imp.ports, ['LAN1']);
+  await page.click('[data-tab=inv]'); await page.selectOption('#tab-inv select[data-chg=inv-f][data-f=type]', 'printer'); await page.waitForTimeout(150);
+  assert.deepStrictEqual(await page.locator('#inv-table tbody tr').evaluateAll(l => l.map(r => r.querySelector('.c-hostname')?.innerText.trim())), [imp.nom]);
+  // Vue 3D de la pièce : l'imprimante y est posée au sol, et se survole
+  await page.evaluate(i => NetCarto.select(i, { view: 'piece' }), piece.id); await pretPiece(page);
+  assert.ok(await page.evaluate(i => NetCarto.Views3D.piece.zones.some(z => z.userData.objId === i), imp.id), 'l\'imprimante a sa zone de survol dans la pièce');
+  assert.deepStrictEqual(erreurs, []);
+});
 test('Matériel : ranger le stock — une pièce de la carte et un repère, facultatifs ; le rangement se filtre, se regroupe par repère, se cherche ; la fiche de la pièce liste ce qui y est rangé ; supprimer la pièce ne perd pas le stock', async page => {
   const SW = 'cat-c9200l-24p-4g', PP = 'cat-pp48';
   const stock = id => page.evaluate(i => { const d = NetCarto.Store.db, s = d.stock.find(x => x.catalogId === i); return [s.roomId ? d.rooms.find(r => r.id === s.roomId).name : null, s.location, s.available]; }, id);
