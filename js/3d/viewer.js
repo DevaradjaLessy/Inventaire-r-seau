@@ -80,7 +80,7 @@ class Viewer3D {
     el.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) this.onClick(e); down = null; });
     el.dataset.tipkeep = '1';
     // Clavier : le canevas se prend avec Tab, a un nom pour un lecteur d'écran, et « + » / « - » zooment vers le centre d'intérêt
-    el.tabIndex = 0; el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Vue 3D. Glisser pour tourner, molette ou touches plus et moins pour zoomer.');
+    el.tabIndex = 0; el.setAttribute('role', 'img'); this.nommer();
     el.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey) return;
       // Vue 360 : les flèches tournent le regard (gauche, droite) et font un pas (haut, bas)
@@ -107,6 +107,12 @@ class Viewer3D {
     if (this.renderer) this.renderer.toneMappingExposure = this.theme.exposure;
     this.eclairer();
     this.dirty = true;
+  }
+  /* Nom du canevas pour un lecteur d'écran : il dit la vue en cours et ses touches */
+  nommer() {
+    this.renderer.domElement.setAttribute('aria-label', this.interieur
+      ? 'Vue 360 de la pièce. Glisser, ou flèches gauche et droite, pour regarder autour ; flèches haut et bas pour avancer et reculer.'
+      : 'Vue 3D. Glisser pour tourner, molette ou touches plus et moins pour zoomer.');
   }
   /* Ambiance et lampe de la vue 360, selon le thème et selon qu'on est dans la pièce ou au-dessus */
   eclairer() {
@@ -631,7 +637,7 @@ class Viewer3D {
     const ct = this.controls, cam = this.camera, { W, D, H } = this.limites;
     if (!this.interieur) this.avantInterieur = { coupe: this.coupe, near: cam.near };
     this.interieur = true; this.yeux = Math.min(YEUX, H - 0.25);
-    this.setCoupe(false); this.eclairer();
+    this.setCoupe(false); this.eclairer(); this.nommer();
     cam.fov = this.champ360 || CHAMP_360; cam.near = 0.03; cam.updateProjectionMatrix();
     // Pendant le trajet, aucune butée ; à l'arrivée, la caméra reste à RAYON_360 de son point de visée, sans se retourner
     Object.assign(ct, { enableZoom: false, enablePan: false, rotateSpeed: -0.4, minDistance: 0.001, maxDistance: 1e3, minPolarAngle: 0, maxPolarAngle: Math.PI });
@@ -646,7 +652,7 @@ class Viewer3D {
     if (!this.interieur) return;
     const ct = this.controls, cam = this.camera, a = this.avantInterieur || {};
     if (this.anim) this.finirAnim();
-    this.interieur = false; this.apresAnim = null; this.champ360 = cam.fov; this.eclairer();
+    this.interieur = false; this.apresAnim = null; this.champ360 = cam.fov; this.eclairer(); this.nommer();
     cam.fov = CHAMP; if (a.near) cam.near = a.near; cam.updateProjectionMatrix();
     Object.assign(ct, { enableZoom: true, enablePan: true, rotateSpeed: 1, minDistance: 0.12, maxDistance: this.reculMax || 9, minPolarAngle: 0, maxPolarAngle: Math.PI * 0.55 });
     this.setCoupe(a.coupe ?? true);

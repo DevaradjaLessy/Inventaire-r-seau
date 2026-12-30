@@ -2590,6 +2590,7 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   assert.strictEqual(await page.getAttribute('#p3d-tools [data-act=piece-360]', 'aria-pressed'), 'true');
   assert.ok(await page.isDisabled('#p3d-tools [data-act=piece-coupe]'), 'la coupe n\'a pas de sens de l\'intérieur');
   assert.match(await page.locator('#p3d-legend').innerText(), /Vue 360.*regarder autour.*avancer/s);
+  assert.match(await page.getAttribute('#p3d-canvas canvas', 'aria-label'), /^Vue 360 de la pièce.*flèches/, 'le canevas dit la vue et ses touches à un lecteur d\'écran');
   // Glisser fait tourner le regard sur place : un tour complet est possible, sans quitter le milieu
   const boite = await page.locator('#p3d-canvas').boundingBox(), cx = boite.x + boite.width / 2, cy = boite.y + boite.height / 2;
   const glisser = async (dx, dy = 0) => { await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx / 2, cy + dy / 2, { steps: 5 }); await page.mouse.move(cx + dx, cy + dy, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(450); };
@@ -2638,6 +2639,7 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   assert.deepStrictEqual([dehors.dedans, dehors.coupe, dehors.fov], [false, true, 35], 'ressorti : vue d\'ensemble, en coupe, champ d\'origine');
   assert.ok(dehors.y > 2.5, 'la caméra est revenue au-dessus de la pièce');
   assert.strictEqual(await page.getAttribute('#p3d-tools [data-act=piece-360]', 'aria-pressed'), 'false');
+  assert.match(await page.getAttribute('#p3d-canvas canvas', 'aria-label'), /^Vue 3D\./);
   // La fiche de la pièce y mène directement
   await page.evaluate(i => NetCarto.select(i, { view: 'plan' }), piece.id);
   await page.click('#detail [data-act=piece-360]'); await pretPiece(page); await calme();
