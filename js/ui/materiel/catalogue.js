@@ -1,6 +1,6 @@
 /* Onglet Matériel disponible : catalogue, fiche technique, aperçu 3D, stock. */
 import { CATEGORIES, COL, PORT_KIND, sansHeritage } from '../../config.js';
-import { $, esc, fmtSpeed, norm, plural } from '../../utils.js';
+import { $, csvCell, download, esc, fmtSpeed, norm, plural, today } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
 import { locLabel } from '../../services/requetes.js';
@@ -17,15 +17,15 @@ import { dHead, kv, li, sec } from '../carto/fiches.js';
 const MONTAGES = { rack: 'Baie 19"', ceiling: 'Plafond', desk: 'Bureau', wall: 'Mural', floor: 'Au sol', none: 'Consommable' };
 sansHeritage(MONTAGES);
 
-/* rang : filtre de rangement — '' (tout), l'identifiant d'une pièce, ou 'aucun' (en stock, rangé nulle part) */
+/* rang : filtre de la colonne de gauche — '' (tout), l'identifiant d'une pièce, 'aucun' (en stock, rangé nulle part) ou 'bas' (stock sous son seuil) */
 const Mat = { cat: '', rang: '', sel: null, q: '', built: false, shown: '' };
-const stockChip = c => { const s = stockOf(c.id), low = s.threshold > 0 && s.available <= s.threshold; return `<span class="chip" style="${low ? `border-color:${s.available ? COL.warn : COL.serious}` : ''}" data-tip="${low ? 'Stock bas' : 'Stock disponible'}|Seuil d'alerte : ${s.threshold}">${low ? `<span style="color:${s.available ? COL.warn : COL.serious};display:flex">${ico('alert')}</span>` : ''}${s.available} en stock</span>`; };
+const stockChip = c => { const s = stockOf(c.id), low = s.threshold > 0 && s.available <= s.threshold; return `<span class="chip" style="${low ? `border-color:${s.available ? COL.warn : COL.serious}` : ''}" data-tip="${low ? (s.available ? 'Stock bas' : 'Stock épuisé') : 'Stock disponible'}|Seuil d'alerte : ${s.threshold}">${low ? `<span style="color:${s.available ? COL.warn : COL.serious};display:flex">${ico('alert')}</span>` : ''}${s.available} en stock</span>`; };
 Views.mat = {
   render() {
     const host = $('#tab-mat'), d = Store.db;
     if (!Mat.built) {
       host.innerHTML = `<div class="mat"><aside class="mat-cats" id="mat-cats"></aside>
-        <div class="mat-main"><div class="inv-bar"><div class="gsearch" style="margin:0;max-width:320px">${ico('search')}<input type="search" data-inp="mat-q" placeholder="Filtrer les modèles…" style="width:100%;padding-left:30px"></div><span class="grow"></span><span class="muted" id="mat-count"></span><button class="btn pri" data-act="model-new">${ico('plus')}Nouveau modèle</button></div><div class="mat-grid" id="mat-grid"></div></div>
+        <div class="mat-main"><div class="inv-bar"><div class="gsearch" style="margin:0;max-width:320px">${ico('search')}<input type="search" data-inp="mat-q" placeholder="Filtrer les modèles…" style="width:100%;padding-left:30px"></div><span class="grow"></span><span class="muted" id="mat-count"></span><button class="btn" data-act="mat-csv" data-tip="Feuille de stock|Télécharger la liste affichée : stock, seuil et rangement de chaque modèle (CSV, compatible Excel)">${ico('download')}<span class="lb">CSV</span></button><button class="btn pri" data-act="model-new">${ico('plus')}Nouveau modèle</button></div><div class="mat-grid" id="mat-grid"></div></div>
         <aside class="mat-side"><div class="mat-prev"><div id="mat-3d"></div></div><div id="mat-info"></div></aside></div>`;
       Mat.built = true;
       Views3D.preview = new Viewer3D($('#mat-3d'));
@@ -39,13 +39,17 @@ Views.mat = {
   },
 };
 /* Liste « Rangement » de la colonne de gauche : les pièces qui contiennent du stock, et ce qui n'est rangé nulle part */
+/* Un stock est bas quand il a un seuil et qu'il l'a atteint : même définition que l'alerte du tableau de bord */
+const stockBas = catId => { const s = stockOf(catId); return s.threshold > 0 && s.available <= s.threshold; };
 function rangements() {
-  const b = bilanRangement();
-  if (Mat.rang && Mat.rang !== 'aucun' && !b.pieces.some(p => p.id === Mat.rang)) Mat.rang = '';
-  if (!b.pieces.length && !b.nonRange) return '';
-  return `<div class="sec-t" style="padding:16px 12px 6px">Rangement</div>
-    ${b.pieces.map(p => `<div class="li ${Mat.rang === p.id ? 'on' : ''}" data-act="mat-rang" data-r="${p.id}" data-tip="${esc(p.nom)}|Voir le stock rangé dans cette pièce">${ico('room')}<span>${esc(p.nom)}</span><small>${p.n}</small></div>`).join('')}
-    ${b.nonRange ? `<div class="li ${Mat.rang === 'aucun' ? 'on' : ''}" data-act="mat-rang" data-r="aucun" data-tip="Non rangé|Modèles en stock dont la pièce de rangement n'est pas indiquée">${ico('locate')}<span>Non rangé</span><small>${b.nonRange}</small></div>` : ''}`;
+  const b = bilanRangement(), bas = Store.db.catalog.filter(c => stockBas(c.id)).length;
+  if (Mat.rang && !['aucun', 'bas'].includes(Mat.rang) && !b.pieces.some(p => p.id === Mat.rang)) Mat.rang = '';
+  if (Mat.rang === 'bas' && !bas) Mat.rang = '';
+  const ligne = (r, icone, nom, n, bulle) => `<div class="li ${Mat.rang === r ? 'on' : ''}" data-act="mat-rang" data-r="${r}" data-tip="${bulle}">${ico(icone)}<span>${esc(nom)}</span><small>${n}</small></div>`;
+  return (b.pieces.length || b.nonRange ? `<div class="sec-t" style="padding:16px 12px 6px">Rangement</div>
+    ${b.pieces.map(p => ligne(p.id, 'room', p.nom, p.n, `${esc(p.nom)}|Voir le stock rangé dans cette pièce`)).join('')}
+    ${b.nonRange ? ligne('aucun', 'locate', 'Non rangé', b.nonRange, 'Non rangé|Modèles en stock dont la pièce de rangement n\'est pas indiquée') : ''}` : '')
+    + (bas ? `<div class="sec-t" style="padding:16px 12px 6px">À réapprovisionner</div>${ligne('bas', 'alert', 'Stock bas', bas, 'Stock bas|Modèles dont le stock a atteint son seuil d\'alerte, épuisés compris')}` : '');
 }
 const carte = c => { const cc = CATEGORIES[c.category], inst = installedCount(c.id), ou = rangementDe(c.id);
   return `<div class="mcard ${Mat.sel === c.id ? 'on' : ''}" data-act="mat-sel" data-id="${c.id}">
@@ -53,13 +57,18 @@ const carte = c => { const cc = CATEGORIES[c.category], inst = installedCount(c.
       <div class="muted" style="font-size:12px;min-height:34px">${esc(c.description)}</div>
       <div class="row wrap" style="gap:5px">${stockChip(c)}${c.mount !== 'none' ? `<span class="chip">${inst} installé${inst > 1 ? 's' : ''}</span>` : ''}${c.heightU && c.mount === 'rack' ? `<span class="chip">${c.heightU} U</span>` : ''}</div>
       ${ou ? `<div class="rangement" data-tip="Rangé ici|${esc(ou)}">${ico('room')}<span>${esc(ou)}</span></div>` : ''}</div>`; };
-function renderMatGrid() {
-  const q = norm(Mat.q), list = Store.db.catalog.filter(c => (!Mat.cat || c.category === Mat.cat) && (!Mat.rang || (Mat.rang === 'aucun' ? nonRange(c.id) : stockOf(c.id).roomId === Mat.rang))
+/* Les modèles affichés : catégorie, filtre de gauche et recherche. La feuille de stock exporte cette même liste. */
+function listeAffichee() {
+  const q = norm(Mat.q);
+  return Store.db.catalog.filter(c => (!Mat.cat || c.category === Mat.cat) && (!Mat.rang || (Mat.rang === 'aucun' ? nonRange(c.id) : Mat.rang === 'bas' ? stockBas(c.id) : stockOf(c.id).roomId === Mat.rang))
     && (!q || norm(`${c.brand} ${c.model} ${c.ref} ${CATEGORIES[c.category].label} ${rangementDe(c.id)}`).includes(q)));
+}
+function renderMatGrid() {
+  const list = listeAffichee();
   $('#mat-count').textContent = plural(list.length, 'modèle');
   // Dans une pièce : les modèles se regroupent par repère, comme sur les étagères
   const groupes = new Map();
-  if (Mat.rang && Mat.rang !== 'aucun') for (const c of list) { const k = stockOf(c.id).location || ''; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(c); }
+  if (Mat.rang && !['aucun', 'bas'].includes(Mat.rang)) for (const c of list) { const k = stockOf(c.id).location || ''; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(c); }
   const parRepere = [...groupes].sort((a, b) => (!a[0]) - (!b[0]) || a[0].localeCompare(b[0], 'fr', { numeric: true, sensitivity: 'base' }));
   $('#mat-grid').innerHTML = (parRepere.length ? parRepere.map(([k, l]) => `<div class="mat-groupe">${ico('box')}<b>${esc(k || 'Sans repère')}</b><small>${plural(l.length, 'modèle')}</small></div>${l.map(carte).join('')}`).join('') : list.map(carte).join(''))
     || `<div class="empty">${Mat.rang === 'aucun' ? 'Tout le stock est rangé.' : 'Aucun modèle'}</div>`;
@@ -83,17 +92,25 @@ function renderMatInfo() {
   host.innerHTML = dHead(cc.icon, c.model, `${esc(c.brand)} · ${cc.one} · réf. ${esc(c.ref)}`) +
     sec('', `<div class="btns">${consumable ? `<button class="btn sm pri" data-act="stock-out" data-id="${c.id}" ${s.available ? '' : 'disabled'}>${ico('out')}Sortie de stock</button>` : `<button class="btn sm pri" data-act="install" data-cat="${c.id}" ${s.available ? '' : 'disabled'} data-tip="Installer|${s.available ? 'Choisir l\'emplacement dans la Cartographie' : 'Stock épuisé'}">${ico('plus')}Installer</button>`}
       <button class="btn sm" data-act="model-edit" data-id="${c.id}">${ico('edit')}Modifier</button><button class="btn sm danger" data-act="model-del" data-id="${c.id}">${ico('trash')}Supprimer</button></div>`) +
-    sec('Stock', `<div class="fld"><label>Disponible</label><div class="row"><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="-1" ${s.available ? '' : 'disabled'}>${ico('minus')}</button><b style="min-width:34px;text-align:center;font-size:15px">${s.available}</b><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="1">${ico('plus')}</button>${s.threshold > 0 && s.available <= s.threshold ? `<span class="st"><span style="color:${COL.warn};display:flex">${ico('alert')}</span>Stock bas</span>` : ''}</div>
+    sec('Stock', `<div class="fld"><label>Disponible</label><div class="row"><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="-1" data-tip="Retirer une unité du stock" ${s.available ? '' : 'disabled'}>${ico('minus')}</button><b style="min-width:34px;text-align:center;font-size:15px">${s.available}</b><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="1" data-tip="Ajouter une unité au stock">${ico('plus')}</button>${s.threshold > 0 && s.available <= s.threshold ? `<span class="st"><span style="color:${COL.warn};display:flex">${ico('alert')}</span>Stock bas</span>` : ''}</div>
       <label>Installé</label><div class="ro"><b>${installedCount(c.id)}</b></div>
       <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}">
       ${champsRangement(c, s)}</div>`) +
     sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
       c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],
       ...Object.entries(c.specs || {}).map(([k, v]) => [esc(k), esc(v)])]) + (c.description ? `<p class="muted" style="margin:10px 0 0">${esc(c.description)}</p>` : '')) +
-    (inst.length ? sec(`Installés (${inst.length})`, inst.slice(0, 12).map(x => li(x.id, x.hostname || x.name, esc(locLabel(x.id, { short: true })))).join('') + (inst.length > 12 ? `<div class="dim" style="padding:4px 7px">… et ${inst.length - 12} autres (voir l'Inventaire)</div>` : '')) : '');
+    (inst.length ? sec(`Installés (${inst.length})`, inst.slice(0, 12).map(x => li(x.id, x.hostname || x.name, esc(locLabel(x.id, { short: true })))).join('') + (inst.length > 12 ? `<div class="dim" style="padding:4px 7px">… et ${inst.length - 12} autres</div>` : '')
+      + `<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="mat-vers-inv" data-id="${c.id}" data-tip="Voir dans l'Inventaire|La liste des équipements de ce modèle, avec leurs filtres et leurs exports">${ico('list')}Voir dans l'Inventaire</button></div>`) : '');
 }
 Inputs['mat-q'] = el => { Mat.q = el.value; renderMatGrid(); };
 Actions['mat-cat'] = el => { Mat.cat = el.dataset.c; Views.mat.render(); };
+/* Feuille de stock : une ligne par modèle affiché. Chaque valeur passe par csvCell (un tableur ne doit pas l'exécuter comme une formule). */
+Actions['mat-csv'] = () => {
+  const lignes = listeAffichee().map(c => { const s = stockOf(c.id), p = pieceDe(s);
+    return [CATEGORIES[c.category].one, c.brand, c.model, c.ref, s.available, c.mount === 'none' ? '' : installedCount(c.id), s.threshold, p ? locLabel(p.id) : '', s.location]; });
+  download(`netcarto-stock-${today()}.csv`, '\uFEFF' + ['categorie;marque;modele;reference;en_stock;installes;seuil;piece;repere', ...lignes.map(l => l.map(csvCell).join(';'))].join('\r\n'), 'text/csv');
+  toast(`${plural(lignes.length, 'modèle')} exporté(s) en CSV`);
+};
 Actions['mat-rang'] = el => { Mat.rang = Mat.rang === el.dataset.r ? '' : el.dataset.r; Views.mat.render(); };
 Changes['stock-piece'] = el => ranger(el.dataset.id, { roomId: el.value || null });
 Changes['stock-repere'] = el => ranger(el.dataset.id, { location: el.value });

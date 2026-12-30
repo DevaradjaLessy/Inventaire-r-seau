@@ -54,7 +54,7 @@ function openModelForm(c) {
       <label class="f"><span>Budget PoE (W)</span><input type="number" name="poeBudgetW" min="0" value="${v.poeBudgetW || 0}"></label>
       <label class="f"><span>Consommation PoE (W)</span><input type="number" name="poeDrawW" min="0" value="${v.poeDrawW || 0}"></label>
       <label class="f"><span>Firmware</span><input type="text" name="firmware" value="${esc(v.firmware)}"></label>
-      <label class="f"><span>Couleur de façade</span><input type="color" name="color" value="${esc(v.visual?.color || '#2a3038')}" style="height:30px;width:100%;padding:2px;background:#0c1219;border:1px solid var(--line2);border-radius:6px"></label>
+      <label class="f"><span>Couleur de façade</span><input type="color" class="champ-couleur" name="color" value="${esc(v.visual?.color || '#2a3038')}"></label>
       <label class="f full"><span>Photo de façade (image intégrée « data:image/… », facultatif — remplace la façade générée)</span><input type="text" name="frontImage" value="${esc(v.visual?.frontImage || '')}" placeholder="data:image/png;base64,…"></label>
       <label class="f full"><span>Description</span><input type="text" name="description" value="${esc(v.description)}"></label>
       ${edit ? '' : `<label class="f"><span>Stock initial</span><input type="number" name="available" min="0" value="${st.available}"></label><label class="f"><span>Seuil d'alerte</span><input type="number" name="threshold" min="0" value="${st.threshold}"></label>`}

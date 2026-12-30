@@ -11,7 +11,8 @@ import { goto } from './carto/carto.js';
 import { opt } from './carto/fiches.js';
 import { Mat } from './materiel/catalogue.js';
 
-const Inv = { q: '', group: '', type: '', bld: '', status: '', brand: '', sort: 'hostname', dir: 1, page: 0, built: false, PAGE: 100, filtres: false };
+/* model : filtre sur un modèle du catalogue, posé depuis l'onglet Matériel (« Voir dans l'Inventaire ») */
+const Inv = { q: '', group: '', type: '', bld: '', status: '', brand: '', model: '', sort: 'hostname', dir: 1, page: 0, built: false, PAGE: 100, filtres: false };
 /* Colonnes, dans l'ordre d'affichage : le statut suit le nom, pour rester visible dans une fenêtre étroite.
    Chaque colonne porte la classe « c-<clé> » : css/style.css fixe sa largeur et retire les moins utiles quand la place manque. */
 const INV_COLS = [
@@ -19,14 +20,14 @@ const INV_COLS = [
   ['ip', 'Adresse IP'], ['serial', 'N° de série'], ['firmware', 'Firmware'], ['installDate', 'Installé le'],
 ];
 /* Nombre de filtres actifs, affiché sur le bouton « Filtres » du téléphone */
-const invNbFiltres = () => [Inv.group, Inv.type, Inv.bld, Inv.status, Inv.brand].filter(Boolean).length;
+const invNbFiltres = () => [Inv.group, Inv.type, Inv.bld, Inv.status, Inv.brand, Inv.model].filter(Boolean).length;
 /* Lignes de l'inventaire : équipements et baies */
 function invRows() {
   return Cache.get('inv', () => {
     const row = (e, kind) => {
       const c = catOf(e), l = locOf(e.id);
       // Sans emplacement : un équipement qui n'est ni dans une baie ni dans une pièce (un équipement hors service n'en a plus : il n'est pas compté)
-      return { id: e.id, kind, cat: c.category, type: CATEGORIES[c.category].one, hostname: e.hostname || e.name, brand: c.brand, model: c.model, loc: locLabel(e.id), bld: l.building?.id || '', sansLieu: kind === 'device' && !l.room && e.status !== 'retired',
+      return { id: e.id, kind, catId: c.id, cat: c.category, type: CATEGORIES[c.category].one, hostname: e.hostname || e.name, brand: c.brand, model: c.model, loc: locLabel(e.id), bld: l.building?.id || '', sansLieu: kind === 'device' && !l.room && e.status !== 'retired',
         serial: e.serial || '', ip: e.ip || '', mac: e.mac || '', firmware: e.firmware || '', installDate: e.installDate || '', status: e.status,
         text: norm([e.hostname || e.name, c.brand, c.model, c.ref, locLabel(e.id), e.serial, e.ip, e.mac, e.firmware, CATEGORIES[c.category].one, DEVICE_STATUS[e.status].label, e.notes].join(' ')) };
     };
@@ -42,7 +43,7 @@ const INV_GROUPS = {
 };
 function invFiltered() {
   const q = norm(Inv.q.trim()), grp = INV_GROUPS[Inv.group];
-  const rows = invRows().filter(r => (!grp || grp.test(r)) && (!Inv.type || r.cat === Inv.type) && (!Inv.bld || r.bld === Inv.bld) && (!Inv.status || r.status === Inv.status) && (!Inv.brand || r.brand === Inv.brand) && (!q || r.text.includes(q)));
+  const rows = invRows().filter(r => (!grp || grp.test(r)) && (!Inv.type || r.cat === Inv.type) && (!Inv.bld || r.bld === Inv.bld) && (!Inv.status || r.status === Inv.status) && (!Inv.brand || r.brand === Inv.brand) && (!Inv.model || r.catId === Inv.model) && (!q || r.text.includes(q)));
   const k = Inv.sort, vide = r => k !== 'status' && !r[k], val = r => k === 'ip' ? ipKey(r.ip) : k === 'status' ? DEVICE_STATUS[r.status].label : String(r[k]);
   // Une valeur absente (équipement sans adresse, sans numéro de série…) va en fin de liste, quel que soit le sens du tri
   return rows.sort((a, b) => (vide(a) - vide(b)) || (vide(a) ? 0 : val(a).localeCompare(val(b), 'fr', { numeric: true }) * Inv.dir) || a.hostname.localeCompare(b.hostname));
@@ -50,9 +51,10 @@ function invFiltered() {
 /* Compteurs de la vue d'ensemble. Un clic applique le filtre correspondant. */
 function renderInvKpi() {
   const all = invRows(), n = f => all.filter(f).length;
-  const noFilter = !Inv.group && !Inv.type && !Inv.status;
+  const noFilter = !Inv.group && !Inv.type && !Inv.status && !Inv.model;
   const cards = [
-    { label: 'Équipements', v: all.length, tip: 'Tous les équipements et baies de l\'inventaire', set: {}, on: noFilter },
+    // Le mot « Équipements » ne compte pas les baies, ici comme au tableau de bord : cette tuile-ci réunit les deux, et le dit
+    { label: 'Tout l\'inventaire', v: all.length, tip: `${plural(Store.db.devices.length, 'équipement')} et ${plural(Store.db.racks.length, 'baie')}`, set: {}, on: noFilter },
     { label: 'Équipements réseau', v: n(INV_GROUPS.net.test), tip: 'Switchs, routeurs et pare-feu', set: { group: 'net' }, on: Inv.group === 'net' },
     { label: 'Switchs', v: n(r => r.cat === 'switch'), set: { type: 'switch' }, on: Inv.type === 'switch' },
     { label: 'Bornes Wi-Fi', v: n(r => r.cat === 'ap'), set: { type: 'ap' }, on: Inv.type === 'ap' },
@@ -89,6 +91,7 @@ Views.inv = {
       ${sel('bld', 'Bâtiment', d.buildings.map(b => opt(b.id, batLabel(b), Inv.bld)).join(''))}
       ${sel('status', 'Statut', Object.entries(DEVICE_STATUS).map(([k, v]) => opt(k, v.label, Inv.status)).join(''))}
       ${sel('brand', 'Marque', brands.map(b => opt(b, b, Inv.brand)).join(''))}
+      ${Inv.model && Store.idx.cat.has(Inv.model) ? `<button class="btn sm filtre-actif" data-act="inv-sans-modele" data-tip="Filtre : ce modèle seulement|Clic : retirer ce filtre">Modèle : ${esc(Store.idx.cat.get(Inv.model).model)}${ico('x')}</button>` : ''}
       <button class="btn ghost f" data-act="inv-reset" data-tip="Effacer tous les filtres">${ico('x')}<span class="lb">Effacer</span></button>
       <span class="grow"></span><span id="inv-pager" class="row"></span>`;
     renderInvTable();
@@ -104,6 +107,10 @@ function renderInvTable() {
   const nf = $('#inv-nf'); if (nf) nf.textContent = invNbFiltres() ? ` · ${invNbFiltres()}` : '';
   // Un texte trop long pour sa colonne est coupé (classe « tronc ») ; la bulle de la cellule le donne en entier
   const coupe = (cle, titre, texte, cls = '') => `<td class="c-${cle} ${cls}" data-tip="${titre}|${esc(texte) || '—'}"><span class="tronc">${esc(texte) || '—'}</span></td>`;
+  // Aucun équipement du tout : l'écran le dit et propose de commencer, au lieu de parler de filtres
+  const vide = invRows().length ? '<div class="empty">Aucun équipement ne correspond aux filtres.</div>'
+    : `<div class="empty inv-vide"><b>L'inventaire est vide.</b><span>Ajoutez un premier équipement, ou importez une liste depuis un fichier.</span>
+        <span class="btns"><button class="btn sm pri" data-act="inv-ajouter">${ico('plus')}Ajouter un équipement</button><button class="btn sm" data-act="csv-import">${ico('upload')}Importer</button></span></div>`;
   $('#inv-table').innerHTML = rows.length ? `<table class="it"><thead><tr>${INV_COLS.map(([k, l]) => `<th data-act="inv-sort" data-k="${k}" class="c-${k} ${Inv.sort === k ? 'on' : ''}">${l}<span class="so">${Inv.sort === k ? (Inv.dir > 0 ? '▲' : '▼') : '↕'}</span></th>`).join('')}<th class="c-acts"></th></tr></thead><tbody>
     ${page.map(r => `<tr tabindex="0" data-act="inv-go" data-id="${r.id}" data-tip="${esc(r.hostname)}|Clic : ouvrir dans la Cartographie">
       ${coupe('type', 'Type', r.type, 'muted')}
@@ -111,23 +118,26 @@ function renderInvTable() {
       <td class="c-status"><span class="st2"><i style="background:${DEVICE_STATUS[r.status].color}"></i>${DEVICE_STATUS[r.status].label}</span></td>
       ${coupe('brand', 'Marque', r.brand)}${coupe('model', 'Modèle', r.model)}${coupe('loc', 'Emplacement', r.sansLieu ? 'Sans emplacement' : r.loc, r.sansLieu ? 'a-completer' : 'muted')}
       <td class="c-ip mono">${esc(r.ip) || '—'}</td>${coupe('serial', 'N° de série', r.serial, 'mono')}${coupe('firmware', 'Firmware', r.firmware)}<td class="c-installDate">${fmtDate(r.installDate)}</td>
-      <td class="c-acts"><div class="acts"><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-edit' : 'dev-edit'}" data-id="${r.id}" data-tip="Modifier">${ico('edit')}</button><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-del' : r.status === 'retired' ? 'dev-restock' : 'dev-remove'}" data-id="${r.id}" data-tip="${r.status === 'retired' ? 'Remettre en stock' : 'Retirer'}">${ico(r.status === 'retired' ? 'box' : 'out')}</button></div></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun équipement ne correspond aux filtres.</div>';
+      <td class="c-acts"><div class="acts"><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-edit' : 'dev-edit'}" data-id="${r.id}" data-tip="Modifier">${ico('edit')}</button><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-del' : r.status === 'retired' ? 'dev-restock' : 'dev-remove'}" data-id="${r.id}" data-tip="${r.status === 'retired' ? 'Remettre en stock' : 'Retirer'}">${ico(r.status === 'retired' ? 'box' : 'out')}</button></div></td></tr>`).join('')}</tbody></table>` : vide;
   // Autres résultats de la recherche : prises, ports, pièces
   const other = Inv.q.trim().length >= 2 ? search(Inv.q, 8).filter(g => !['Équipements', 'Baies', 'Catalogue'].includes(g.name)) : [];
   $('#inv-other').innerHTML = other.length ? `<div class="inv-other"><span class="sec-t">Autres résultats</span>${other.map(g => `<span class="muted">${g.name} (${g.total}) :</span>${g.items.map(i => `<span class="chip" style="cursor:pointer" data-act="go" data-id="${i.id}" data-tip="${esc(i.label)}|${esc(i.sub)}">${ico(i.icon)}${esc(i.label)}</span>`).join('')}`).join('')}</div>` : '';
 }
-Actions['inv-kpi'] = el => { Object.assign(Inv, { group: '', type: '', status: '', page: 0 }, JSON.parse(el.dataset.set)); Views.inv.render(); };
+Actions['inv-kpi'] = el => { Object.assign(Inv, { group: '', type: '', status: '', model: '', page: 0 }, JSON.parse(el.dataset.set)); Views.inv.render(); };
 Inputs['inv-q'] = el => { Inv.q = el.value; Inv.page = 0; renderInvTable(); };
 Changes['inv-f'] = el => { Inv[el.dataset.f] = el.value; if (el.dataset.f !== 'bld' && el.dataset.f !== 'brand') Inv.group = ''; Inv.page = 0; renderInvTable(); };
-Actions['inv-reset'] = () => { Object.assign(Inv, { q: '', group: '', type: '', bld: '', status: '', brand: '', page: 0 }); Views.inv.render(); };
+Actions['inv-reset'] = () => { Object.assign(Inv, { q: '', group: '', type: '', bld: '', status: '', brand: '', model: '', page: 0 }); Views.inv.render(); };
 Actions['inv-sort'] = el => { const k = el.dataset.k; if (Inv.sort === k) Inv.dir = -Inv.dir; else { Inv.sort = k; Inv.dir = 1; } renderInvTable(); };
 /* Téléphone : les titres de colonnes ne sont pas affichés, le tri se choisit dans une liste ; les filtres se déplient à la demande */
 Changes['inv-tri'] = el => { Inv.sort = el.value; Inv.dir = 1; renderInvTable(); };
 Actions['inv-filtres'] = () => { Inv.filtres = !Inv.filtres; Views.inv.render(); };
 Actions['inv-page'] = el => { Inv.page += +el.dataset.d; renderInvTable(); $('#inv-table').scrollTop = 0; };
 Actions['inv-go'] = el => goto(el.dataset.id);
+/* Depuis la fiche d'un modèle, dans l'onglet Matériel : la liste de ses équipements */
+Actions['mat-vers-inv'] = el => { Object.assign(Inv, { q: '', group: '', type: '', bld: '', status: '', brand: '', model: el.dataset.id, page: 0 }); UI.dirty.add('inv'); showTab('inv'); };
+Actions['inv-sans-modele'] = () => { Inv.model = ''; Inv.page = 0; Views.inv.render(); };
 /* Depuis une alerte du tableau de bord : la liste des équipements sans emplacement */
-Actions['inv-sans-lieu'] = () => { Object.assign(Inv, { q: '', group: 'sanslieu', type: '', bld: '', status: '', brand: '', page: 0 }); UI.dirty.add('inv'); showTab('inv'); };
+Actions['inv-sans-lieu'] = () => { Object.assign(Inv, { q: '', group: 'sanslieu', type: '', bld: '', status: '', brand: '', model: '', page: 0 }); UI.dirty.add('inv'); showTab('inv'); };
 /* Ouvre un objet quelconque : Cartographie, ou onglet Matériel pour un modèle du catalogue */
 Actions.go = el => { const id = el.dataset.id; if (typeOf(id) === 'catalog') { Mat.sel = id; Mat.cat = ''; Mat.rang = ''; UI.dirty.add('mat'); showTab('mat'); } else goto(id); };
 const invExportRows = () => invFiltered().map(r => ({ type: r.type, nom: r.hostname, marque: r.brand, modele: r.model, emplacement: r.loc, numero_serie: r.serial, ip: r.ip, mac: r.mac, firmware: r.firmware, date_installation: r.installDate, statut: DEVICE_STATUS[r.status].label }));

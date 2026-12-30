@@ -108,27 +108,39 @@ function moveDevice(id, o, opt = {}) {
   }, id);
 }
 /* Retire un équipement : mode « stock » (retour en stock) ou « retire » (hors service, reste à l'inventaire) */
+/* Retire un équipement. Trois sorties :
+   - « stock »  : la fiche est supprimée, le stock du modèle augmente de 1 ;
+   - « retire » : la fiche reste, avec le statut « Hors service » ; elle libère son nom, son adresse et sa place,
+                  exactement comme lors d'un remplacement (services/remplacement.js) — sans quoi le matériel qui lui succède ne pourrait les reprendre ;
+   - « rebut »  : la fiche est supprimée et le stock ne change pas (matériel détruit, vendu, rendu).
+   Quand la fiche disparaît, le journal garde le modèle et le numéro de série. */
 function removeDevice(id, mode) {
-  const dev = byId(id), cat = catOf(dev), was = locLabel(id);
-  Store.commit('remove', `Retrait de ${dev.hostname} (${mode === 'stock' ? 'retour en stock' : 'hors service'})`, db => {
+  const dev = byId(id), cat = catOf(dev), was = locLabel(id), nom = dev.hostname;
+  const trace = `${cat.brand} ${cat.model}${dev.serial ? `, n° de série ${dev.serial}` : ''}`;
+  const texte = mode === 'stock' ? `Retrait de ${nom} (retour en stock) — ${trace}` : mode === 'rebut' ? `Suppression de ${nom} de l'inventaire, sans retour en stock — ${trace}` : `Retrait de ${nom} (hors service)`;
+  Store.commit('remove', texte, db => {
     const pids = new Set(portsOf(id).map(p => p.id));
     // Les ports reliés à l'équipement retiré retombent
     for (const p of portsOf(id)) { const far = p.role !== 'pp' ? farEnd(p.id) : null; if (far && far.status === 'up') { far.status = 'down'; far.poe.watts = 0; } }
     db.cables = db.cables.filter(c => !pids.has(c.a) && !pids.has(c.b));
-    if (mode === 'stock') {
+    if (mode === 'stock' || mode === 'rebut') {
       db.ports = db.ports.filter(p => !pids.has(p.id));
       retirer(db.devices, dev);
-      const s = db.stock.find(x => x.catalogId === cat.id); if (s) s.available++; else db.stock.push({ catalogId: cat.id, available: 1, threshold: 0, location: '', roomId: null });
+      if (mode === 'stock') rendreAuStock(db, cat.id);
     } else {
-      Object.assign(dev, { status: 'retired', rackId: null, u: null, roomId: null, x: null, y: null, notes: `${dev.notes ? dev.notes + ' — ' : ''}Retiré le ${fmtDate(today())}. Ancien emplacement : ${was}` });
+      let libre = `${nom}-ANCIEN`; for (let i = 2; db.devices.some(d => d.hostname === libre); i++) libre = `${nom}-ANCIEN-${i}`;
+      const avant = [`Ancien nom : ${nom}`, dev.ip ? `ancienne adresse : ${dev.ip}` : '', dev.rackId || dev.roomId ? `ancien emplacement : ${was}` : ''].filter(Boolean).join(' ; ');
+      Object.assign(dev, { status: 'retired', hostname: libre, ip: '', rackId: null, u: null, roomId: null, x: null, y: null, notes: `${dev.notes ? dev.notes + ' — ' : ''}Retiré le ${fmtDate(today())}. ${avant}.` });
       for (const p of portsOf(id)) { if (p.role !== 'pp') p.status = 'down'; p.poe.watts = 0; }
     }
   });
 }
+/* Rend une unité au stock d'un modèle ; la ligne de stock est créée si elle n'existe pas */
+function rendreAuStock(db, catId) { const s = db.stock.find(x => x.catalogId === catId); if (s) s.available++; else db.stock.push({ catalogId: catId, available: 1, threshold: 0, location: '', roomId: null }); }
 function removeRack(id) {
   const rack = byId(id);
   if ((Store.idx.devByRack.get(id) || []).length) throw new Error('La baie contient encore des équipements : retirez-les d\'abord.');
-  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { retirer(db.racks, rack); const s = db.stock.find(x => x.catalogId === rack.catalogId); if (s) s.available++; });
+  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { retirer(db.racks, rack); rendreAuStock(db, rack.catalogId); });
 }
 /* Mouvement de stock : entrée (qty > 0) ou sortie (qty < 0) */
 function stockMove(catId, qty, reason = '') {

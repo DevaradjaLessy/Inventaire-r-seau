@@ -148,12 +148,19 @@ Actions['dev-remove'] = el => {
   Modal.open({ title: `Retirer ${esc(d.hostname)}`, ok: 'Retirer', okClass: 'danger',
     body: `<p style="margin:0 0 12px">${n ? `${plural(n, 'câble')} branché${n > 1 ? 's' : ''} sur cet équipement ${n > 1 ? 'seront débranchés' : 'sera débranché'}.` : 'Aucun câble n\'est branché sur cet équipement.'}</p>
       <label class="row" style="margin-bottom:8px"><input type="radio" name="mode" value="stock" checked> <span><b>Retour en stock</b> — l'équipement quitte l'inventaire, le stock augmente de 1</span></label>
-      <label class="row"><input type="radio" name="mode" value="retire"> <span><b>Hors service</b> — l'équipement reste à l'inventaire avec le statut « Hors service »</span></label>`,
+      <label class="row" style="margin-bottom:8px"><input type="radio" name="mode" value="retire"> <span><b>Hors service</b> — l'équipement reste à l'inventaire avec le statut « Hors service » ; son nom et son adresse sont libérés pour son remplaçant</span></label>
+      <label class="row"><input type="radio" name="mode" value="rebut"> <span><b>Supprimer de l'inventaire</b> — matériel détruit, vendu ou rendu : la fiche est supprimée, le stock ne change pas</span></label>
+      <p class="muted" style="margin:12px 0 0">Si la fiche est supprimée, le journal garde le modèle et le numéro de série.</p>`,
     onOk() { const mode = $('#modal-root input[name=mode]:checked').value, l = locOf(d.id), back = l.rack?.id || l.room?.id; removeDevice(d.id, mode); toast('Équipement retiré', 'ok', undoAction); if (UI.tab === 'carto' && back) select(back, { keep: true }); return true; } });
 };
+/* Les deux sorties d'un équipement hors service : il repart au stock, ou il quitte le parc. La Cartographie revient d'elle-même au site quand la fiche affichée disparaît. */
 Actions['dev-restock'] = el => {
   const d = byId(el.dataset.id);
-  Modal.confirm(`Remettre ${esc(d.hostname)} en stock`, 'L\'équipement hors service quitte l\'inventaire et le stock du modèle augmente de 1.', () => { removeDevice(d.id, 'stock'); toast('Équipement remis en stock', 'ok', undoAction); return true; }, 'Remettre en stock');
+  Modal.confirm(`Remettre ${esc(d.hostname)} en stock`, 'L\'équipement hors service quitte l\'inventaire et le stock du modèle augmente de 1. Le journal garde son modèle et son numéro de série.', () => { removeDevice(d.id, 'stock'); toast('Équipement remis en stock', 'ok', undoAction); return true; }, 'Remettre en stock');
+};
+Actions['dev-rebut'] = el => {
+  const d = byId(el.dataset.id);
+  Modal.confirm(`Supprimer ${esc(d.hostname)} de l'inventaire`, 'Matériel détruit, vendu ou rendu : la fiche est supprimée et le stock ne change pas. Le journal garde son modèle et son numéro de série.', () => { removeDevice(d.id, 'rebut'); toast('Équipement supprimé de l\'inventaire', 'ok', undoAction); return true; }, 'Supprimer', 'danger');
 };
 Actions['rack-del'] = el => { const r = byId(el.dataset.id); Modal.confirm(`Retirer ${esc(r.name)}`, 'La baie doit être vide. Elle retourne en stock.', () => { const room = r.roomId; removeRack(r.id); toast('Baie retirée', 'ok', undoAction); if (UI.tab === 'carto') select(room, { view: 'plan' }); return true; }, 'Retirer', 'danger'); };
 

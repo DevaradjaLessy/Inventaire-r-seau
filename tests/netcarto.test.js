@@ -322,6 +322,111 @@ test('Matériel : installation, retrait hors service, glisser-déposer, nouveau 
   await page.fill('.modal [name=brand]', 'Netgear'); await page.fill('.modal [name=model]', 'M4300-28G'); await page.click('[data-act=model-grp-add]'); await page.click('[data-act=modal-ok]');
   assert.deepStrictEqual(await page.evaluate(() => { const c = NetCarto.Store.db.catalog.at(-1); return [c.id, c.mount, c.ports.length]; }), ['cat-netgear-m4300-28g', 'rack', 2]);
 });
+test('Hors service : l\'équipement libère son nom et son adresse, comme lors d\'un remplacement ; il se remet en stock ou se supprime de l\'inventaire sans fausser le stock ; le journal garde son numéro de série', async page => {
+  // Audit du 30 décembre (IM01, IM02, IM03, IM14) : le remplaçant d'un équipement hors service ne pouvait reprendre ni son nom ni son adresse ;
+  // une fiche hors service ne quittait l'inventaire qu'en ajoutant 1 au stock, même pour du matériel détruit.
+  const AP = 'cat-u6-pro';
+  const stock = () => page.evaluate(i => NetCarto.Store.db.stock.find(s => s.catalogId === i).available, AP);
+  const journal = () => page.evaluate(() => NetCarto.Store.db.history[0].text);
+  const [a, b] = await page.evaluate(i => NetCarto.Store.db.devices.filter(x => x.catalogId === i && x.ip && x.serial).slice(0, 2).map(x => ({ id: x.id, nom: x.hostname, ip: x.ip, serie: x.serial, piece: x.roomId })), AP);
+  const fiche = i => page.evaluate(k => { const x = NetCarto.Store.db.devices.find(v => v.id === k); return x ? { statut: x.status, nom: x.hostname, ip: x.ip, serie: x.serial, notes: x.notes } : null; }, i);
+  const retirer = async x => { await page.click('[data-tab=inv]'); await page.fill('#inv-q', x.nom); await page.waitForTimeout(150); await page.click('#inv-table tbody tr [data-act=dev-remove]'); await page.check('input[value=retire]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200); await page.fill('#inv-q', ''); };
+  const s0 = await stock();
+  // 1. Mise hors service : le nom et l'adresse sont libérés, et les notes disent ce qu'ils étaient
+  await retirer(a);
+  const hs = await fiche(a.id);
+  assert.deepStrictEqual([hs.statut, hs.nom, hs.ip, hs.serie], ['retired', `${a.nom}-ANCIEN`, '', a.serie]);
+  assert.ok(hs.notes.includes(a.ip) && hs.notes.includes(a.nom), `les notes gardent l'ancien nom et l'ancienne adresse : ${hs.notes}`);
+  assert.strictEqual(await stock(), s0, 'le stock ne bouge pas');
+  // 2. Le remplaçant prend le même nom et la même adresse, depuis l'Inventaire
+  await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]'); await page.selectOption('#inst-body select[name=modele]', AP);
+  const lieu = await page.evaluate(i => { const d = NetCarto.Store.db, r = d.rooms.find(x => x.id === i), f = d.floors.find(x => x.id === r.floorId); return { bat: f.buildingId, etage: f.id }; }, a.piece);
+  await page.selectOption('#inst-body select[name=bld]', lieu.bat); await page.selectOption('#inst-body select[name=floor]', lieu.etage); await page.selectOption('#inst-body select[name=room]', a.piece);
+  await page.fill('#inst-body [name=name]', a.nom); await page.fill('#inst-body [name=ip]', a.ip); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+  assert.deepStrictEqual(await page.evaluate(() => { const x = NetCarto.Store.db.devices.at(-1); return [x.hostname, x.ip, x.status]; }), [a.nom, a.ip, 'active'], 'le nom et l\'adresse sont repris');
+  // 3. La fiche hors service propose ses deux sorties ; « Supprimer de l'inventaire » ne touche pas au stock, et le journal garde le numéro de série
+  await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), a.id); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await page.locator('#detail .btns [data-act=dev-restock], #detail .btns [data-act=dev-rebut]').evaluateAll(l => l.map(e => e.innerText.trim())), ['Remettre en stock', 'Supprimer de l\'inventaire']);
+  await page.click('#detail [data-act=dev-rebut]'); assert.match(await page.locator('.modal').innerText(), /stock ne change pas/); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.strictEqual(await fiche(a.id), null, 'la fiche est supprimée'); assert.strictEqual(await stock(), s0, 'le stock ne change pas');
+  assert.ok((await journal()).includes(a.serie) && /^Suppression de .* sans retour en stock/.test(await journal()), await journal());
+  assert.strictEqual(await page.evaluate(i => NetCarto.Store.db.ports.filter(p => p.deviceId === i).length, a.id), 0, 'ses ports partent avec elle');
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(200); assert.strictEqual((await fiche(a.id)).statut, 'retired', 'l\'annulation remet la fiche');
+  // 4. « Remettre en stock », depuis la fiche : le stock augmente de 1, et le journal garde le numéro de série
+  await retirer(b); await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), b.id); await page.waitForTimeout(200);
+  await page.click('#detail [data-act=dev-restock]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.strictEqual(await fiche(b.id), null); assert.strictEqual(await stock(), s0 + 1);
+  assert.ok((await journal()).includes(b.serie), await journal());
+  // 5. Un retour en stock direct garde lui aussi le numéro de série dans le journal
+  const c = await page.evaluate(i => { const x = NetCarto.Store.db.devices.find(v => v.catalogId === i && v.serial && v.status === 'active'); return { id: x.id, nom: x.hostname, serie: x.serial }; }, AP);
+  await page.click('[data-tab=inv]'); await page.fill('#inv-q', c.nom); await page.waitForTimeout(150); await page.click('#inv-table tbody tr [data-act=dev-remove]'); await page.check('input[value=stock]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.ok((await journal()).includes(c.serie), await journal());
+});
+test('Inventaire et Matériel se renvoient l\'un à l\'autre : du modèle à ses équipements, de l\'équipement à son modèle ; mêmes nombres, mêmes mots ; stock bas, feuille de stock, recherche par le rangement', async page => {
+  // Audit du 30 décembre (IM04 à IM12, IM15)
+  const SW = 'cat-c9200l-48p-4x';
+  const textes = sel => page.locator(sel).evaluateAll(l => l.map(e => (e.innerText ?? e.textContent).replace(/\s+/g, ' ').trim()));
+  // 1. Les nombres portent le même nom partout : « Équipements » ne compte pas les baies, ni dans l'Inventaire ni au tableau de bord
+  const n = await page.evaluate(() => { const d = NetCarto.Store.db; return { equipements: d.devices.length, baies: d.racks.length }; });
+  await page.click('[data-tab=inv]');
+  const tuiles = await textes('.ikpi');
+  assert.strictEqual(tuiles[0], `Tout l'inventaire ${n.equipements + n.baies}`); assert.match(await page.locator('.ikpi').first().getAttribute('data-tip'), new RegExp(`${n.equipements} équipements et ${n.baies} baies`));
+  await page.click('[data-tab=dash]'); await page.waitForTimeout(200);
+  assert.match((await textes('.kpi, .dkpi, [data-c=equipements]')).join(' '), new RegExp(`Équipements ${n.equipements}.*actifs.*passifs.*${n.baies} baies`));
+  // 2. Du modèle à ses équipements : « Voir dans l'Inventaire » filtre la liste sur ce modèle, et le dit
+  await page.click('[data-tab=mat]'); await page.click(`.mcard[data-id=${SW}]`);
+  const installes = await page.evaluate(i => NetCarto.Store.db.devices.filter(x => x.catalogId === i && x.status !== 'retired').length, SW);
+  await page.click('#mat-info [data-act=mat-vers-inv]');
+  assert.ok(await page.locator('#tab-inv').isVisible());
+  assert.strictEqual(await page.locator('#inv-table tbody tr').count(), installes);
+  assert.match(await page.locator('#inv-bar [data-act=inv-sans-modele]').innerText(), /Catalyst 9200L-48P-4X/);
+  await page.click('#inv-bar [data-act=inv-sans-modele]'); assert.ok(await page.locator('#inv-table tbody tr').count() > installes, 'le filtre du modèle se retire');
+  // 3. De l'équipement à son modèle : la fiche y mène
+  const dev = await page.evaluate(i => NetCarto.Store.db.devices.find(x => x.catalogId === i).id, SW);
+  await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), dev); await page.waitForTimeout(200);
+  await page.click(`#detail [data-act=go][data-id=${SW}]`);
+  assert.ok(await page.locator('#tab-mat').isVisible()); assert.strictEqual(await page.locator('.mcard.on').getAttribute('data-id'), SW);
+  // 4. Les boutons + et − du stock ont un nom
+  assert.deepStrictEqual(await page.locator('#mat-info [data-act=stock-adj]').evaluateAll(l => l.map(b => b.getAttribute('aria-label'))), ['Retirer une unité du stock', 'Ajouter une unité au stock']);
+  // 5. « Stock bas » : la liste de gauche compte les modèles sous leur seuil, comme les alertes du tableau de bord, et les filtre
+  const bas = await page.evaluate(() => NetCarto.Store.db.stock.filter(s => s.threshold > 0 && s.available <= s.threshold).length);
+  assert.ok(bas >= 2); assert.ok((await textes('#mat-cats [data-act=mat-rang]')).includes(`Stock bas ${bas}`));
+  await page.click('#mat-cats [data-act=mat-rang][data-r=bas]'); assert.strictEqual(await page.locator('#mat-grid .mcard').count(), bas);
+  await page.click('#mat-cats [data-act=mat-rang][data-r=bas]');
+  // Un stock à zéro est dit « épuisé », pas « bas »
+  await page.click('[data-tab=dash]'); await page.waitForTimeout(200);
+  const alertes = (await textes('#tab-dash .al, #tab-dash .alert, #tab-dash [data-act=go]')).join(' | ');
+  assert.match(alertes, /Stock épuisé : /); assert.match(alertes, /Stock bas : /);
+  // 6. Feuille de stock : un fichier CSV, une ligne par modèle, avec le rangement
+  await page.click('[data-tab=mat]');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=mat-csv]')]);
+  const csv = fs.readFileSync(await dl.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+  assert.match(dl.suggestedFilename(), /^netcarto-stock-\d{4}-\d{2}-\d{2}\.csv$/);
+  assert.strictEqual(csv[0], 'categorie;marque;modele;reference;en_stock;installes;seuil;piece;repere');
+  assert.strictEqual(csv.length - 1, await page.evaluate(() => NetCarto.Store.db.catalog.length));
+  const ligne = csv.find(l => l.includes('"Catalyst 9200L-48P-4X"')); assert.match(ligne, /"Switch";"Cisco";"Catalyst 9200L-48P-4X";"[^"]*";"\d+";"\d+";"\d+";"[^"]*Local stock IT";"Armoire 1 › Étagère 1"/);
+  // 7. La recherche générale trouve un stock par son rangement
+  await page.fill('#gsearch', 'Bac à cordons'); await page.waitForSelector('#gsearch-res .it');
+  const res = (await textes('#gsearch-res .it')).join(' | ');
+  assert.match(res, /Cordon RJ45[^|]*en stock[^|]*Bac à cordons/);
+  await page.keyboard.press('Escape'); await page.fill('#gsearch', '');
+  // 8. Le champ de couleur d'un modèle suit le thème : aucun fond sombre écrit en dur
+  await page.click('[data-act=theme]'); await page.click('[data-tab=mat]'); await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
+  const fonds = await page.evaluate(() => [getComputedStyle(document.querySelector('.modal [name=color]')).backgroundColor, getComputedStyle(document.querySelector('.modal [name=brand]')).backgroundColor]);
+  assert.strictEqual(fonds[0], fonds[1], `le champ de couleur a le fond des autres champs (${fonds.join(' / ')})`);
+  await page.click('.modal [data-act=modal-close]'); await page.click('[data-act=theme]');
+});
+test('Inventaire vide : l\'écran le dit et propose d\'ajouter ou d\'importer, au lieu de parler de filtres', async page => {
+  await page.evaluate(async () => { const st = await import('/js/services/structure.js'); NetCarto.Store.replace(st.emptyBase(), 'Démarrage sur une base vide'); });
+  await page.click('[data-tab=inv]'); await page.waitForTimeout(150);
+  const vide = await page.locator('#inv-table').innerText();
+  assert.match(vide, /L'inventaire est vide/); assert.doesNotMatch(vide, /filtres/);
+  assert.strictEqual(await page.locator('#inv-table [data-act=inv-ajouter]').count(), 1); assert.strictEqual(await page.locator('#inv-table [data-act=csv-import]').count(), 1);
+  // Avec un filtre qui ne donne rien, sur une base qui a des équipements, le message parle bien des filtres
+  await page.evaluate(async () => { const d = await import('/js/demo.js'); NetCarto.Store.replace(d.buildDemo(), 'Démonstration'); });
+  await page.click('[data-tab=inv]'); await page.fill('#inv-q', 'zzzz-introuvable'); await page.waitForTimeout(150);
+  assert.match(await page.locator('#inv-table').innerText(), /Aucun équipement ne correspond/);
+});
 test('Catalogue : les catégories Imprimantes et Autres — un modèle s\'y crée, garde ses ports, se voit en 3D, s\'ajoute à l\'inventaire dans une pièce et s\'y affiche', async page => {
   const erreurs = []; page.on('pageerror', e => erreurs.push(e.message));
   await page.click('[data-tab=mat]');
