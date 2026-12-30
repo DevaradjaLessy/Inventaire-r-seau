@@ -47,10 +47,14 @@ const MODELES = {
 };
 const intitule = s => norm(s).replace(/[^a-z0-9]/g, '');
 const nombre = v => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
+/* Date du fichier, rendue au format AAAA-MM-JJ, ou null. Une date qui n'existe pas (31 février) est refusée ici, ligne par ligne :
+   acceptée à l'aperçu, elle faisait refuser tout l'import à l'enregistrement, lignes saines comprises. */
 function lireDate(v) {
-  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v); if (m) return v;
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return null;
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v), iso = m ? v : null;
+  if (!iso) { m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v); if (m) iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+  if (!iso) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : null;
 }
 /* Trouve une clé d'un dictionnaire { clé: libellé } à partir de la clé ou du libellé saisi */
 const parLibelle = (dico, v, lib = x => x) => Object.keys(dico).find(k => k === norm(v) || norm(lib(dico[k])) === norm(v));
@@ -69,6 +73,8 @@ function trouverPiece(c) {
 }
 function position(c, piece, err) {
   if (c.x === '' && c.y === '') return null;
+  // Une seule des deux valeurs : Number('') vaut 0, l'équipement serait posé sur le bord de l'étage
+  if (c.x === '' || c.y === '') { err.push('Position X et Y : donnez les deux, ou aucune'); return null; }
   const x = nombre(c.x), y = nombre(c.y);
   if (Number.isNaN(x) || Number.isNaN(y)) { err.push('Position X et Y : deux nombres attendus (en mètres)'); return null; }
   if (!(x >= piece.x && x <= piece.x + piece.w && y >= piece.y && y <= piece.y + piece.h)) { err.push(`Position hors de la pièce ${piece.name} (X de ${piece.x} à ${piece.x + piece.w}, Y de ${piece.y} à ${piece.y + piece.h})`); return null; }
@@ -86,7 +92,8 @@ function unique(champ, valeur, ctx, n, err) {
 /* --- Analyse d'une ligne d'équipement --- */
 function ligneEquipement(c, n, ctx) {
   const err = [], d = { hostname: c.nom, ip: c.ip, serial: c.serie, firmware: c.firmware || undefined, notes: c.notes };
-  if (!c.nom) err.push('Nom obligatoire'); else unique('hostname', c.nom, ctx, n, err);
+  // Un nom démesuré passait l'aperçu, puis le serveur refusait tout l'import, lignes saines comprises
+  if (!c.nom) err.push('Nom obligatoire'); else if (c.nom.length > 100) err.push('Nom trop long (100 caractères au plus)'); else unique('hostname', c.nom, ctx, n, err);
   const m = cle(c.modele), cat = m && Store.db.catalog.find(k => [k.model, `${k.brand} ${k.model}`, k.ref, k.id].some(v => cle(v) === m));
   if (!c.modele) err.push('Modèle obligatoire');
   else if (!cat) err.push(`Modèle introuvable dans le catalogue : ${c.modele}`);

@@ -54,7 +54,7 @@ function openInstall(o, memo = null) {
       }
       const horsStock = I.ajout && !I.duStock;
       const id = installFromStock(c.id, { ...place, name: I.name, ip: I.ip, serial: I.serial, outletId: I.ou === 'piece' ? I.outlet || null : null, usage: I.usage, horsStock });
-      if (I.ajout) { toast(`${esc(labelDe(id))} ajouté à l'inventaire${I.ou === 'aucun' ? ', sans emplacement' : ''}${horsStock ? '' : ' : le stock a été décrémenté'}`, 'ok', undoAction); return true; }   // on reste dans l'Inventaire
+      if (I.ajout) { toast(`${labelDe(id)} ajouté à l'inventaire${I.ou === 'aucun' ? ', sans emplacement' : ''}${horsStock ? '' : ' : le stock a été décrémenté'}`, 'ok', undoAction); return true; }   // on reste dans l'Inventaire
       toast('Équipement installé : le stock a été décrémenté', 'ok', undoAction);
       select(id);
       return true;

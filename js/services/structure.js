@@ -73,7 +73,8 @@ function updateStructure(id, v) {
   if (t === 'room') {
     Object.assign(n, { name: txt(v.name, 'Le nom'), type: v.type || e.type, x: num(v.x, 'X', 0, 1000), y: num(v.y, 'Y', 0, 1000), w: num(v.w, 'La largeur', 1, 1000), h: num(v.h, 'La profondeur', 1, 1000) });
     checkRoom(byId(e.floorId), n, id);
-    const I = Store.idx, inside = o => o.x >= n.x && o.x <= n.x + n.w && o.y >= n.y && o.y <= n.y + n.h;
+    // Un équipement rattaché à la pièce sans position précise ne peut pas se retrouver dehors
+    const I = Store.idx, inside = o => !Number.isFinite(o.x) || !Number.isFinite(o.y) || (o.x >= n.x && o.x <= n.x + n.w && o.y >= n.y && o.y <= n.y + n.h);
     const lost = [...(I.racksByRoom.get(id) || []), ...(I.devByRoom.get(id) || []), ...(I.outByRoom.get(id) || [])].find(o => !inside(o));
     if (lost) throw new Error(`${labelOf(lost.id)} se retrouverait hors de la pièce : déplacez-le d'abord.`);
   }

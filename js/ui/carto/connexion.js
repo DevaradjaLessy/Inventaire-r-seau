@@ -4,7 +4,7 @@ import { $, esc, typeOf } from '../../utils.js';
 import { retirer, Store } from '../../store.js';
 import { byId, cablesOf, labelOf, locLabel, locOf, portsOf } from '../../services/requetes.js';
 import { isPassiveNode, otherEnd } from '../../services/cablage.js';
-import { connect, connectCheck, disconnect, mediaOf } from '../../services/connexion.js';
+import { connect, connectCheck, disconnect, mediaOf, removeOutlet } from '../../services/connexion.js';
 import { Actions, Changes, Modal, toast, undoAction } from '../socle.js';
 import { select } from './carto.js';
 import { opt } from './fiches.js';
@@ -68,7 +68,7 @@ Actions.disconnect = el => {
 Actions['outlet-del'] = el => {
   const o = byId(el.dataset.id);
   Modal.confirm('Supprimer la prise', `Supprimer la prise <b>${esc(o.label)}</b> et ses câbles ?`, () => {
-    Store.commit('remove', `Suppression de la prise ${o.label}`, db => { db.cables = db.cables.filter(c => c.a !== o.id && c.b !== o.id); retirer(db.outlets, o); });
+    removeOutlet(o.id);
     select(o.roomId, { keep: true }); toast('Prise supprimée', 'ok', undoAction); return true;
   }, 'Supprimer', 'danger');
 };

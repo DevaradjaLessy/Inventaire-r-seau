@@ -46,4 +46,16 @@ function disconnect(cableId) {
   }, cab.a);
 }
 
-export { canAccept, connect, connectCheck, disconnect, mediaOf };
+/* Supprime une prise murale et ses câbles. Les deux ports actifs qu'elle reliait retombent, comme après un débranchement :
+   sans cela, le port du switch restait « actif » et son PoE restait compté (relecture du 30 décembre 2026, D7). */
+function removeOutlet(outletId) {
+  const o = byId(outletId);
+  if (!o) return;
+  const ends = segment(o.id).nodes.map(byId).filter(n => n && n.deviceId && n.role !== 'pp');
+  Store.commit('remove', `Suppression de la prise ${o.label}`, db => {
+    db.cables = db.cables.filter(c => c.a !== o.id && c.b !== o.id); retirer(db.outlets, o);
+    if (ends.length === 2) for (const p of ends) if (p.status === 'up') { p.status = 'down'; p.poe.watts = 0; }
+  });
+}
+
+export { canAccept, connect, connectCheck, disconnect, mediaOf, removeOutlet };

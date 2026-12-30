@@ -109,6 +109,8 @@ function toast(msg, kind = 'ok', action = null, fixe = false) {
   if (!fixe) setTimeout(() => el.remove(), action ? 7000 : 4200);
 }
 /* Exécute une action et affiche l'erreur éventuelle au lieu de planter */
+/* Le compte connecté ne peut-il que consulter ? Les champs de saisie sont alors rendus inactifs ; les boutons d'action sont cachés par la feuille de styles. */
+const lectureSeule = () => document.body.classList.contains('role-lecture');
 function run(fn) {
   try { return fn(); }
   catch (e) { console.warn(e); toast(e.message || 'Erreur inattendue', 'err'); return undefined; }
@@ -216,4 +218,4 @@ $('#file-import').addEventListener('change', async e => {
     }, 'Importer');
   } catch (err) { toast(`Import impossible : ${err.message}`, 'err'); }
 });
-export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, tactile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip };
+export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, tactile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip, lectureSeule };

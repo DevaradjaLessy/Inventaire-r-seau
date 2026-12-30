@@ -32,7 +32,8 @@ function planSvg(floor, mini) {
       if (h > 70) o.push(`<text class="rtype" x="${x + w / 2}" y="${y + h * 0.3 + fs * 1.25}" font-size="${(fs * 0.72).toFixed(1)}">${rt.label}</text>`);
     }
   }
-  const devs = rooms.flatMap(r => I.devByRoom.get(r.id) || []);
+  // Un équipement rattaché à une pièce sans position précise n'a pas de point sur le plan (il est dans la fiche de la pièce)
+  const devs = rooms.flatMap(r => I.devByRoom.get(r.id) || []).filter(d => Number.isFinite(d.x) && Number.isFinite(d.y));
   if (!mini && Carto.wifi) {
     o.push('<g clip-path="url(#fclip)" pointer-events="none">');
     for (const d of devs) if (catOf(d)?.category === 'ap' && d.status === 'active') o.push(`<circle cx="${d.x * K}" cy="${d.y * K}" r="${9 * K}" fill="url(#wifi)"/>`);

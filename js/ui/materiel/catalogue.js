@@ -9,7 +9,7 @@ import { bilanRangement, nonRange, pieceDe, piecesDeRangement, ranger, rangement
 import { openAdd } from '../carto/structure.js';
 import { placeLibre } from '../../services/structure.js';
 import { Viewer3D } from '../../3d/viewer.js';
-import { Actions, Changes, Inputs, isMobile, Modal, toast, undoAction, Views } from '../socle.js';
+import { Actions, Changes, Inputs, isMobile, lectureSeule, Modal, toast, undoAction, Views } from '../socle.js';
 import { Views3D } from '../carto/carto.js';
 import { dHead, kv, li, sec } from '../carto/fiches.js';
 
@@ -76,10 +76,10 @@ function renderMatGrid() {
 /* Champs « Rangé dans » et « Repère » de la fiche d'un modèle */
 function champsRangement(c, s) {
   const p = piecesDeRangement(), piece = pieceDe(s), opt = x => `<option value="${x.id}" ${piece?.id === x.id ? 'selected' : ''}>${esc(x.chemin)}</option>`;
-  return `<label>Rangé dans</label><div class="rangement-choix"><select data-chg="stock-piece" data-id="${c.id}" ${p.stockage.length + p.autres.length ? '' : 'disabled'}><option value="">${p.stockage.length + p.autres.length ? '— Non rangé —' : 'Aucune pièce sur la carte'}</option>
+  return `<label>Rangé dans</label><div class="rangement-choix"><select data-chg="stock-piece" data-id="${c.id}" ${p.stockage.length + p.autres.length && !lectureSeule() ? '' : 'disabled'}><option value="">${p.stockage.length + p.autres.length ? '— Non rangé —' : 'Aucune pièce sur la carte'}</option>
       ${p.stockage.length ? `<optgroup label="Pièces de stockage">${p.stockage.map(opt).join('')}</optgroup>` : ''}${p.autres.length ? `<optgroup label="Autres pièces">${p.autres.map(opt).join('')}</optgroup>` : ''}</select>
       ${piece ? `<button class="btn sm icon ghost" data-act="go" data-id="${piece.id}" data-tip="Voir la pièce|L'ouvrir dans la Cartographie">${ico('locate')}</button>` : `<button class="btn sm icon ghost" data-act="stock-creer-piece" data-id="${c.id}" data-tip="Créer la pièce|Si la pièce de rangement n'est pas encore sur la carte">${ico('plus')}</button>`}</div>
-    <label>Repère</label><input type="text" maxlength="120" list="reperes-connus" data-chg="stock-repere" data-id="${c.id}" value="${esc(s.location)}" placeholder="Armoire 1 › Étagère 2" data-tip="Repère de rangement|Armoire, étagère, boîte… Séparez les niveaux par « > ». Facultatif.">
+    <label>Repère</label><input type="text" maxlength="120" list="reperes-connus" data-chg="stock-repere" data-id="${c.id}" value="${esc(s.location)}" ${lectureSeule() ? 'disabled' : ''} placeholder="${lectureSeule() ? '' : 'Armoire 1 › Étagère 2'}" data-tip="Repère de rangement|Armoire, étagère, boîte… Séparez les niveaux par « > ». Facultatif.">
     <datalist id="reperes-connus">${reperesDe(piece?.id).map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
 }
 const portSummary = c => (c.ports || []).map(g => `${g.names ? g.names.length : g.count} × ${PORT_KIND[g.kind]} ${fmtSpeed(g.speed)}${g.poe ? ' PoE' : ''}`).join(', ');
@@ -94,7 +94,7 @@ function renderMatInfo() {
       <button class="btn sm" data-act="model-edit" data-id="${c.id}">${ico('edit')}Modifier</button><button class="btn sm danger" data-act="model-del" data-id="${c.id}">${ico('trash')}Supprimer</button></div>`) +
     sec('Stock', `<div class="fld"><label>Disponible</label><div class="row"><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="-1" data-tip="Retirer une unité du stock" ${s.available ? '' : 'disabled'}>${ico('minus')}</button><b style="min-width:34px;text-align:center;font-size:15px">${s.available}</b><button class="btn sm icon" data-act="stock-adj" data-id="${c.id}" data-d="1" data-tip="Ajouter une unité au stock">${ico('plus')}</button>${s.threshold > 0 && s.available <= s.threshold ? `<span class="st"><span style="color:${COL.warn};display:flex">${ico('alert')}</span>Stock bas</span>` : ''}</div>
       <label>Installé</label><div class="ro"><b>${installedCount(c.id)}</b></div>
-      <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}">
+      <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}" ${lectureSeule() ? 'disabled' : ''}>
       ${champsRangement(c, s)}</div>`) +
     sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
       c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],

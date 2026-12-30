@@ -17,9 +17,10 @@ const installedCount = catId => (Store.idx.devByCat.get(catId) || []).length + (
 function suggestName(cat, roomId) {
   const l = locOf(roomId), zone = l.floor ? `${l.building.code}${l.floor.level}` : 'X0';
   const pre = cat.category === 'passive' ? (PREFIXE_PASSIF[cat.template] || 'PAS') : cat.template === 'wallrack' ? 'COFFRET' : HOST_PREFIX[cat.category] || 'EQ';
-  const used = new Set([...Store.db.devices.map(x => x.hostname), ...Store.db.racks.map(x => x.name), ...Store.db.outlets.map(x => x.label)]);
-  if (cat.template === 'outlet') { for (let i = 1; ; i++) { const s = `${zone}-${String(i).padStart(3, '0')}`; if (!used.has(s)) return s; } }
-  for (let i = 1; ; i++) { const s = `${pre}-${zone}-${pad2(i)}`; if (!used.has(s)) return s; }
+  // La comparaison ignore la casse, comme le contrôle d'unicité : sinon un nom proposé (« SW-A0-01 ») serait refusé parce que « sw-a0-01 » existe
+  const used = new Set([...Store.db.devices.map(x => x.hostname), ...Store.db.racks.map(x => x.name), ...Store.db.outlets.map(x => x.label)].map(x => String(x ?? '').toLowerCase()));
+  if (cat.template === 'outlet') { for (let i = 1; ; i++) { const s = `${zone}-${String(i).padStart(3, '0')}`; if (!used.has(s.toLowerCase())) return s; } }
+  for (let i = 1; ; i++) { const s = `${pre}-${zone}-${pad2(i)}`; if (!used.has(s.toLowerCase())) return s; }
 }
 /* U libres où un équipement de hauteur hU peut être posé (U la plus basse), de haut en bas */
 function freeSlots(rackId, hU, ignoreDevId = null) {

@@ -64,3 +64,21 @@ test('F6 — ce que l\'interface refuse, le serveur le refuse aussi : repère de
   const lu = depot.lireBase().devices.find(x => x.id === dev.id);
   depot.appliquerLot({ changements: [changer('devices', lu, { x: null, y: null })] });
 });
+
+test('D2 — la page ne retient jamais une révision plus récente que la base qu\'elle a lue', async () => {
+  const { pathToFileURL } = require('url'), { RACINE } = require('./aide');
+  const { Sync } = await import(pathToFileURL(path.join(RACINE, 'js', 'sync.js')).href);
+  // Un serveur simulé : un autre poste écrit juste après la première requête de la page
+  const etat = { revision: 1, valeur: 'ancienne' }, appels = [];
+  const fetchAvant = globalThis.fetch;
+  globalThis.fetch = async url => { const chemin = String(url).replace('/api/essai', ''); appels.push(chemin);
+    const corps = chemin === '/revision' ? { revision: etat.revision } : { valeur: etat.valeur, revision: etat.revision };
+    if (appels.length === 1) { etat.revision = 2; etat.valeur = 'nouvelle'; }
+    return { ok: true, status: 200, json: async () => corps }; };
+  try {
+    Sync.api = '/api/essai';
+    const base = await Sync.charger();
+    assert.ok(Sync.revision <= base.revision, `révision retenue ${Sync.revision}, base lue à la révision ${base.revision} (requêtes : ${appels.join(', ')})`);
+    assert.deepStrictEqual(appels, ['/revision', '/base'], 'la révision est lue avant la base');
+  } finally { globalThis.fetch = fetchAvant; Sync.api = null; }
+});

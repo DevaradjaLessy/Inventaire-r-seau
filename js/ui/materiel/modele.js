@@ -1,6 +1,6 @@
 /* Matériel — formulaire « Nouveau modèle ». */
 import { CATEGORIES, PORT_KIND, PORT_ROLE, sansHeritage } from '../../config.js';
-import { $, $$, clamp, esc, fmtSpeed, norm } from '../../utils.js';
+import { $, $$, clamp, esc, fmtSpeed, norm, plural } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { retirer, Store } from '../../store.js';
 import { IMAGE } from '../../forme.js';
@@ -100,6 +100,9 @@ Changes['model-cat'] = el => {
 Actions['model-del'] = el => {
   const c = Store.idx.cat.get(el.dataset.id);
   if (installedCount(c.id)) throw new Error('Ce modèle est installé : retirez d\'abord les équipements concernés.');
+  // Les fiches hors service ne comptent pas parmi les « installés », mais elles portent un numéro de série et des notes : elles ne partent pas en silence
+  const horsService = Store.db.devices.filter(x => x.catalogId === c.id).length;
+  if (horsService) throw new Error(`${plural(horsService, 'fiche')} hors service ${horsService > 1 ? 'sont' : 'est'} encore de ce modèle : remettez-${horsService > 1 ? 'les' : 'la'} en stock ou supprimez-${horsService > 1 ? 'les' : 'la'} de l'inventaire d'abord (Inventaire, statut « Hors service »).`);
   Modal.confirm('Supprimer le modèle', `Supprimer <b>${esc(c.brand)} ${esc(c.model)}</b> du catalogue, ainsi que son stock ?`, () => {
     Store.commit('catalog', `Suppression du modèle ${c.brand} ${c.model}`, db => { retirer(db.catalog, c); db.stock = db.stock.filter(s => s.catalogId !== c.id); const gone = new Set(db.devices.filter(x => x.catalogId === c.id).map(x => x.id)); db.devices = db.devices.filter(x => !gone.has(x.id)); db.ports = db.ports.filter(x => !gone.has(x.deviceId)); });
     toast('Modèle supprimé', 'ok', undoAction); return true;

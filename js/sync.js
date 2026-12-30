@@ -34,8 +34,11 @@ const Sync = {
   },
   /* Charge toute la base */
   async charger() {
+    // La révision est lue AVANT la base. Si un autre poste écrit entre les deux requêtes, la page retient une révision trop ancienne :
+    // la surveillance voit alors un écart et recharge. Dans l'autre ordre, la page gardait une base périmée en se croyant à jour.
+    const { revision } = await this.appel('GET', '/revision');
     const base = await this.appel('GET', '/base');
-    this.revision = (await this.appel('GET', '/revision')).revision;
+    this.revision = revision;
     this.poser('ok');
     return base;
   },

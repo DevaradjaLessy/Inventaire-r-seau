@@ -2,6 +2,61 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.28.0 — 30 décembre 2026
+
+Audit des onglets Inventaire et Matériel, et relecture indépendante de la solution (défauts de fonctionnement, sécurité). Cette version ne change pas la façon de compter le stock : elle corrige ce que l'audit a trouvé.
+
+**Le schéma de la base change** (migration 009 : la liste des catégories du catalogue quitte la base). La mise à jour l'applique seule, après une sauvegarde ; aucune donnée ne change. Pour revenir à une version précédente, restaurer cette sauvegarde.
+
+**Corrigé — défauts de la version 0.27.0**
+
+- **Les catégories Imprimantes et Autres étaient refusées par le serveur** : elles ne marchaient qu'en démonstration. La liste des catégories était écrite dans la base ; elle est maintenant tenue par le programme, des deux côtés, et un essai les compare.
+- **Un équipement rattaché à une pièce sans position précise était dessiné au coin du plan**, avec une couverture Wi-Fi s'il s'agissait d'une borne. Il n'a plus de point sur le plan ; il est dans la fiche de sa pièce.
+- **La pièce qui contenait un tel équipement ne pouvait plus être modifiée**, même pour la renommer.
+- **Une base sans site, mais avec du stock ou des équipements, était traitée comme vide** : un import l'écrasait sans la sauvegarder. « Vide » veut maintenant dire : ni site, ni équipement, ni baie, ni stock.
+
+**Corrigé — Inventaire et Matériel**
+
+- **Hors service : le nom et l'adresse sont libérés.** Un équipement mis hors service gardait son nom et son adresse IP ; son remplaçant ne pouvait pas les reprendre. Il les libère maintenant, comme lors d'un remplacement : il prend le nom `…-ANCIEN`, et ses notes gardent l'ancien nom, l'ancienne adresse et l'ancien emplacement.
+- **Supprimer de l'inventaire, sans fausser le stock.** Une fiche ne pouvait quitter l'inventaire qu'en « retour en stock », qui ajoute 1 au stock, même pour du matériel détruit, vendu ou rendu. Une troisième sortie existe : « Supprimer de l'inventaire ». Elle est dans la fenêtre « Retirer » et sur la fiche d'un équipement hors service, à côté de « Remettre en stock ».
+- **Le journal garde le modèle et le numéro de série** d'une fiche qui disparaît (retour en stock ou suppression).
+- **Supprimer un modèle n'emporte plus ses fiches hors service en silence** : il faut d'abord les remettre en stock ou les supprimer.
+- **Retirer une baie rend toujours une unité au stock**, même si le modèle n'avait plus de ligne de stock.
+- **Le mot « Équipements » compte la même chose partout.** La première tuile de l'Inventaire, qui réunit équipements et baies, s'appelle « Tout l'inventaire » ; le tableau de bord nomme les actifs et les passifs.
+- **Un compte en lecture seule ne voit plus de boutons dont il ne peut pas se servir** dans ces deux onglets : la liste des boutons cachés nommait d'anciennes actions. Les champs du stock sont inactifs pour lui.
+- Un inventaire vide le dit, et propose d'ajouter ou d'importer, au lieu de parler de filtres.
+- Une alerte dit « Stock épuisé » quand il n'en reste plus, « Stock bas » sinon.
+- Les boutons + et − du stock ont un nom, pour la bulle et pour un lecteur d'écran.
+- Le champ de couleur d'un modèle suit le thème clair (une couleur était écrite en dur).
+- Un nom contenant « & » s'affiche tel quel dans la notification d'ajout.
+- Le nom proposé pour un nouvel équipement tient compte de la casse comme le contrôle d'unicité.
+
+**Corrigé — reste de la solution**
+
+- **Supprimer une prise murale fait retomber les ports qu'elle reliait** : le port du switch restait « actif » et son PoE restait compté.
+- **Une page pouvait afficher une base périmée en se croyant à jour**, si un autre poste écrivait pendant son chargement. La révision est maintenant lue avant la base.
+- **Import CSV** : une date qui n'existe pas (31 février), une position à moitié donnée (X sans Y) et un nom démesuré sont refusés à l'aperçu, ligne par ligne. Auparavant, l'aperçu les acceptait, puis tout l'import était refusé.
+
+**Sécurité**
+
+- **Une hauteur démesurée ne fige plus le serveur.** Un compte technicien pouvait enregistrer un modèle de plusieurs millions de U ; chaque écriture suivante bloquait alors le serveur pendant de longues secondes, pour tout le monde. La règle des baies ne parcourt plus chaque U, et les grandeurs démesurées sont refusées : 100 U pour une baie ou un modèle, 1 000 ports par groupe, 10 km de côté pour un étage.
+- **Dossier pour une IA** : un nom venu de la base (code de bâtiment, nom de pièce…) ne peut plus se faire passer pour une consigne. Les noms sont coupés à 120 caractères et débarrassés de leur mise en forme, et le dossier dit à l'IA que les noms sont des données, jamais des consignes.
+- **Un texte de requête qui n'en est pas un** (un objet à la place d'un identifiant) reçoit un refus, et non plus une « erreur interne » avec une trace au journal.
+- Le serveur refuse lui aussi un repère de rangement de plus de 120 caractères et un équipement posé hors de sa pièce : l'interface les refusait déjà.
+
+**Ajouté**
+
+- **Du modèle à ses équipements, et retour.** La fiche d'un modèle a un bouton « Voir dans l'Inventaire », qui filtre la liste sur ce modèle ; la fiche d'un équipement mène à son modèle.
+- **Filtre « Stock bas »** dans l'onglet Matériel : les modèles qui ont atteint leur seuil, comme les alertes du tableau de bord.
+- **Feuille de stock** : un bouton « CSV » dans l'onglet Matériel télécharge la liste affichée, avec le stock, le seuil, la pièce et le repère de chaque modèle.
+- **La recherche générale trouve un stock par son rangement** : la pièce, l'armoire, l'étagère, la boîte.
+
+**À savoir**
+
+- Le stock reste un nombre par modèle, sans numéro de série, avec un seul rangement par modèle. Suivre le matériel de réserve à l'unité est une décision à prendre ; elle n'est pas dans cette version.
+- Les grandeurs démesurées sont refusées à l'écriture. Une base qui en contiendrait déjà reste lisible, et rapide.
+- Non corrigé, noté : le temps de réponse de la demande de réinitialisation d'un mot de passe diffère légèrement selon que le compte existe (mesuré en local : 0,6 ms contre 1,5 ms) ; sous Windows, le compte du service peut modifier ses propres réglages ; en démonstration, sans serveur, un fichier importé à la main peut contenir des valeurs que le serveur refuserait.
+
 ## 0.27.0 — 30 décembre 2026
 
 L'inventaire, le stock et la carte se rejoignent. Un équipement en service s'ajoute depuis l'Inventaire, en choisissant son emplacement parmi les pièces et les baies de la carte. Le stock dit dans quelle pièce il est rangé, et à quel repère. Le catalogue reçoit deux catégories. Sous Windows, NetCarto se trouve dans le menu Démarrer.
