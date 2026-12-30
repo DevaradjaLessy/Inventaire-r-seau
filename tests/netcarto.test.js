@@ -157,6 +157,124 @@ test('Inventaire : le tableau tient dans la fenêtre — statut et actions visib
   assert.ok(grand.deborde <= 1 && grand.actions, 'à 1720 px : rien ne déborde');
 });
 
+test('Inventaire : ajouter un équipement — dans une pièce de la carte, dans une pièce sans position, ou sans emplacement après un avertissement ; les « sans emplacement » se comptent, se filtrent et se rattrapent', async page => {
+  // Lot A du 30 décembre : « chaque emplacement sélectionnable dans l'inventaire doit obligatoirement exister au préalable dans la cartographie » ;
+  // on peut ne pas le renseigner, après « un avertissement explicite avant validation ». Avertir, ne pas bloquer.
+  await page.click('[data-tab=inv]');
+  const m = await page.evaluate(() => { const d = NetCarto.Store.db, tel = d.catalog.find(c => c.category === 'phone'), sw = d.catalog.find(c => c.id === 'cat-c9200l-24p-4g'), piece = d.rooms.find(r => r.type === 'office');
+    return { tel: tel.id, sw: sw.id, piece: piece.id, etage: piece.floorId, bat: d.floors.find(f => f.id === piece.floorId).buildingId, pieces: d.rooms.filter(r => r.floorId === piece.floorId).map(r => r.id).sort(), n: d.devices.length }; });
+  const etat = () => page.evaluate(() => { const d = NetCarto.Store.db, x = d.devices.at(-1); return { n: d.devices.length, nom: x.hostname, baie: x.rackId, piece: x.roomId, x: x.x, y: x.y, serie: x.serial, ports: d.ports.filter(p => p.deviceId === x.id).length }; });
+  const stock = id => page.evaluate(i => NetCarto.Store.idx.stock.get(i).available, id);
+  const ouvrir = async modele => { await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]'); await page.selectOption('#inst-body select[name=modele]', modele); };
+  const valider = async () => { await page.click('[data-act=modal-ok]'); await page.waitForSelector('.modal', { state: 'detached' }); };
+  const tuile = () => page.locator('#inv-kpi .ikpi', { hasText: 'Sans emplacement' });
+  assert.strictEqual((await tuile().locator('.v').innerText()).trim(), '0', 'au départ, aucun équipement sans emplacement');
+
+  // 1. Dans une pièce : les pièces proposées sont celles de la carte ; la position est remplie d'office ; le stock ne bouge pas
+  const stockTel = await stock(m.tel);
+  await ouvrir(m.tel);
+  assert.deepStrictEqual(await page.locator('#inst-body select[name=ou] option').evaluateAll(o => o.map(x => x.value)), ['piece', 'aucun'], 'un téléphone ne se monte pas en baie');
+  await page.selectOption('#inst-body select[name=bld]', m.bat); await page.selectOption('#inst-body select[name=floor]', m.etage);
+  assert.deepStrictEqual((await page.locator('#inst-body select[name=room] option').evaluateAll(o => o.map(x => x.value))).sort(), m.pieces, 'les pièces proposées sont celles de l\'étage sur la carte');
+  await page.selectOption('#inst-body select[name=room]', m.piece); await page.fill('#inst-body input[name=name]', 'TEL-LOT-A1'); await page.fill('#inst-body input[name=serial]', 'SERIE-A1');
+  await valider();
+  const a1 = await etat();
+  assert.deepStrictEqual([a1.n, a1.nom, a1.piece, a1.baie, a1.serie], [m.n + 1, 'TEL-LOT-A1', m.piece, null, 'SERIE-A1']);
+  assert.ok(Number.isFinite(a1.x) && Number.isFinite(a1.y) && a1.ports > 0, 'position sur le plan et ports du modèle');
+  assert.strictEqual(await stock(m.tel), stockTel, 'un équipement déjà en place ne sort pas du stock');
+  assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-inv', 'on reste dans l\'Inventaire');
+
+  // 2. Pièce seule : sans « position précise », l'équipement est dans la pièce, sans point sur le plan ; coché « sort du stock », le stock baisse
+  await ouvrir(m.tel);
+  await page.selectOption('#inst-body select[name=bld]', m.bat); await page.selectOption('#inst-body select[name=floor]', m.etage); await page.selectOption('#inst-body select[name=room]', m.piece);
+  await page.uncheck('#inst-body input[name=precis]'); assert.ok(await page.isHidden('#inst-body input[name=x]'), 'sans position précise, pas de coordonnées à saisir');
+  await page.check('#inst-body input[name=duStock]'); await page.fill('#inst-body input[name=name]', 'TEL-LOT-A2');
+  await valider();
+  const a2 = await etat();
+  assert.deepStrictEqual([a2.nom, a2.piece, a2.x, a2.y], ['TEL-LOT-A2', m.piece, null, null]);
+  assert.strictEqual(await stock(m.tel), stockTel - 1, 'coché : le stock baisse de 1');
+  assert.strictEqual((await tuile().locator('.v').innerText()).trim(), '0', 'une pièce suffit : il n\'est pas « sans emplacement »');
+
+  // 3. Sans emplacement : l'avertissement s'affiche avant la validation, avec ses deux choix
+  await ouvrir(m.sw);
+  assert.deepStrictEqual(await page.locator('#inst-body select[name=ou] option').evaluateAll(o => o.map(x => x.value)), ['baie', 'piece', 'aucun'], 'un switch : en baie, posé dans une pièce, ou sans emplacement');
+  assert.ok(await page.isHidden('#inst-body .sans-lieu'), 'pas d\'avertissement tant qu\'un emplacement est choisi');
+  await page.selectOption('#inst-body select[name=ou]', 'aucun');
+  assert.match(await page.locator('#inst-body .sans-lieu').innerText(), /n'aura pas d'emplacement.*plus difficile à retrouver.*Sans emplacement/s);
+  assert.strictEqual((await page.locator('[data-act=modal-ok]').innerText()).trim(), 'Continuer sans emplacement');
+  assert.ok(await page.isHidden('#inst-body select[name=room]'), 'plus de pièce à choisir');
+  // Premier choix : renseigner l'emplacement — on revient au choix d'un lieu, rien n'est créé
+  await page.click('#inst-body [data-act=inst-renseigner]');
+  assert.strictEqual(await page.inputValue('#inst-body select[name=ou]'), 'baie'); assert.ok(await page.isHidden('#inst-body .sans-lieu'));
+  assert.strictEqual((await page.locator('[data-act=modal-ok]').innerText()).trim(), 'Ajouter'); assert.strictEqual((await etat()).n, m.n + 2);
+  // Second choix : continuer sans emplacement
+  await page.selectOption('#inst-body select[name=ou]', 'aucun'); await page.fill('#inst-body input[name=name]', 'SW-LOT-A3');
+  await valider();
+  const a3 = await etat();
+  assert.deepStrictEqual([a3.nom, a3.baie, a3.piece, a3.x, a3.ports], ['SW-LOT-A3', null, null, null, 28]);
+
+  // 4. Il se voit : compteur, filtre d'un clic, mention dans la liste, alerte au tableau de bord
+  assert.strictEqual((await tuile().locator('.v').innerText()).trim(), '1');
+  await tuile().click();
+  assert.match(await page.$eval('#inv-count', e => e.textContent), /1 – 1 sur 1 · Sans emplacement/);
+  assert.strictEqual((await page.locator('#inv-table tbody tr td.c-loc').innerText()).trim(), 'Sans emplacement');
+  await page.click('[data-act=inv-reset]');
+  await page.click('[data-tab=dash]');
+  const alerte = page.locator('[data-act=inv-sans-lieu]').first();
+  assert.match(await alerte.innerText(), /1 équipement sans emplacement/);
+  await alerte.click();
+  assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-inv'); assert.match(await page.$eval('#inv-count', e => e.textContent), /Sans emplacement/);
+
+  // 5. Il se rattrape : sa fiche propose « Donner un emplacement » ; une fois en baie, le compteur revient à zéro
+  await page.click('#inv-table tbody tr td.c-hostname'); await page.waitForSelector('#detail [data-act=dev-move]');
+  assert.match(await page.locator('#detail').innerText(), /Sans emplacement/);
+  assert.match(await page.locator('#detail [data-act=dev-move]').innerText(), /Donner un emplacement/);
+  await page.click('#detail [data-act=dev-move]'); await page.waitForSelector('#inst-body select[name=ou]');
+  assert.strictEqual(await page.inputValue('#inst-body select[name=ou]'), 'baie', 'on propose d\'abord un vrai emplacement');
+  await valider();
+  assert.ok((await etat()).baie, 'le switch est maintenant en baie');
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-reset]');
+  assert.strictEqual((await tuile().locator('.v').innerText()).trim(), '0');
+
+  // 6. Déplacer un équipement en place vers « sans emplacement » : même avertissement, et l'emplacement est retiré
+  await page.evaluate(() => NetCarto.select(NetCarto.Store.db.devices.find(x => x.hostname === 'TEL-LOT-A1').id));
+  await page.click('#detail [data-act=dev-move]'); await page.waitForSelector('#inst-body select[name=ou]');
+  await page.selectOption('#inst-body select[name=ou]', 'aucun');
+  assert.ok(await page.isVisible('#inst-body .sans-lieu')); assert.strictEqual((await page.locator('[data-act=modal-ok]').innerText()).trim(), 'Continuer sans emplacement');
+  await valider();
+  assert.deepStrictEqual(await page.evaluate(() => { const x = NetCarto.Store.db.devices.find(d => d.hostname === 'TEL-LOT-A1'); return [x.roomId, x.rackId, x.x]; }), [null, null, null]);
+
+  // 7. La pièce n'existe pas : un raccourci ouvre sa création, puis l'ajout reprend avec la pièce neuve choisie
+  await page.click('[data-tab=inv]'); await ouvrir(m.tel);
+  await page.selectOption('#inst-body select[name=bld]', m.bat); await page.selectOption('#inst-body select[name=floor]', m.etage);
+  await page.click('#inst-body [data-act=inst-creer-piece]'); await page.waitForSelector('.modal input[name=name]');
+  assert.match(await page.locator('.modal .modal-h, .modal h3, .modal header').first().innerText(), /Nouvelle pièce/);
+  const libre = await page.evaluate(i => { const d = NetCarto.Store.db, f = d.floors.find(x => x.id === i), autres = d.rooms.filter(r => r.floorId === i);
+    for (let y = 0; y + 2 <= f.height; y += 0.5) for (let x = 0; x + 2 <= f.width; x += 0.5) if (!autres.some(r => x < r.x + r.w && r.x < x + 2 && y < r.y + r.h && r.y < y + 2)) return { x, y }; return null; }, m.etage);
+  if (libre) {
+    await page.fill('.modal input[name=name]', 'Réserve du lot A'); await page.fill('.modal input[name=x]', String(libre.x)); await page.fill('.modal input[name=y]', String(libre.y)); await page.fill('.modal input[name=w]', '2'); await page.fill('.modal input[name=h]', '2');
+    await page.click('[data-act=modal-ok]'); await page.waitForSelector('#inst-body select[name=room]');
+    const neuve = await page.evaluate(() => NetCarto.Store.db.rooms.find(r => r.name === 'Réserve du lot A').id);
+    assert.strictEqual(await page.inputValue('#inst-body select[name=room]'), neuve, 'l\'ajout reprend, la pièce neuve est choisie');
+    assert.strictEqual(await page.inputValue('#inst-body select[name=modele]'), m.tel, 'le modèle choisi est gardé');
+    await page.fill('#inst-body input[name=name]', 'TEL-LOT-A7'); await valider();
+    assert.strictEqual((await etat()).piece, neuve);
+  }
+});
+
+test('Base sans étage : on peut tout de même ajouter un équipement, sans emplacement, et l\'écran dit comment créer le lieu', async page => {
+  await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]');
+  await page.evaluate(() => NetCarto.Store.commit('edit', 'Stock d\'essai', db => { db.stock.find(s => s.catalogId === 'cat-c9200l-24p-4g').available = 2; }));
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]');
+  await page.selectOption('#inst-body select[name=modele]', 'cat-c9200l-24p-4g');
+  assert.strictEqual(await page.inputValue('#inst-body select[name=ou]'), 'aucun', 'sans étage sur la carte, le seul choix est « sans emplacement »');
+  assert.match(await page.locator('#inst-body').innerText(), /aucun étage.*Cartographie/is);
+  assert.ok(await page.isVisible('#inst-body .sans-lieu'));
+  await page.fill('#inst-body input[name=name]', 'SW-SANS-CARTE'); await page.click('[data-act=modal-ok]'); await page.waitForSelector('.modal', { state: 'detached' });
+  assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db, x = d.devices.at(-1); return [d.devices.length, x.hostname, x.rackId, x.roomId]; }), [1, 'SW-SANS-CARTE', null, null]);
+  assert.strictEqual((await page.locator('#inv-kpi .ikpi', { hasText: 'Sans emplacement' }).locator('.v').innerText()).trim(), '1');
+});
+
 test('Inventaire sur téléphone : filtres repliés, une fiche courte par équipement, sans défilement horizontal', async page => {
   // Constat du 30 décembre : la barre de filtres occupait 245 px, le tableau 1 123 px de large, et l'on ne voyait que 4 équipements
   await page.tap('[data-tab=inv]'); await page.waitForTimeout(250);

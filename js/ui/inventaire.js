@@ -25,7 +25,8 @@ function invRows() {
   return Cache.get('inv', () => {
     const row = (e, kind) => {
       const c = catOf(e), l = locOf(e.id);
-      return { id: e.id, kind, cat: c.category, type: CATEGORIES[c.category].one, hostname: e.hostname || e.name, brand: c.brand, model: c.model, loc: locLabel(e.id), bld: l.building?.id || '',
+      // Sans emplacement : un équipement qui n'est ni dans une baie ni dans une pièce (un équipement hors service n'en a plus : il n'est pas compté)
+      return { id: e.id, kind, cat: c.category, type: CATEGORIES[c.category].one, hostname: e.hostname || e.name, brand: c.brand, model: c.model, loc: locLabel(e.id), bld: l.building?.id || '', sansLieu: kind === 'device' && !l.room && e.status !== 'retired',
         serial: e.serial || '', ip: e.ip || '', mac: e.mac || '', firmware: e.firmware || '', installDate: e.installDate || '', status: e.status,
         text: norm([e.hostname || e.name, c.brand, c.model, c.ref, locLabel(e.id), e.serial, e.ip, e.mac, e.firmware, CATEGORIES[c.category].one, DEVICE_STATUS[e.status].label, e.notes].join(' ')) };
     };
@@ -37,6 +38,7 @@ const ipKey = ip => ip.split('.').map(n => n.padStart(3, '0')).join('.');
 const INV_GROUPS = {
   net: { label: 'Équipements réseau', test: r => NET_CATS.includes(r.cat) },
   watch: { label: 'À surveiller', test: r => r.status === 'fault' || r.status === 'maintenance' },
+  sanslieu: { label: 'Sans emplacement', test: r => r.sansLieu },
 };
 function invFiltered() {
   const q = norm(Inv.q.trim()), grp = INV_GROUPS[Inv.group];
@@ -57,6 +59,7 @@ function renderInvKpi() {
     { label: 'Serveurs', v: n(r => r.cat === 'server'), set: { type: 'server' }, on: Inv.type === 'server' },
     { label: 'En service', v: n(r => r.status === 'active'), set: { status: 'active' }, on: Inv.status === 'active', color: COL.up },
     { label: 'À surveiller', v: n(INV_GROUPS.watch.test), tip: 'Équipements en panne ou en maintenance', set: { group: 'watch' }, on: Inv.group === 'watch', color: n(INV_GROUPS.watch.test) ? COL.serious : null },
+    { label: 'Sans emplacement', v: n(INV_GROUPS.sanslieu.test), tip: 'Équipements dont l\'emplacement n\'est pas renseigné. Clic : les lister, pour les compléter.', set: { group: 'sanslieu' }, on: Inv.group === 'sanslieu', color: n(INV_GROUPS.sanslieu.test) ? COL.warn : null },
   ];
   $('#inv-kpi').innerHTML = cards.map(c => `<button class="ikpi ${c.on ? 'on' : ''}" data-act="inv-kpi" data-set='${JSON.stringify(c.set)}' data-tip="${esc(c.label)}|${esc(c.tip || 'Clic : filtrer la liste')}">
     <span class="l">${c.label}${c.color ? `<i style="background:${c.color}"></i>` : ''}</span><span class="v">${c.v}</span></button>`).join('');
@@ -69,6 +72,7 @@ Views.inv = {
     if (!Inv.built) {
       // Import et exports concernent toute la liste : ils sont sur la ligne du titre, la barre du tableau reste aux filtres
       host.innerHTML = `<div class="inv"><div class="inv-over"><div class="inv-h inv-tete"><span>Vue d'ensemble</span><span class="grow"></span>
+        <button class="btn sm pri" data-act="inv-ajouter" data-tip="Ajouter un équipement|Choisir son modèle, puis son emplacement parmi les pièces et les baies de la carte">${ico('plus')}<span class="lb">Ajouter un équipement</span></button>
         <button class="btn sm" data-act="csv-import" data-tip="Import CSV|Ajouter des équipements ou des prises murales depuis un fichier, avec contrôle ligne par ligne">${ico('upload')}<span class="lb">Importer</span></button>
         <button class="btn sm" data-act="inv-csv" data-tip="Export CSV|Télécharger la vue filtrée (séparateur point-virgule, compatible Excel)">${ico('download')}<span class="lb">CSV</span></button>
         <button class="btn sm" data-act="inv-json" data-tip="Export JSON|Télécharger la vue filtrée">${ico('download')}<span class="lb">JSON</span></button></div><div class="inv-kpi" id="inv-kpi"></div></div>
@@ -105,7 +109,7 @@ function renderInvTable() {
       ${coupe('type', 'Type', r.type, 'muted')}
       <td class="c-hostname"><div class="nm"><span class="tile" style="color:${CATEGORIES[r.cat].color}">${ico(CATEGORIES[r.cat].icon)}</span><b>${esc(r.hostname)}</b></div></td>
       <td class="c-status"><span class="st2"><i style="background:${DEVICE_STATUS[r.status].color}"></i>${DEVICE_STATUS[r.status].label}</span></td>
-      ${coupe('brand', 'Marque', r.brand)}${coupe('model', 'Modèle', r.model)}${coupe('loc', 'Emplacement', r.loc, 'muted')}
+      ${coupe('brand', 'Marque', r.brand)}${coupe('model', 'Modèle', r.model)}${coupe('loc', 'Emplacement', r.sansLieu ? 'Sans emplacement' : r.loc, r.sansLieu ? 'a-completer' : 'muted')}
       <td class="c-ip mono">${esc(r.ip) || '—'}</td>${coupe('serial', 'N° de série', r.serial, 'mono')}${coupe('firmware', 'Firmware', r.firmware)}<td class="c-installDate">${fmtDate(r.installDate)}</td>
       <td class="c-acts"><div class="acts"><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-edit' : 'dev-edit'}" data-id="${r.id}" data-tip="Modifier">${ico('edit')}</button><button class="btn sm icon ghost" data-act="${r.kind === 'rack' ? 'rack-del' : r.status === 'retired' ? 'dev-restock' : 'dev-remove'}" data-id="${r.id}" data-tip="${r.status === 'retired' ? 'Remettre en stock' : 'Retirer'}">${ico(r.status === 'retired' ? 'box' : 'out')}</button></div></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun équipement ne correspond aux filtres.</div>';
   // Autres résultats de la recherche : prises, ports, pièces
@@ -122,6 +126,8 @@ Changes['inv-tri'] = el => { Inv.sort = el.value; Inv.dir = 1; renderInvTable();
 Actions['inv-filtres'] = () => { Inv.filtres = !Inv.filtres; Views.inv.render(); };
 Actions['inv-page'] = el => { Inv.page += +el.dataset.d; renderInvTable(); $('#inv-table').scrollTop = 0; };
 Actions['inv-go'] = el => goto(el.dataset.id);
+/* Depuis une alerte du tableau de bord : la liste des équipements sans emplacement */
+Actions['inv-sans-lieu'] = () => { Object.assign(Inv, { q: '', group: 'sanslieu', type: '', bld: '', status: '', brand: '', page: 0 }); UI.dirty.add('inv'); showTab('inv'); };
 /* Ouvre un objet quelconque : Cartographie, ou onglet Matériel pour un modèle du catalogue */
 Actions.go = el => { const id = el.dataset.id; if (typeOf(id) === 'catalog') { Mat.sel = id; Mat.cat = ''; UI.dirty.add('mat'); showTab('mat'); } else goto(id); };
 const invExportRows = () => invFiltered().map(r => ({ type: r.type, nom: r.hostname, marque: r.brand, modele: r.model, emplacement: r.loc, numero_serie: r.serial, ip: r.ip, mac: r.mac, firmware: r.firmware, date_installation: r.installDate, statut: DEVICE_STATUS[r.status].label }));

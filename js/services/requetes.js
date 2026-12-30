@@ -102,6 +102,8 @@ function computeAlerts() {
     for (const v of planAdressage().vlans) if (v.pct >= SEUIL_PLEIN_PCT) out.push({ level: 'serious', kind: 'ip', icon: 'floor', text: `Sous-réseau presque plein : VLAN ${v.vlan.id} ${v.vlan.name} (${v.utilisees}/${v.hotes} adresses)`, sub: v.libre ? `Prochaine adresse libre : ${v.libre}` : 'Plus aucune adresse libre', act: 'vlans', ref: '' });
     // Plan d'adressage : adresses qui ne tombent dans aucun sous-réseau. Sans aucun sous-réseau renseigné, le plan ne sert pas : rien à signaler.
     { const ip = planAdressage(); if (ip.vlans.length && ip.hors.length) out.push({ level: 'warn', kind: 'ip', icon: 'floor', text: `${ip.hors.length} adresse${ip.hors.length > 1 ? 's' : ''} hors de tout sous-réseau`, sub: `${ip.hors.slice(0, 4).map(x => x.hostname).join(', ')}${ip.hors.length > 4 ? '…' : ''} : complétez les sous-réseaux des VLAN, ou corrigez ces adresses`, act: 'vlans', ref: '' }); }
+    // Équipements sans emplacement : admis à la saisie, signalés ici pour être complétés
+    { const sans = d.devices.filter(x => !x.rackId && !x.roomId && x.status !== 'retired'); if (sans.length) out.push({ level: 'warn', kind: 'lieu', icon: 'locate', text: `${sans.length} équipement${sans.length > 1 ? 's' : ''} sans emplacement`, sub: `${sans.slice(0, 4).map(x => x.hostname).join(', ')}${sans.length > 4 ? '…' : ''} : donnez-leur une pièce ou une baie`, act: 'inv-sans-lieu', ref: '' }); }
     // Sécurité du serveur (administrateur seulement : l'état n'est chargé que pour lui)
     out.push(...alertesSecurite());
     const order = { crit: 0, serious: 1, warn: 2 };

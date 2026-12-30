@@ -41,7 +41,7 @@ const HIST_ICON = { add: 'plus', move: 'move', remove: 'out', edit: 'edit', stoc
 const LEVEL_LABEL = { crit: 'Critique', serious: 'Sérieux', warn: 'Avertissement' };
 /* Ce qu'un clic sur une alerte ouvre, dit sur la ligne */
 const OUVRE = { port: 'Ouvrir le port', device: 'Ouvrir la fiche', rack: 'Ouvrir la baie', catalog: 'Voir le stock', intervention: 'Voir l\'intervention' };
-const ouvre = a => (a.act === 'interv-voir' ? OUVRE.intervention : OUVRE[typeOf(a.ref || '')] || 'Ouvrir');
+const ouvre = a => (a.act === 'interv-voir' ? OUVRE.intervention : a.act === 'inv-sans-lieu' ? 'Voir la liste' : OUVRE[typeOf(a.ref || '')] || 'Ouvrir');
 /* Tuile « Alertes » : le total, une barre découpée par gravité (un segment par gravité présente, large en proportion), et le détail en toutes lettres */
 const GRAVITES = [['crit', 'critique', 'critiques', 'crit.'], ['serious', 'sérieuse', 'sérieuses', 'sér.'], ['warn', 'avertissement', 'avertissements', 'avert.']];
 function alertesTuile(alerts) {

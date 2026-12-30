@@ -90,6 +90,20 @@ test('Équipement : il se crée avec tous les ports de son modèle', async t => 
   const existant = depot.lireBase().devices.find(x => x.id === d.devices[0].id); assert.doesNotThrow(() => depot.appliquerLot({ changements: [changer('devices', existant, { notes: 'relu' })] }));
 });
 
+test('Équipement : l\'emplacement est facultatif — sans baie ni pièce, ou dans une pièce sans position, il est enregistré', async t => {
+  // Décision du 30 décembre 2026 : le logiciel avertit qu'un équipement n'a pas d'emplacement, il ne l'interdit pas.
+  // Le serveur l'accepte donc, comme la page ; ce qui reste refusé, c'est une position hors de la pièce donnée.
+  const { depot, d } = await base(t), modele = d.catalog.find(c => c.id === 'cat-mgr1u'), piece = d.rooms[0];
+  const dev = { id: 'dev-lieu-1', catalogId: modele.id, hostname: 'PC-LIEU-01', rackId: null, u: null, roomId: null, x: null, y: null, serial: '', ip: '', mac: '', firmware: '', installDate: '2026-12-30', status: 'active', notes: '' };
+  assert.doesNotThrow(() => depot.appliquerLot({ changements: [creer('devices', dev)] }), 'sans emplacement');
+  assert.doesNotThrow(() => depot.appliquerLot({ changements: [creer('devices', { ...dev, id: 'dev-lieu-2', hostname: 'PC-LIEU-02', roomId: piece.id })] }), 'pièce seule, sans position');
+  const lu = depot.lireBase().devices;
+  assert.deepStrictEqual(lu.filter(x => x.id.startsWith('dev-lieu-')).map(x => [x.rackId, x.roomId, x.x, x.y]), [[null, null, null, null], [null, piece.id, null, null]]);
+  // Retirer son emplacement à un équipement en place : accepté aussi
+  const enPlace = lu.find(x => x.rackId && !d.cables.some(c => d.ports.some(p => p.deviceId === x.id && (c.a === p.id || c.b === p.id))));
+  if (enPlace) assert.doesNotThrow(() => depot.appliquerLot({ changements: [changer('devices', enPlace, { rackId: null, u: null })] }));
+});
+
 test('Une base déjà enregistrée avec un ancien écart reste modifiable : seul ce que le lot touche est jugé', async t => {
   const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'a.sqlite') }); t.after(() => depot.fermer());
   const d = await demo(), r = d.rooms[0], o = d.outlets.find(x => x.roomId !== r.id), p = d.ports.find(x => x.role === 'access');

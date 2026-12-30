@@ -2,6 +2,33 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.27.0 — 30 décembre 2026
+
+L'inventaire et la carte se rejoignent : un équipement s'ajoute depuis l'Inventaire, en choisissant son emplacement parmi les pièces et les baies de la carte. Un emplacement manquant est signalé, pas interdit. Le stock n'est pas touché. Le schéma de la base ne change pas.
+
+**Ajouté**
+
+- **« Ajouter un équipement » dans l'Inventaire.** On choisit le modèle, puis l'emplacement. Auparavant, il fallait passer par l'onglet Matériel ou par un import de fichier.
+- **Trois emplacements possibles**, selon le modèle : dans une baie (avec son unité) ; dans une pièce ; sans emplacement. Les pièces et les baies proposées sont celles de la carte : on ne peut pas inventer un lieu.
+- **Pièce seule.** Dans une pièce, la position précise sur le plan devient facultative : l'équipement est rattaché à la pièce, sans point sur le plan. Utile pour du matériel rangé. Un switch peut aussi être posé dans une pièce, hors baie.
+- **La pièce n'existe pas encore ?** Un raccourci ouvre sa création sur la carte, puis la saisie reprend avec la pièce neuve, sans rien retaper.
+- **Sans emplacement, après un avertissement.** Choisir « Sans emplacement » affiche l'avertissement avant la validation, avec ses deux choix : « Renseigner l'emplacement », qui revient au choix d'un lieu, ou « Continuer sans emplacement ».
+- **Les équipements sans emplacement se voient et se rattrapent** : un compteur « Sans emplacement » dans l'Inventaire, qui filtre la liste d'un clic ; la mention dans la colonne Emplacement ; une alerte au tableau de bord ; et, sur la fiche de l'équipement, le bouton « Donner un emplacement ».
+- **Déjà en place ou sorti du stock.** Un équipement ajouté depuis l'Inventaire est, par défaut, un équipement déjà en place : le stock ne bouge pas. Une case à cocher le fait sortir du stock. L'onglet Matériel, lui, installe toujours depuis le stock, comme avant.
+- **Numéro de série** à la saisie, facultatif.
+
+**Modifié**
+
+- « Déplacer » propose les mêmes emplacements, y compris « Sans emplacement », avec le même avertissement.
+- Une base sans aucun étage n'empêche plus d'enregistrer un équipement : il est ajouté sans emplacement, et l'écran dit comment créer le lieu.
+
+**À savoir**
+
+- Le serveur accepte ces mêmes cas par l'API et par l'import : c'était déjà vrai, un essai le garantit maintenant.
+- Une baie ou une prise murale garde une pièce et une position obligatoires : elles sont dessinées sur le plan.
+- Un équipement hors service n'a plus d'emplacement : il n'est pas compté parmi les « sans emplacement ».
+- Le lien entre une pièce de stockage et le stock, et les repères de rangement (armoire, étagère, boîte), ne sont pas dans cette version.
+
 ## 0.26.0 — 30 décembre 2026
 
 Une nouvelle façon de voir une pièce : de l'intérieur. La vue Pièce 3D existante ne change pas. Le schéma de la base ne change pas.

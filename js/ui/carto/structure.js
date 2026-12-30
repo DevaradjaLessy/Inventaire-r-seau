@@ -26,14 +26,15 @@ function form(kind, e = {}, parent = null) {
     fld('Largeur (m)', 'w', e.w ?? 6, 'type="number" step="0.5" min="1"') + fld('Profondeur (m)', 'h', e.h ?? 5, 'type="number" step="0.5" min="1"');
 }
 /* Ouvre la fenêtre de création. preset : valeurs proposées (pièce dessinée à la souris) */
-function openAdd(kind, parentId, preset = {}) {
+/* apres(id) : appelée après la création, à la place de l'ouverture du nouvel objet (pour reprendre une saisie interrompue) */
+function openAdd(kind, parentId, preset = {}, apres = null) {
   const parent = parentId ? byId(parentId) : null;
   Modal.open({
     title: `${kind === 'room' ? 'Nouvelle' : 'Nouveau'} ${kind === 'floor' ? 'étage' : KIND[kind]}${parent ? ` — ${esc(labelOf(parentId))}` : ''}`, ok: 'Créer', body: `<div class="form-grid">${form(kind, preset, parent)}</div>`,
     onOk(v) {
       const id = kind === 'site' ? addSite(v) : kind === 'building' ? addBuilding(parentId, v) : kind === 'floor' ? addFloor(parentId, v) : addRoom(parentId, v);
       toast(`${labelOf(id)} : création enregistrée`, 'ok', undoAction);
-      select(id, { view: 'plan' });
+      if (apres) setTimeout(() => apres(id), 0); else select(id, { view: 'plan' });
       return true;
     },
   });
@@ -120,4 +121,4 @@ Changes['vlan-f'] = el => { const row = el.closest('.vl-row'); try { saveVlan(vl
 Actions['vlan-add'] = () => { const row = $('#vlan-new'); saveVlan(vlanRead(row)); row.querySelector('[data-f=id]').value = ''; row.querySelector('[data-f=name]').value = ''; row.querySelector('[data-f=subnet]').value = ''; vlanRefresh(); toast('VLAN ajouté', 'ok'); };
 Actions['vlan-del'] = el => { deleteVlan(+el.dataset.id); vlanRefresh(); toast('VLAN supprimé', 'ok', undoAction); };
 
-export { emptyState, roomDrawn, structButtons };
+export { emptyState, openAdd, roomDrawn, structButtons };

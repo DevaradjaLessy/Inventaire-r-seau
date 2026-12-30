@@ -448,12 +448,12 @@ svg.topo .tlink.hl{stroke:var(--hl)!important;stroke-width:4;stroke-dasharray:9 
 .inv{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;padding:16px 18px 18px;gap:14px}
 .inv-h{font-size:14px;font-weight:600;color:var(--txt);margin-bottom:10px;white-space:nowrap}
 .inv-tete{display:flex;align-items:center;gap:8px;min-height:30px}
-.inv-kpi{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px}
+.inv-kpi{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px}
 .ikpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 16px 14px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:8px;box-shadow:0 1px 2px var(--shadow)}
 @media (hover:hover){.ikpi:hover{border-color:var(--line3);background:var(--panel2)}}
 .ikpi.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .ikpi .l{font-size:12.5px;font-weight:600;color:var(--txt2);display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ikpi .l i{width:8px;height:8px;border-radius:50%}
+.ikpi .l i{width:8px;height:8px;border-radius:50%;flex:none}
 .ikpi .v{font-size:25px;font-weight:700;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
 .inv-card{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .inv-tools{display:flex;align-items:center;gap:8px;padding:12px 16px;flex-wrap:wrap}
@@ -481,6 +481,9 @@ table.it th:first-child,table.it td:first-child{padding-left:16px}
 table.it .c-type{width:112px} table.it .c-hostname{width:190px} table.it .c-status{width:132px} table.it .c-brand{width:112px} table.it .c-model{width:15%}
 table.it .c-ip{width:118px} table.it .c-serial{width:124px} table.it .c-firmware{width:112px} table.it .c-installDate{width:106px} table.it .c-acts{width:78px}
 table.it .tronc{display:block;overflow:hidden;text-overflow:ellipsis}
+/* Une donnée qui manque et se complète (équipement sans emplacement) */
+.a-completer{color:var(--warn)}
+.lien-creer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px}
 /* Quand la place manque, les colonnes les moins utiles se retirent, de la moins utile à la plus utile */
 @container (max-width:1500px){table.it .c-installDate{display:none}}
 @container (max-width:1420px){table.it .c-type{display:none} table.it th.c-hostname,table.it td.c-hostname{padding-left:16px}}

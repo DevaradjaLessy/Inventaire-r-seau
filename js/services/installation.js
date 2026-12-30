@@ -27,35 +27,54 @@ function freeSlots(rackId, hU, ignoreDevId = null) {
   for (let u = rack.heightU - hU + 1; u >= 1; u--) { let ok = true; for (let k = u; k < u + hU; k++) if (map[k]) ok = false; if (ok) out.push(u); }
   return out;
 }
+/* Où va un équipement. o.ou le dit : « baie » ({ rackId, u }), « piece » ({ roomId }, avec ou sans position x, y), « aucun ».
+   Sans o.ou, on garde l'ancienne lecture : en baie pour un modèle qui s'y monte, dans une pièce sinon. */
+const lieuDe = (cat, o) => o.ou || (cat.mount === 'rack' ? 'baie' : 'piece');
+const positionDe = o => (o.x == null || o.x === '' || o.y == null || o.y === '' ? null : [+o.x, +o.y]);
+/* Une baie et une prise murale sont dessinées sur le plan : il leur faut une pièce et une position */
+const seDessine = cat => cat.category === 'rack' || cat.template === 'outlet';
+/* Contrôle l'emplacement demandé. « Sans emplacement » et « pièce seule » ne sont pas refusés : l'écran avertit,
+   l'inventaire les signale (décision du 30 décembre 2026 : avertir, ne pas bloquer). */
 function checkPlace(cat, o, ignoreDevId = null) {
-  if (cat.mount === 'rack') {
+  const ou = lieuDe(cat, o);
+  if (ou === 'baie') {
+    if (cat.mount !== 'rack') throw new Error('Ce modèle ne se monte pas en baie.');
     const rack = byId(o.rackId);
     if (!rack) throw new Error('Choisissez une baie.');
     if (!freeSlots(o.rackId, cat.heightU || 1, ignoreDevId).includes(+o.u)) throw new Error(`Emplacement U${o.u} indisponible dans ${rack.name} (${cat.heightU || 1} U nécessaires).`);
-  } else {
-    const room = byId(o.roomId);
+  } else if (ou === 'piece') {
+    const room = byId(o.roomId), pos = positionDe(o);
     if (!room) throw new Error('Choisissez une pièce.');
-    if (!(o.x >= room.x && o.x <= room.x + room.w && o.y >= room.y && o.y <= room.y + room.h)) throw new Error(`Position hors de la pièce ${room.name}.`);
-  }
+    if (!pos && seDessine(cat)) throw new Error('Donnez sa position dans la pièce : elle est dessinée sur le plan.');
+    if (pos && !(pos[0] >= room.x && pos[0] <= room.x + room.w && pos[1] >= room.y && pos[1] <= room.y + room.h)) throw new Error(`Position hors de la pièce ${room.name}.`);
+  } else if (seDessine(cat)) throw new Error('Choisissez une pièce : une baie ou une prise ne peut pas rester sans emplacement.');
 }
-/* Installe un modèle du stock. o : { rackId, u } ou { roomId, x, y }, plus name, ip, outletId */
+/* Champs d'emplacement d'un équipement, et son lieu en clair pour le journal */
+function placeDe(cat, o) {
+  const ou = lieuDe(cat, o), pos = positionDe(o);
+  if (ou === 'baie') return { champs: { rackId: o.rackId, u: +o.u, roomId: null, x: null, y: null }, clair: `${byId(o.rackId).name}, U${o.u}`, piece: byId(o.rackId).roomId };
+  if (ou === 'piece') return { champs: { roomId: o.roomId, x: pos ? pos[0] : null, y: pos ? pos[1] : null, rackId: null, u: null }, clair: byId(o.roomId).name, piece: o.roomId };
+  return { champs: { rackId: null, u: null, roomId: null, x: null, y: null }, clair: 'sans emplacement', piece: null };
+}
+/* Ajoute un équipement à l'inventaire. o : son emplacement (voir lieuDe), plus name, ip, serial, outletId.
+   Par défaut il sort du stock ; o.horsStock : il est déjà en place, le stock ne bouge pas. */
 function installFromStock(catId, o) {
   const cat = Store.idx.cat.get(catId), st = stockOf(catId);
   if (!cat) throw new Error('Modèle inconnu.');
   if (cat.mount === 'none') throw new Error('Ce modèle est un consommable : utilisez « Sortie de stock ».');
-  if (st.available < 1) throw new Error(`Stock épuisé pour ${cat.brand} ${cat.model}.`);
+  if (!o.horsStock && st.available < 1) throw new Error(`Stock épuisé pour ${cat.brand} ${cat.model}.`);
   checkPlace(cat, o);
-  const name = (o.name || '').trim() || suggestName(cat, o.roomId || byId(o.rackId).roomId);
+  const place = placeDe(cat, o);
+  const name = (o.name || '').trim() || suggestName(cat, place.piece);
   const ip = (o.ip || '').trim();
   if (ip && !ipValide(ip)) throw new Error('Adresse IP invalide.');
   verifierUnicite(cat.category === 'rack' ? { rackName: name } : cat.template === 'outlet' ? { label: name } : { hostname: name, ip });
-  const where = cat.mount === 'rack' ? `${byId(o.rackId).name}, U${o.u}` : byId(o.roomId).name;
-  return Store.commit('add', `Installation de ${name} — ${cat.brand} ${cat.model} (${where})`, db => {
-    db.stock.find(s => s.catalogId === catId).available--;
+  return Store.commit('add', `${o.horsStock ? 'Ajout à l\'inventaire' : 'Installation'} de ${name} — ${cat.brand} ${cat.model} (${place.clair})`, db => {
+    if (!o.horsStock) db.stock.find(s => s.catalogId === catId).available--;
     if (cat.category === 'rack') { const r = { id: nextId(db, 'rack'), roomId: o.roomId, catalogId: catId, name, heightU: cat.heightU, x: o.x, y: o.y, serial: '', installDate: today(), status: 'active' }; db.racks.push(r); return r.id; }
     if (cat.template === 'outlet') { const ot = { id: nextId(db, 'o'), roomId: o.roomId, label: name, x: o.x, y: o.y, usage: o.usage || 'data' }; db.outlets.push(ot); return ot.id; }
-    const { dev, ports } = mkDevice(db, cat, { hostname: name, ip, ...(cat.mount === 'rack' ? { rackId: o.rackId, u: +o.u } : { roomId: o.roomId, x: o.x, y: o.y }) });
-    if (o.outletId && ports[0] && canAccept(o.outletId, ports[0].id)) {
+    const { dev, ports } = mkDevice(db, cat, { hostname: name, ip, serial: (o.serial || '').trim(), ...place.champs });
+    if (o.outletId && place.champs.roomId && ports[0] && canAccept(o.outletId, ports[0].id)) {
       db.cables.push({ id: nextId(db, 'cab'), a: ports[0].id, b: o.outletId, type: 'patch', length: 2, color: '#8b9bb0', label: '' });
       const net = outletInfo(o.outletId).net;
       if (net && net.status !== 'disabled') { net.status = 'up'; ports[0].status = 'up'; ports[0].vlan = net.vlan; if (net.poe.capable && cat.poeDrawW) net.poe.watts = cat.poeDrawW; }
@@ -82,12 +101,10 @@ function unplugAll(db, id) {
 function moveDevice(id, o, opt = {}) {
   const dev = byId(id), cat = catOf(dev);
   checkPlace(cat, o, id);
-  const where = cat.mount === 'rack' ? `${byId(o.rackId).name}, U${o.u}` : byId(o.roomId).name;
-  const n = opt.debrancher ? cablesOfDevice(id).length : 0;
-  Store.commit('move', `Déplacement de ${dev.hostname} vers ${where}${n ? ` (${plural(n, 'câble')} débranché${n > 1 ? 's' : ''})` : ''}`, db => {
+  const place = placeDe(cat, o), n = opt.debrancher ? cablesOfDevice(id).length : 0, suite = n ? ` (${plural(n, 'câble')} débranché${n > 1 ? 's' : ''})` : '';
+  Store.commit('move', lieuDe(cat, o) === 'aucun' ? `${dev.hostname} n'a plus d'emplacement${suite}` : `Déplacement de ${dev.hostname} vers ${place.clair}${suite}`, db => {
     if (n) unplugAll(db, id);
-    if (cat.mount === 'rack') Object.assign(dev, { rackId: o.rackId, u: +o.u, roomId: null, x: null, y: null });
-    else Object.assign(dev, { roomId: o.roomId, x: o.x, y: o.y, rackId: null, u: null });
+    Object.assign(dev, place.champs);
   }, id);
 }
 /* Retire un équipement : mode « stock » (retour en stock) ou « retire » (hors service, reste à l'inventaire) */
@@ -123,4 +140,4 @@ function stockMove(catId, qty, reason = '') {
   }, catId);
 }
 
-export { cablesOfDevice, freeSlots, installedCount, installFromStock, moveDevice, removeDevice, removeRack, stockMove, stockOf, suggestName };
+export { cablesOfDevice, freeSlots, installedCount, installFromStock, moveDevice, removeDevice, removeRack, seDessine, stockMove, stockOf, suggestName };
