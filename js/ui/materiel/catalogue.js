@@ -112,7 +112,8 @@ Actions['stock-creer-piece'] = el => {
 Actions['mat-sel'] = el => { Mat.sel = el.dataset.id; renderMatGrid(); renderMatInfo(); if (isMobile()) $('.mat-side').scrollIntoView({ behavior: 'smooth' }); };
 Actions['stock-adj'] = el => stockMove(el.dataset.id, +el.dataset.d, 'ajustement manuel');
 Changes['stock-f'] = el => {
-  const c = Store.idx.cat.get(el.dataset.id), v = Math.max(0, Math.floor(+el.value || 0));
+  // La valeur n'est pas arrondie : un seuil à virgule est refusé par le contrôle des données, avec un message (audit d'exploitation, M08)
+  const c = Store.idx.cat.get(el.dataset.id), v = Math.max(0, +el.value || 0);
   Store.commit('stock', `Stock de ${c.model} : seuil d'alerte → ${v}`, db => { let s = db.stock.find(x => x.catalogId === c.id); if (!s) { s = { catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null }; db.stock.push(s); } s.threshold = v; }, c.id);
 };
 Actions['stock-out'] = el => {
