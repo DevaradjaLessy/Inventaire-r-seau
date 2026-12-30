@@ -4,7 +4,11 @@ Le numéro de version est le même dans l'interface (affiché à côté du nom),
 
 ## 0.27.0 — 30 décembre 2026
 
-L'inventaire et la carte se rejoignent : un équipement s'ajoute depuis l'Inventaire, en choisissant son emplacement parmi les pièces et les baies de la carte. Un emplacement manquant est signalé, pas interdit. Le stock n'est pas touché. Le schéma de la base ne change pas.
+L'inventaire, le stock et la carte se rejoignent. Un équipement en service s'ajoute depuis l'Inventaire, en choisissant son emplacement parmi les pièces et les baies de la carte. Le stock dit dans quelle pièce il est rangé, et à quel repère. Le catalogue reçoit deux catégories. Sous Windows, NetCarto se trouve dans le menu Démarrer.
+
+**Le schéma de la base change** (migration 008 : la pièce de rangement d'une ligne de stock). La mise à jour l'applique seule, après une sauvegarde. Pour revenir à la version 0.26.0, il faut restaurer cette sauvegarde : une base passée en 0.27.0 ne s'ouvre pas avec une version plus ancienne.
+
+Pour s'y retrouver : **l'Inventaire, c'est le matériel en service**, équipement par équipement ; **l'onglet Matériel, c'est le catalogue et le stock**, compté par modèle.
 
 **Ajouté**
 
@@ -16,18 +20,37 @@ L'inventaire et la carte se rejoignent : un équipement s'ajoute depuis l'Invent
 - **Les équipements sans emplacement se voient et se rattrapent** : un compteur « Sans emplacement » dans l'Inventaire, qui filtre la liste d'un clic ; la mention dans la colonne Emplacement ; une alerte au tableau de bord ; et, sur la fiche de l'équipement, le bouton « Donner un emplacement ».
 - **Déjà en place ou sorti du stock.** Un équipement ajouté depuis l'Inventaire est, par défaut, un équipement déjà en place : le stock ne bouge pas. Une case à cocher le fait sortir du stock. L'onglet Matériel, lui, installe toujours depuis le stock, comme avant.
 - **Numéro de série** à la saisie, facultatif.
+- **Rangement du stock, dans l'onglet Matériel.** Chaque ligne de stock peut dire dans quelle pièce de la carte elle est rangée (les pièces de type Stockage sont proposées en premier) et à quel repère : `Armoire 1 › Étagère 2 › Boîte 3`. Le repère est un texte libre ; ceux déjà utilisés dans la pièce sont proposés à la saisie, et « > » sépare les niveaux. Les deux sont facultatifs : ajouter au stock reste un geste d'un clic, sans fenêtre.
+- **Retrouver le stock par son rangement.** La colonne de gauche de l'onglet Matériel liste les pièces qui contiennent du stock, et « Non rangé » ; dans une pièce, les modèles se regroupent par repère. La recherche trouve un modèle par sa pièce ou son repère. Chaque carte de modèle dit où il est rangé.
+- **La fiche d'une pièce liste le stock qui y est rangé**, par repère ; un clic ouvre le modèle dans l'onglet Matériel.
+- **Créer la pièce de rangement depuis la fiche d'un modèle.** La fenêtre s'ouvre avec le type Stockage et une place libre de l'étage : il ne reste que le nom à donner. Seuls les étages où il reste de la place sont proposés.
+- **Catégories Imprimantes et Autres** dans le catalogue, avec trois formes 3D : imprimante multifonction au sol, imprimante de bureau, boîtier simple pour tout autre matériel. Un modèle s'y crée par « Nouveau modèle », garde ses ports réseau, et reçoit un nom proposé (`IMP-…`).
+- **Windows : NetCarto dans le menu Démarrer.** NetCarto est un service, sans fenêtre : la recherche de Windows ne trouvait que le fichier d'installation. L'installation pose un raccourci « NetCarto », avec son icône, qui ouvre l'adresse du service dans le navigateur. Il suit le port après `netcarto.cmd redemarrer` et part à la désinstallation. L'icône apparaît aussi dans « Programmes et fonctionnalités ».
 
 **Modifié**
 
 - « Déplacer » propose les mêmes emplacements, y compris « Sans emplacement », avec le même avertissement.
 - Une base sans aucun étage n'empêche plus d'enregistrer un équipement : il est ajouté sans emplacement, et l'écran dit comment créer le lieu.
+- Le champ « Lieu de stockage » de l'onglet Matériel devient « Repère » : ce qui y était saisi est gardé tel quel.
+- Supprimer une pièce où du stock est rangé ne supprime pas ce stock : il redevient « non rangé » et garde son repère. L'annulation remet tout.
+- Le remplacement d'un équipement dit où se trouve le matériel de rechange.
+- Le raccourci « La pièce n'existe pas encore ? » de l'ajout d'un équipement propose lui aussi une place libre.
+
+**Corrigé**
+
+- **Vue 360 : le regard dérivait après un glissement.** Les contrôles gardaient un élan pendant quelques images ; un clic sur le sol ou une flèche juste après partait d'un regard qui bougeait encore, et menait à côté du point visé (1,36 m au lieu de 1,80 m dans la mesure). C'était plus marqué sur une machine qui affiche peu d'images par seconde : les essais de GitHub l'ont vu, pas ceux du poste de travail. L'élan est maintenant soldé avant tout déplacement décidé par le programme.
 
 **À savoir**
 
 - Le serveur accepte ces mêmes cas par l'API et par l'import : c'était déjà vrai, un essai le garantit maintenant.
 - Une baie ou une prise murale garde une pièce et une position obligatoires : elles sont dessinées sur le plan.
 - Un équipement hors service n'a plus d'emplacement : il n'est pas compté parmi les « sans emplacement ».
-- Le lien entre une pièce de stockage et le stock, et les repères de rangement (armoire, étagère, boîte), ne sont pas dans cette version.
+- **Un modèle, un rangement** : le stock d'un modèle a une seule pièce et un seul repère. Deux exemplaires du même modèle rangés à deux endroits ne se notent pas séparément.
+- **Le stock reste un nombre par modèle** : il n'a pas de numéro de série. Le matériel de réserve va au stock, pas dans l'Inventaire ; l'avertissement « sans emplacement » le rappelle.
+- Par l'API, une pièce où du stock est rangé ne se supprime pas seule : le même lot doit dire où va ce stock. L'interface le fait.
+- Les étages de la démonstration sont entièrement occupés : pour y essayer la création d'une pièce, agrandir d'abord un étage.
+- Les essais de GitHub tournent maintenant aussi sur les branches de travail, et `NETCARTO_TEST_RALENTI=250` rejoue ici une machine lente.
+- Le raccourci Windows a été essayé sur Windows Server 2022 et 2025 (machines de GitHub).
 
 ## 0.26.0 — 30 décembre 2026
 

@@ -25,7 +25,7 @@ Le serveur apporte les comptes et les rôles, le journal d'audit, le HTTPS, les 
 |---|---|
 | **Cartographie** | Arbre Site → Bâtiment → Étage → Pièce → Baie → Équipement → Port. Plan 2D, baie en 3D, topologie logique, traçage du câblage. |
 | **Inventaire** | Tableau filtrable et triable de tous les équipements, qui tient dans la fenêtre : les colonnes secondaires se retirent quand la place manque. Ajout d'un équipement en choisissant son emplacement sur la carte : une baie, une pièce, ou aucun après un avertissement ; les équipements sans emplacement sont comptés. Recherche, export CSV et JSON. Sur téléphone, une fiche courte par équipement. |
-| **Matériel disponible** | Catalogue, fiche technique, aperçu 3D, stock. Installation et retrait. |
+| **Matériel disponible** | Catalogue (onze catégories de matériel réseau, plus Imprimantes et Autres), fiche technique, aperçu 3D, stock. Rangement du stock : la pièce de la carte et un repère libre (armoire, étagère, boîte), avec filtre et regroupement. Installation et retrait. |
 | **Tableau de bord** | Indicateurs, occupation des ports et des baies, PoE, alertes, historique. |
 
 Les onglets partagent la même base : une modification faite dans l'un apparaît tout de suite dans les autres.
