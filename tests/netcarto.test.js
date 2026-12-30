@@ -2775,10 +2775,21 @@ test('Téléphone : la fenêtre d\'import d\'un étage tient dans l\'écran, rè
 }, { mobile: true });
 
 /* --- Vue « Pièce 3D » et fichier 3D d'une pièce --- */
-/* Attend que la caméra de la vue Pièce ne bouge plus : deux images de suite au même endroit, dans la même direction.
-   Un glissement laisse un élan ; sur une machine lente, il dure plus longtemps qu'un délai fixe. */
-const cameraPosee = page => page.waitForFunction(() => { const v = NetCarto.Views3D.piece, c = v.camera, d = c.getWorldDirection(new c.position.constructor()), cle = [c.position.x, c.position.y, c.position.z, d.x, d.y, d.z].map(n => n.toFixed(4)).join();
-  const meme = !v.anim && v.__cle === cle; v.__cle = cle; return meme; }, null, { polling: 120, timeout: 15000 });
+/* Attend que la caméra de la vue Pièce ne bouge plus : trois images affichées de suite au même endroit, dans la même direction.
+   Un glissement laisse un élan ; sur une machine lente, il dure plus longtemps qu'un délai fixe. L'attente compte des images, pas du temps :
+   regarder deux fois à 120 ms d'écart tombait entre deux images sur les machines de GitHub, et croyait la caméra immobile. */
+const cameraPosee = page => page.evaluate(() => new Promise((pret, echec) => {
+  const v = NetCarto.Views3D.piece, c = v.camera, d = new c.position.constructor(), limite = performance.now() + 20000;
+  let cle = '', stables = 0;
+  const image = () => {
+    c.getWorldDirection(d); const k = [c.position.x, c.position.y, c.position.z, d.x, d.y, d.z].map(n => n.toFixed(4)).join();
+    stables = !v.anim && k === cle ? stables + 1 : 0; cle = k;
+    if (stables >= 3) return pret();
+    if (performance.now() > limite) return echec(new Error('la caméra de la vue Pièce ne se pose pas'));
+    requestAnimationFrame(image);
+  };
+  requestAnimationFrame(image);
+}));
 const pretPiece = page => page.waitForFunction(() => NetCarto.Views3D.piece?.ok && NetCarto.Views3D.piece.kind === 'room' && !NetCarto.Views3D.piece.anim, null, { timeout: 20000 });
 const fichierModele = (page, contenu, nom = 'piece.obj') => page.setInputFiles('#modele-file', { name: nom, mimeType: 'text/plain', buffer: Buffer.from(contenu) });
 /* Position à l'écran du centre de la zone de clic d'un objet, dans la vue de la pièce */
