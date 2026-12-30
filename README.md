@@ -129,6 +129,8 @@ L'IA n'accède jamais à NetCarto. Un import ne supprime rien, et s'annule avec 
 
 La vue *Pièce 3D* de la Cartographie montre la pièce en volume, avec ses baies, ses prises et ses équipements à leur place. Elle s'ouvre depuis la fiche d'une pièce (*Vue 3D*) ou par l'onglet de la vue.
 
+Le bouton *Vue 360* y place au milieu de la pièce, à hauteur d'yeux : on regarde tout autour en glissant, et un clic sur le sol y mène. Un nouveau clic ressort vers la vue d'ensemble. C'est le modèle de NetCarto vu de l'intérieur, pas une photo.
+
 Un **fichier 3D** peut habiller la pièce : cloisons, mobilier fixe. *Importer un fichier 3D*, sur la fiche de la pièce, affiche la règle de ce fichier (format OBJ, en texte) et la donne à télécharger en Markdown, avec un exemple. Le fichier doit tenir dans la pièce : c'est ce qui le fait coïncider avec ce que NetCarto y pose. Sans fichier 3D, la pièce s'affiche avec des murs simples.
 
 ## Supervision en direct

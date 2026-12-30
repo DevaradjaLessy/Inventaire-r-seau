@@ -79,7 +79,7 @@ Views.inv = {
     $('#inv-bar').classList.toggle('plie', !Inv.filtres);
     $('#inv-bar').innerHTML = `<div class="inv-h" style="margin:0">Liste des équipements</div>
       <div class="gsearch" style="margin:0">${ico('search')}<input type="search" id="inv-q" data-inp="inv-q" placeholder="Nom, IP, MAC, série, pièce…" value="${esc(Inv.q)}" style="width:100%;padding-left:30px" data-tip="Rechercher|Nom, adresse IP ou MAC, numéro de série, pièce, modèle, note"></div>
-      <button class="btn seul-tel" data-act="inv-filtres" aria-expanded="${Inv.filtres}">${ico('filtre')}Filtres<span id="inv-nf"></span></button>
+      <button class="btn seul-tel" data-act="inv-filtres" aria-expanded="${Inv.filtres}">${ico('filter')}Filtres<span id="inv-nf"></span></button>
       <select class="f seul-tel" data-chg="inv-tri" aria-label="Trier la liste">${INV_COLS.map(([k, l]) => `<option value="${k}" ${Inv.sort === k ? 'selected' : ''}>Trier : ${l}</option>`).join('')}</select>
       ${sel('type', 'Type', Object.keys(CATEGORIES).filter(k => cats.includes(k)).map(k => opt(k, CATEGORIES[k].one, Inv.type)).join(''))}
       ${sel('bld', 'Bâtiment', d.buildings.map(b => opt(b.id, batLabel(b), Inv.bld)).join(''))}

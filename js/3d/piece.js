@@ -35,7 +35,7 @@ function versInterieur(x, z, W, D) {
 function montrerPiece(v, roomId, keepCam = false) {
   const T = THREE, room = byId(roomId), floor = byId(room.floorId), I = Store.idx;
   const W = room.w, D = room.h, H = Number.isFinite(floor.ceiling) ? floor.ceiling : HAUTEUR, clair = document.documentElement.dataset.theme === 'light';
-  v.clear(); v.kind = 'room'; v.rackId = null; v.geo = null; v.roomId = roomId;
+  v.clear(); v.kind = 'room'; v.rackId = null; v.geo = null; v.roomId = roomId; v.limites = { W, D, H };
   v.echelle(Math.max(W, D) * 0.75 + H);
   v.addFloor(W * 1.3, D * 1.3);
   const g = new T.Group(); g.position.set(-W / 2, 0, -D / 2); v.root.add(g);
@@ -48,6 +48,10 @@ function montrerPiece(v, roomId, keepCam = false) {
     v.matsCoupe.push(m); return m;
   };
   const dalle = v.box(g, W, 0.02, D, W / 2, 0.01, D / 2, new T.MeshStandardMaterial({ color: clair ? MATIERES_3D.sol[1] : MATIERES_3D.sol[0], metalness: 0, roughness: 0.9 })); dalle.userData.noCast = true;
+  // Plafond : il ne se voit que du dessous, donc de l'intérieur (vue 360) ; vu d'en haut, il laisse voir la pièce.
+  // Aucune lumière ne vient d'en bas : il porte sa propre clarté, sinon il serait noir.
+  const plafond = new T.Mesh(new T.PlaneGeometry(W, D).rotateX(Math.PI / 2), new T.MeshStandardMaterial({ color: clair ? '#f4f6f4' : '#55625e', emissive: clair ? '#f4f6f4' : '#55625e', emissiveIntensity: clair ? 0.45 : 0.6, metalness: 0, roughness: 0.95 }));
+  plafond.position.set(W / 2, H, D / 2); plafond.userData.noShadow = true; g.add(plafond);
   // Le fichier 3D de la pièce, s'il existe ; sinon quatre murs simples à ses dimensions
   const lu = room.model3d ? lireObj(room.model3d) : null;
   v.modele = lu?.modele ? { triangles: lu.modele.triangles, objets: lu.modele.objets.length } : null;
@@ -95,8 +99,10 @@ function montrerPiece(v, roomId, keepCam = false) {
   const dist = (Math.max(W, D) / 2) / Math.tan(v.camera.fov * Math.PI / 360) * 1.3;
   v.centre = new T.Vector3(0, 0.3, 0);
   v.vueEnsemble = { pos: new T.Vector3(dist * 0.22, dist * 0.74, dist * 0.7), cible: v.centre.clone() };
-  v.controls.maxDistance = dist * 2.4; v.key.target.position.set(0, 0, 0);
-  if (!keepCam) v.flyTo(v.vueEnsemble.pos.clone(), v.vueEnsemble.cible.clone(), false);
+  v.reculMax = dist * 2.4; v.key.target.position.set(0, 0, 0);
+  // Vue 360 ouverte : on y reste (même place si c'est la même pièce, milieu de la nouvelle pièce sinon) ; sinon, la vue d'ensemble
+  if (v.interieur) v.entrerInterieur(keepCam);
+  else { v.controls.maxDistance = v.reculMax; if (!keepCam) v.flyTo(v.vueEnsemble.pos.clone(), v.vueEnsemble.cible.clone(), false); }
   v.setSelected(v.selId); v.finishScene();
 }
 

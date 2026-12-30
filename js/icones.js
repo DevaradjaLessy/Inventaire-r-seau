@@ -7,7 +7,6 @@ const ICONS = {
   box: 'M21 8 12 3 3 8v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8',
   gauge: 'M4 18a9 9 0 1 1 16 0M12 14l4-5M11 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
-  filtre: 'M4 5h16l-6.5 8v5.5L10.5 20v-7L4 5z',
   upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   download: 'M12 4v12M7 11l5 5 5-5M4 20h16',
   undo: 'M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3',

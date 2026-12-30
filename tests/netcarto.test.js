@@ -2568,6 +2568,82 @@ test('Pièce 3D : la pièce s\'affiche en volume avec ses baies, ses prises et s
   await page.click('[data-act=theme]'); await pretPiece(page);
   assert.strictEqual(await page.evaluate(() => NetCarto.Views3D.piece.roomId), autre);
 });
+test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde autour, on avance d\'un clic sur le sol, un objet s\'ouvre, on ressort', async page => {
+  // Demande du 30 décembre : « la vue 360 dans une pièce, par exemple ça nous positionne au milieu ». La vue Pièce 3D existante ne change pas.
+  const piece = await page.evaluate(() => { const d = NetCarto.Store.db, r = d.rooms.find(x => x.w >= 6 && x.h >= 6 && d.outlets.filter(o => o.roomId === x.id).length >= 2 && !d.racks.some(k => k.roomId === x.id)); NetCarto.select(r.id);
+    return { id: r.id, w: r.w, h: r.h, prise: d.outlets.find(o => o.roomId === r.id).id }; });
+  await page.click('#detail [data-act=c-view][data-v=piece]'); await pretPiece(page);
+  const etat = () => page.evaluate(() => { const v = NetCarto.Views3D.piece, c = v.camera, d = c.getWorldDirection(new c.position.constructor());
+    return { dedans: !!v.interieur, x: c.position.x, y: c.position.y, z: c.position.z, cap: Math.atan2(d.x, -d.z), site: Math.asin(d.y), fov: c.fov, coupe: v.coupe, anim: !!v.anim }; });
+  const calme = () => page.waitForFunction(() => !NetCarto.Views3D.piece.anim, null, { timeout: 5000 }).then(() => page.waitForTimeout(120));
+  const dansLaPiece = (e, marge = 0.15) => Math.abs(e.x) <= piece.w / 2 - marge && Math.abs(e.z) <= piece.h / 2 - marge;
+  const avant = await etat();
+  assert.deepStrictEqual([avant.dedans, avant.coupe, avant.fov], [false, true, 35], 'au départ : vue d\'ensemble, en coupe');
+  // Le bouton « Vue 360 » place au milieu de la pièce, à hauteur d'yeux, et montre la pièce entière
+  await page.click('#p3d-tools [data-act=piece-360]'); await calme();
+  const milieu = await etat();
+  assert.ok(milieu.dedans, 'la vue 360 est ouverte');
+  assert.ok(Math.hypot(milieu.x, milieu.z) < 0.08, `au milieu de la pièce (${milieu.x.toFixed(2)}, ${milieu.z.toFixed(2)})`);
+  assert.ok(Math.abs(milieu.y - 1.6) < 0.06, `à hauteur d'yeux (${milieu.y.toFixed(2)} m)`);
+  assert.ok(Math.abs(milieu.site) < 0.1, 'le regard est à l\'horizontale');
+  assert.deepStrictEqual([milieu.coupe, milieu.fov > 55], [false, true], 'pièce entière, champ large');
+  assert.strictEqual(await page.getAttribute('#p3d-tools [data-act=piece-360]', 'aria-pressed'), 'true');
+  assert.ok(await page.isDisabled('#p3d-tools [data-act=piece-coupe]'), 'la coupe n\'a pas de sens de l\'intérieur');
+  assert.match(await page.locator('#p3d-legend').innerText(), /Vue 360.*regarder autour.*avancer/s);
+  // Glisser fait tourner le regard sur place : un tour complet est possible, sans quitter le milieu
+  const boite = await page.locator('#p3d-canvas').boundingBox(), cx = boite.x + boite.width / 2, cy = boite.y + boite.height / 2;
+  const glisser = async (dx, dy = 0) => { await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx / 2, cy + dy / 2, { steps: 5 }); await page.mouse.move(cx + dx, cy + dy, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(450); };
+  let caps = [milieu.cap], tour = 0;
+  for (let i = 0; i < 9; i++) { await glisser(300); const e = await etat(); let d = e.cap - caps.at(-1); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; tour += d; caps.push(e.cap);
+    assert.ok(Math.hypot(e.x, e.z) < 0.12 && Math.abs(e.y - 1.6) < 0.08, 'on tourne sur place'); }
+  assert.ok(Math.abs(tour) > 2 * Math.PI, `un tour complet est possible (${(Math.abs(tour) * 180 / Math.PI).toFixed(0)}° en neuf gestes)`);
+  assert.ok(tour < 0, 'glisser vers la droite fait tourner le regard vers la gauche : on tire l\'image, comme une photo panoramique');
+  // Le regard monte et descend, sans se retourner
+  await glisser(0, 400); const haut = await etat(); await glisser(0, -800); const bas = await etat();
+  assert.ok(haut.site > 0.4 && bas.site < -0.4 && Math.abs(haut.site) < 1.4 && Math.abs(bas.site) < 1.4, `regard vers le haut (${haut.site.toFixed(2)}) puis vers le bas (${bas.site.toFixed(2)})`);
+  // Un clic sur le sol : on s'y rend, à la même hauteur, sans sortir de la pièce
+  // Le regard baissé vers le sol, à 1,80 m devant soi
+  await page.evaluate(() => NetCarto.Views3D.piece.regarderVers(0, -1, -0.5)); await calme();
+  const sol = await page.evaluate(() => { const v = NetCarto.Views3D.piece, r = v.renderer.domElement.getBoundingClientRect(), p = new v.camera.position.constructor(0, 0.02, -1.8).project(v.camera);
+    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; });
+  await page.mouse.click(sol.x, sol.y); await calme();
+  const la = await etat();
+  assert.ok(Math.abs(la.z + 1.8) < 0.25 && Math.abs(la.x) < 0.25, `on est allé au point cliqué (${la.x.toFixed(2)}, ${la.z.toFixed(2)})`);
+  assert.ok(Math.abs(la.y - 1.6) < 0.06 && la.dedans && dansLaPiece(la), 'même hauteur, toujours dans la pièce');
+  // Un clic sur un mur rapproche, sans le traverser ; les flèches du clavier tournent et avancent
+  await page.evaluate(() => NetCarto.Views3D.piece.regarderVers(0, -1)); await calme();
+  for (let i = 0; i < 4; i++) { await page.mouse.click(cx, cy - 40); await calme(); }
+  assert.ok(dansLaPiece(await etat()), 'on ne traverse pas le mur');
+  await page.focus('#p3d-canvas canvas'); const avantFleche = await etat();
+  await page.keyboard.press('ArrowLeft'); await calme(); await page.keyboard.press('ArrowDown'); await calme();
+  const apresFleche = await etat();
+  assert.ok(Math.abs(apresFleche.cap - avantFleche.cap) > 0.2, 'flèche gauche : le regard tourne');
+  assert.ok(Math.hypot(apresFleche.x - avantFleche.x, apresFleche.z - avantFleche.z) > 0.3 && dansLaPiece(apresFleche), 'flèche bas : on recule, sans sortir');
+  // Un clic sur une prise ouvre sa fiche ; on reste dans la vue 360, et une modification ne déplace pas le regard
+  await page.evaluate(() => NetCarto.Views3D.piece.entrerInterieur()); await calme();
+  await page.evaluate(i => { const v = NetCarto.Views3D.piece, z = v.zones.find(c => c.userData.objId === i), p = z.getWorldPosition(new v.camera.position.constructor()); v.regarderVers(p.x - v.camera.position.x, p.z - v.camera.position.z); }, piece.prise); await calme();
+  const pt = await ecranDe(page, piece.prise);
+  await page.mouse.click(pt.x, pt.y); await page.waitForFunction(i => NetCarto.Carto.sel === i, piece.prise);
+  const surPrise = await etat();
+  assert.ok(surPrise.dedans && Math.hypot(surPrise.x, surPrise.z) < 0.1, 'la fiche s\'ouvre, on reste au même endroit');
+  await page.evaluate(i => NetCarto.Store.commit('edit', 'Note', db => { db.outlets.find(o => o.id === i).notes = 'vue de l\'intérieur'; }, i), piece.prise); await pretPiece(page); await calme();
+  const apresNote = await etat();
+  assert.ok(apresNote.dedans && Math.abs(apresNote.cap - surPrise.cap) < 0.05 && Math.hypot(apresNote.x - surPrise.x, apresNote.z - surPrise.z) < 0.05, 'après une modification : même place, même regard');
+  // « Recentrer » ramène au milieu ; le bouton « Vue 360 » ressort : vue d'ensemble, coupe comme avant
+  await page.mouse.click(sol.x, sol.y); await calme();
+  await page.click('#p3d-tools [data-act=piece-fit]'); await calme();
+  assert.ok(Math.hypot((await etat()).x, (await etat()).z) < 0.08, 'recentrer : retour au milieu');
+  await page.click('#p3d-tools [data-act=piece-360]'); await calme();
+  const dehors = await etat();
+  assert.deepStrictEqual([dehors.dedans, dehors.coupe, dehors.fov], [false, true, 35], 'ressorti : vue d\'ensemble, en coupe, champ d\'origine');
+  assert.ok(dehors.y > 2.5, 'la caméra est revenue au-dessus de la pièce');
+  assert.strictEqual(await page.getAttribute('#p3d-tools [data-act=piece-360]', 'aria-pressed'), 'false');
+  // La fiche de la pièce y mène directement
+  await page.evaluate(i => NetCarto.select(i, { view: 'plan' }), piece.id);
+  await page.click('#detail [data-act=piece-360]'); await pretPiece(page); await calme();
+  assert.deepStrictEqual(await page.evaluate(() => [NetCarto.Carto.view, !!NetCarto.Views3D.piece.interieur]), ['piece', true]);
+});
+
 test('Fichier 3D d\'une pièce : la règle s\'affiche et se télécharge ; un fichier est contrôlé, importé, affiché, téléchargé, retiré', async page => {
   // Une pièce assez grande pour l'exemple de la règle (6 m sur 5)
   const piece = await page.evaluate(() => { const r = NetCarto.Store.db.rooms.find(x => x.w >= 6 && x.h >= 5 && x.type === 'office'); NetCarto.select(r.id); return { id: r.id, nom: r.name, w: r.w, h: r.h }; });
@@ -2630,6 +2706,17 @@ test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans 
   await page.tap('#p3d-tools [data-act=tl-plus]'); await page.tap('#p3d-tools [data-act=piece-modele]'); await page.waitForSelector('.modal #modele-file');
   assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   const boite = await page.locator('.modal').boundingBox(); assert.ok(boite.x >= 0 && boite.x + boite.width <= 390.5);
+  // La vue 360 s'ouvre d'un toucher, se tourne au doigt, et sa légende parle de toucher
+  await page.keyboard.press('Escape'); await page.waitForSelector('.modal', { state: 'detached' });
+  await page.tap('#p3d-tools [data-act=piece-360]'); await pretPiece(page);
+  assert.strictEqual(await page.evaluate(() => !!NetCarto.Views3D.piece.interieur), true);
+  assert.match(await page.locator('#p3d-legend').innerText(), /Vue 360.*toucher le sol/s);
+  assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  const cap = () => page.evaluate(() => { const v = NetCarto.Views3D.piece, d = v.regard(); return Math.atan2(d.x, -d.z); });
+  const avant = await cap(), c = await page.locator('#p3d-canvas').boundingBox();
+  await doigts(page, [[c.x + c.width / 2, c.y + c.height / 2]], [[c.x + c.width / 2 + 120, c.y + c.height / 2]]);
+  await page.waitForTimeout(500);
+  assert.ok(Math.abs(await cap() - avant) > 0.15, 'glisser le doigt fait tourner le regard');
 }, { mobile: true });
 
 (async () => {

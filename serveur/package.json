@@ -1,6 +1,6 @@
 {
   "name": "netcarto-serveur",
-  "version": "0.25.1",
+  "version": "0.26.0",
   "private": true,
   "description": "Serveur NetCarto : interface web, API et base de données SQLite.",
   "main": "netcarto.js",

@@ -13,6 +13,9 @@ import { run, Tip } from '../ui/socle.js';
 
 /* Zoom de la vue 3D : distance minimale au point visé (en mètres) et recul maximal (en multiple de la vue d'ensemble) */
 const ZOOM_PRES = 0.16, RECUL_MAX = 1.8;
+/* Vue 360 d'une pièce : hauteur des yeux (m), champ de vision (degrés), distance au mur gardée (m).
+   La caméra tourne autour d'un point posé juste devant elle (RAYON_360) : c'est ce qui fait « regarder autour de soi ». */
+const CHAMP = 35, YEUX = 1.6, CHAMP_360 = 70, RAYON_360 = 0.05, MARGE_360 = 0.3;
 /* Vrai si l'utilisateur a demandé à son système de réduire les animations : la caméra se place alors d'un coup et rien ne tourne tout seul */
 const mouvementReduit = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
@@ -39,11 +42,12 @@ class Viewer3D {
     s.background = new T.Color('#0a100f'); s.fog = new T.Fog('#0a100f', 7, 16);
     this.applyTheme(); document.addEventListener('netcarto:theme', () => this.applyTheme());
     const pm = new T.PMREMGenerator(r); s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
-    this.camera = new T.PerspectiveCamera(35, 1, 0.01, 60);
+    this.camera = new T.PerspectiveCamera(CHAMP, 1, 0.01, 60);
     const ct = this.controls = new OrbitControls(this.camera, r.domElement);
     ct.enableDamping = true; ct.dampingFactor = 0.12; ct.minDistance = 0.12; ct.maxDistance = 9; ct.maxPolarAngle = Math.PI * 0.55; ct.zoomSpeed = 1.1;
     ct.addEventListener('change', () => { this.dirty = true; });
-    ct.addEventListener('start', () => { ct.autoRotate = false; this.anim = null; });
+    // Un geste de la main arrête un déplacement en cours ; dans la vue 360, le déplacement est d'abord mené à son terme
+    ct.addEventListener('start', () => { ct.autoRotate = false; if (this.anim && this.interieur) this.finirAnim(); this.anim = null; });
     // Éclairage : une lumière principale qui porte les ombres, un contre-jour froid, une ambiance douce
     const dl = this.key = new T.DirectionalLight('#fff4e6', 2.1); dl.position.set(1.9, 3.6, 4.4); dl.castShadow = true;
     dl.shadow.mapSize.set(2048, 2048); dl.shadow.bias = -0.0003; dl.shadow.normalBias = 0.01; dl.shadow.radius = 4;
@@ -52,6 +56,8 @@ class Viewer3D {
     const fill = new T.DirectionalLight('#9fc4ff', 0.55); fill.position.set(-3, 1.5, 2); s.add(fill);
     const rim = new T.DirectionalLight('#bfe9dc', 0.5); rim.position.set(-1.5, 2.5, -3.5); s.add(rim);
     this.hemi = new T.HemisphereLight('#cfe3ff', '#1c2026', 0.5); s.add(this.hemi);
+    // Vue 360 : une lampe douce suit la caméra, pour qu'une pièce fermée ne soit pas sombre de l'intérieur (éteinte en vue d'ensemble)
+    this.lampe = new T.PointLight('#fff1e0', 0, 0, 1); s.add(this.lampe);
     this.root = new T.Group(); s.add(this.root);
     this.ray = new T.Raycaster();
     // Géométries partagées
@@ -75,7 +81,14 @@ class Viewer3D {
     el.dataset.tipkeep = '1';
     // Clavier : le canevas se prend avec Tab, a un nom pour un lecteur d'écran, et « + » / « - » zooment vers le centre d'intérêt
     el.tabIndex = 0; el.setAttribute('role', 'img'); el.setAttribute('aria-label', 'Vue 3D. Glisser pour tourner, molette ou touches plus et moins pour zoomer.');
-    el.addEventListener('keydown', e => { const k = e.key === '+' || e.key === '=' ? 0.85 : e.key === '-' ? 1 / 0.85 : 0; if (k && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.zoomVers(this.controls.target.clone(), k); } });
+    el.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey) return;
+      // Vue 360 : les flèches tournent le regard (gauche, droite) et font un pas (haut, bas)
+      const fleche = this.interieur && { ArrowLeft: () => this.tourner(Math.PI / 8), ArrowRight: () => this.tourner(-Math.PI / 8), ArrowUp: () => this.pas(0.6), ArrowDown: () => this.pas(-0.6) }[e.key];
+      if (fleche) { e.preventDefault(); fleche(); return; }
+      const k = e.key === '+' || e.key === '=' ? 0.85 : e.key === '-' ? 1 / 0.85 : 0;
+      if (k) { e.preventDefault(); if (this.interieur) this.champ(k); else this.zoomVers(this.controls.target.clone(), k); }
+    });
     // Molette et pavé tactile : le zoom est pris ici, avant les contrôles d'orbite (voir zoomVers)
     this.host.addEventListener('wheel', e => this.onWheel(e), { capture: true, passive: false });
     new ResizeObserver(() => this.resize()).observe(this.host);
@@ -92,7 +105,14 @@ class Viewer3D {
     this.theme = { floor: light ? '#e3e7e4' : '#8b929a', wall: light ? '#f2f4f2' : '#1b2321', plinth: light ? '#c9d0cc' : '#0f1513', exposure: light ? 1.18 : 1.1 };
     this.floorMat?.color.set(this.theme.floor); this.wallMat?.color.set(this.theme.wall); this.plinthMat?.color.set(this.theme.plinth);
     if (this.renderer) this.renderer.toneMappingExposure = this.theme.exposure;
-    if (this.hemi) this.hemi.intensity = light ? 0.85 : 0.5;
+    this.eclairer();
+    this.dirty = true;
+  }
+  /* Ambiance et lampe de la vue 360, selon le thème et selon qu'on est dans la pièce ou au-dessus */
+  eclairer() {
+    const clair = document.documentElement.dataset.theme === 'light';
+    if (this.hemi) this.hemi.intensity = (clair ? 0.85 : 0.5) * (this.interieur ? 1.7 : 1);
+    if (this.lampe) this.lampe.intensity = this.interieur ? (clair ? 3.2 : 4.5) : 0;
     this.dirty = true;
   }
   resize() {
@@ -108,6 +128,7 @@ class Viewer3D {
     if (this.renderer.domElement.width < 2) this.resize();
     if (this.anim) this.stepAnim(t);
     this.controls.update(); this.garderDehors();
+    if (this.interieur) this.lampe.position.copy(this.camera.position);
     if (t - this.lastLed > 100) { this.lastLed = t; if (this.updateLeds(t)) this.dirty = true; if (this.hlMesh) { this.hlMesh.material.opacity = 0.55 + 0.45 * Math.sin(t / 160); this.dirty = true; } }
     if (this.errMesh && t - this.lastErr > 60) { this.lastErr = t; this.errMesh.material.opacity = 0.45 + 0.55 * Math.abs(Math.sin(t / 380)); this.dirty = true; }
     if (this.dirty) { this.dirty = false; this.renderer.render(this.scene, this.camera); this.placeLabel(); }
@@ -530,6 +551,8 @@ class Viewer3D {
   }
   onClick(ev) {
     const h = this.pick(ev);
+    // Vue 360 : hors d'un objet de NetCarto, un clic mène à l'endroit visé
+    if (this.interieur && !h) { this.avancer(ev); return; }
     if (h?.port?.p) this.o.onPort?.(h.port.p.id);
     else if (h?.devId) this.o.onDevice?.(h.devId);
     else if (h?.objId) this.o.onObject?.(h.objId);
@@ -550,6 +573,8 @@ class Viewer3D {
   /* Molette ou pavé tactile. L'amplitude suit le mouvement : un cran de molette fait environ 10 %,
      et les nombreux petits mouvements d'un pavé tactile s'additionnent au lieu de compter chacun pour un cran. */
   onWheel(e) {
+    // Vue 360 : la molette change le champ de vision, on ne se déplace pas
+    if (this.ok && this.interieur) { e.preventDefault(); e.stopPropagation(); Tip.hide(); const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1); if (d) this.champ(Math.exp(clamp(d, -300, 300) * 0.001)); return; }
     if (!this.ok || !this.controls.enableZoom) return;
     e.preventDefault(); e.stopPropagation(); Tip.hide();
     let d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
@@ -584,15 +609,86 @@ class Viewer3D {
     c[axe] += sens * prof; this.controls.update(); this.dirty = true;
   }
   flyTo(pos, target, animate = true) {
-    if (!animate || mouvementReduit()) { this.anim = null; this.camera.position.copy(pos); this.controls.target.copy(target); this.controls.update(); this.dirty = true; return; }
+    if (!animate || mouvementReduit()) { this.anim = { p1: pos, q1: target }; this.finirAnim(); return; }
     this.anim = { t0: performance.now(), p0: this.camera.position.clone(), q0: this.controls.target.clone(), p1: pos, q1: target };
   }
   stepAnim(t) {
     const a = this.anim, k = clamp((t - a.t0) / 450, 0, 1), e = k * k * (3 - 2 * k);
     this.camera.position.lerpVectors(a.p0, a.p1, e); this.controls.target.lerpVectors(a.q0, a.q1, e);
-    this.dirty = true; if (k >= 1) this.anim = null;
+    this.dirty = true; if (k >= 1) this.finirAnim();
+  }
+  /* Mène le déplacement en cours à son terme, puis applique ce qui attendait la fin (les butées de la vue 360) */
+  finirAnim() {
+    const a = this.anim, suite = this.apresAnim; this.anim = null; this.apresAnim = null;
+    if (a) { this.camera.position.copy(a.p1); this.controls.target.copy(a.q1); }
+    this.controls.update(); suite?.(); this.dirty = true;
+  }
+  /* --- Vue 360 d'une pièce : la caméra est dans la pièce, à hauteur d'yeux ---
+     On regarde autour de soi en glissant, on se rend à un endroit d'un clic sur le sol. La vue d'ensemble n'est pas touchée :
+     en sortant, on la retrouve telle qu'on l'avait laissée (coupe comprise). */
+  entrerInterieur(garder = false) {
+    if (!this.ok || this.kind !== 'room' || !this.limites) return;
+    const ct = this.controls, cam = this.camera, { W, D, H } = this.limites;
+    if (!this.interieur) this.avantInterieur = { coupe: this.coupe, near: cam.near };
+    this.interieur = true; this.yeux = Math.min(YEUX, H - 0.25);
+    this.setCoupe(false); this.eclairer();
+    cam.fov = this.champ360 || CHAMP_360; cam.near = 0.03; cam.updateProjectionMatrix();
+    // Pendant le trajet, aucune butée ; à l'arrivée, la caméra reste à RAYON_360 de son point de visée, sans se retourner
+    Object.assign(ct, { enableZoom: false, enablePan: false, rotateSpeed: -0.4, minDistance: 0.001, maxDistance: 1e3, minPolarAngle: 0, maxPolarAngle: Math.PI });
+    this.apresAnim = () => { Object.assign(ct, { minDistance: RAYON_360, maxDistance: RAYON_360, minPolarAngle: Math.PI * 0.12, maxPolarAngle: Math.PI * 0.88 }); ct.update(); };
+    const dedans = garder && Math.abs(cam.position.x) < W / 2 && Math.abs(cam.position.z) < D / 2 && Math.abs(cam.position.y - this.yeux) < 0.05;
+    // Au départ : au milieu de la pièce, le regard dans le sens de sa plus grande longueur
+    const pos = dedans ? cam.position.clone() : new THREE.Vector3(0, this.yeux, 0);
+    const dir = dedans ? ct.target.clone().sub(cam.position).normalize() : D >= W ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(-1, 0, 0);
+    this.flyTo(pos, pos.clone().addScaledVector(dir, RAYON_360), !dedans);
+  }
+  sortirInterieur() {
+    if (!this.interieur) return;
+    const ct = this.controls, cam = this.camera, a = this.avantInterieur || {};
+    if (this.anim) this.finirAnim();
+    this.interieur = false; this.apresAnim = null; this.champ360 = cam.fov; this.eclairer();
+    cam.fov = CHAMP; if (a.near) cam.near = a.near; cam.updateProjectionMatrix();
+    Object.assign(ct, { enableZoom: true, enablePan: true, rotateSpeed: 1, minDistance: 0.12, maxDistance: this.reculMax || 9, minPolarAngle: 0, maxPolarAngle: Math.PI * 0.55 });
+    this.setCoupe(a.coupe ?? true);
+    if (this.vueEnsemble) this.flyTo(this.vueEnsemble.pos.clone(), this.vueEnsemble.cible.clone());
+  }
+  /* Direction du regard, et son cap à plat */
+  regard() { return this.controls.target.clone().sub(this.camera.position).normalize(); }
+  /* Tourne le regard vers une direction du sol (dx, dz), en gardant la hauteur du regard si dy n'est pas donné */
+  regarderVers(dx, dz, dy = 0) {
+    if (!this.interieur || !(Math.hypot(dx, dz) > 1e-6)) return;
+    if (this.anim) this.finirAnim();
+    const d = new THREE.Vector3(dx, 0, dz).normalize(); d.y = dy; d.normalize();
+    this.controls.target.copy(this.camera.position).addScaledVector(d, RAYON_360); this.controls.update(); this.dirty = true;
+  }
+  /* Tourne le regard sur place, d'un angle en radians (positif : vers la gauche) */
+  tourner(angle) { const d = this.regard(), c = Math.cos(angle), s = Math.sin(angle), plat = Math.hypot(d.x, d.z) || 1; this.regarderVers(d.x * c + d.z * s, -d.x * s + d.z * c, d.y / plat); }
+  /* Se rend au point (x, z) du sol, ramené dans la pièce à MARGE_360 des murs ; le regard garde sa direction */
+  allerA(x, z, animate = true) {
+    if (!this.interieur) return;
+    if (this.anim) this.finirAnim();
+    const { W, D } = this.limites, mx = Math.max(0, W / 2 - MARGE_360), mz = Math.max(0, D / 2 - MARGE_360), d = this.regard();
+    const pos = new THREE.Vector3(clamp(x, -mx, mx), this.yeux, clamp(z, -mz, mz));
+    this.flyTo(pos, pos.clone().addScaledVector(d, RAYON_360), animate);
+  }
+  /* Un pas en avant (d > 0) ou en arrière, dans la direction du regard */
+  pas(d) { const r = this.regard(), plat = Math.hypot(r.x, r.z); if (plat > 1e-6) this.allerA(this.camera.position.x + r.x / plat * d, this.camera.position.z + r.z / plat * d); }
+  /* Élargit (k > 1) ou resserre le champ de vision */
+  champ(k) { this.camera.fov = clamp(this.camera.fov * k, 30, 85); this.camera.updateProjectionMatrix(); this.dirty = true; }
+  /* Clic dans la vue 360 : sur le sol, on s'y rend ; sur un mur ou un meuble, on s'en approche sans y entrer */
+  avancer(ev) {
+    const r = this.renderer.domElement.getBoundingClientRect(), cam = this.camera.position;
+    this.ray.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), this.camera);
+    const plein = o => { const m = [].concat(o.material || [])[0]; return o.isMesh && m && m.visible !== false && !(m.transparent && m.opacity < 0.3); };
+    const P = this.ray.intersectObjects(this.root.children, true).find(h => plein(h.object))?.point;
+    if (!P) return;
+    if (P.y <= 0.12) { this.allerA(P.x, P.z); return; }
+    const dx = P.x - cam.x, dz = P.z - cam.z, d = Math.hypot(dx, dz);
+    if (d > 1) this.allerA(P.x - dx / d * 0.8, P.z - dz / d * 0.8);
   }
   frameAll(animate = true) {
+    // Vue 360 : « recentrer » ramène au milieu de la pièce
+    if (this.interieur) { this.entrerInterieur(); return; }
     if (this.kind === 'room' && this.vueEnsemble) { this.flyTo(this.vueEnsemble.pos.clone(), this.vueEnsemble.cible.clone(), animate); return; }
     const g = this.geo; if (!g) return;
     const yc = g.yBase + g.H / 2 - 0.05, dist = (g.H / 2) / Math.tan(this.camera.fov * Math.PI / 360) * 1.12;

@@ -2,6 +2,28 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.26.0 — 30 décembre 2026
+
+Une nouvelle façon de voir une pièce : de l'intérieur. La vue Pièce 3D existante ne change pas. Le schéma de la base ne change pas.
+
+**Ajouté**
+
+- **Vue 360 d'une pièce.** Dans la vue « Pièce 3D », le bouton « Vue 360 » place au milieu de la pièce, à hauteur d'yeux (1,60 m). On regarde tout autour en glissant la souris ou le doigt, comme dans une photo panoramique ; un clic sur le sol y mène ; un clic sur un mur ou un meuble en rapproche, sans le traverser. On ne sort jamais de la pièce. Un clic sur une prise, une baie ou un équipement ouvre sa fiche, comme dans la vue d'ensemble.
+  - Clavier : flèches gauche et droite pour tourner, haut et bas pour avancer et reculer, « + » et « - » pour resserrer ou élargir le champ. La molette fait de même.
+  - « Recentrer » ramène au milieu. Un nouveau clic sur « Vue 360 » ressort : on retrouve la vue d'ensemble, avec sa coupe comme on l'avait laissée.
+  - La fiche d'une pièce porte aussi un bouton « Vue 360 », qui y mène directement.
+  - De l'intérieur, la pièce a un plafond et une lumière douce suit le regard : une pièce fermée n'est pas sombre.
+- Elle montre le modèle de NetCarto (les murs, le fichier 3D de la pièce s'il y en a un, les prises et les équipements à leur place). Ce n'est pas une photo : il n'y a rien à photographier, et elle existe pour toutes les pièces.
+
+**Corrigé**
+
+- **Changer de thème ne ramène plus la caméra au départ** dans la vue Pièce 3D : elle reste où on l'avait mise.
+
+**À savoir**
+
+- Le déplacement se fait en ligne droite vers le point choisi : on peut passer « à travers » un meuble bas pour atteindre un point du sol que l'on voit derrière lui.
+- Essayée dans Chromium, à la souris, au clavier et au doigt simulé ; pas encore sur un vrai téléphone.
+
 ## 0.25.1 — 30 décembre 2026
 
 L'onglet Inventaire tient dans l'écran et montre deux fois plus d'équipements. Mise en forme seulement : ni les données, ni l'export, ni le schéma de la base ne changent.

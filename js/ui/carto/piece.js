@@ -12,7 +12,7 @@ import { Actions, Changes, isMobile, Modal, run, tactile, toast, undoAction } fr
 import { Carto, renderCarto, select, Views3D } from './carto.js';
 import { opt } from './fiches.js';
 
-const VuePiece = { cle: '', roomId: null };
+const VuePiece = { cle: '', roomId: null, vouloir360: false };
 const Fichier = { texte: null, nom: '', lu: null, roomId: null };
 /* Dimensions dans lesquelles le fichier 3D d'une pièce doit tenir */
 const gabaritDe = room => { const f = byId(room.floorId); return { w: room.w, h: room.h, hauteur: Number.isFinite(f.ceiling) ? f.ceiling : HAUTEUR }; };
@@ -25,7 +25,7 @@ function renderPieceView() {
     host.innerHTML = '<div class="pieceview"><div class="r3d"><div id="p3d-canvas"></div><div class="overlay tl wrap" id="p3d-tools"></div><div class="overlay bl legend" id="p3d-legend"></div></div></div>';
     Views3D.piece = new Viewer3D($('#p3d-canvas'), { onObject: id => select(id, { keep: true }) });
     // Le thème change les couleurs des matières : la scène est reconstruite
-    document.addEventListener('netcarto:theme', () => { VuePiece.cle = ''; if (Carto.view === 'piece') renderPieceView(); });
+    document.addEventListener('netcarto:theme', () => { VuePiece.cle = VuePiece.roomId ? `${VuePiece.roomId}|theme` : ''; if (Carto.view === 'piece') renderPieceView(); });
   }
   const v = Views3D.piece, l = locOf(Carto.sel || ''), pieces = Store.idx.roomsByFloor.get(l.floor?.id || Carto.floorId) || [];
   const room = l.room || pieces.find(r => r.id === VuePiece.roomId) || pieces[0] || null;
@@ -39,22 +39,34 @@ function renderPieceView() {
   if (VuePiece.cle !== cle) { VuePiece.cle = cle; VuePiece.roomId = room.id; v.showRoom(room.id, meme); }
   // Tant que la 3D n'est pas chargée, la scène attend ; la légende (nombre de triangles) est refaite quand elle est prête
   if (!v.ok) { const suite = v.queue; v.queue = () => { suite?.(); if (Carto.view === 'piece') renderPieceView(); }; }
+  // Demandée depuis la fiche de la pièce : la vue 360 s'ouvre dès que la scène est prête
+  if (VuePiece.vouloir360 && v.ok && v.kind === 'room') { VuePiece.vouloir360 = false; if (!v.interieur) v.entrerInterieur(); }
   v.setSelected(Carto.sel);
-  const freres = Store.idx.roomsByFloor.get(room.floorId) || [];
+  const dedans = !!v.interieur, freres = Store.idx.roomsByFloor.get(room.floorId) || [];
   $('#p3d-tools').classList.toggle('ouvert', Carto.outils);
   $('#p3d-tools').innerHTML = `<select data-chg="piece-pick" data-tip="Changer de pièce" aria-label="Pièce affichée">${freres.map(r => opt(r.id, r.name, room.id)).join('')}</select>
     <button class="btn m-only tl-plus ${Carto.outils ? 'on' : ''}" data-act="tl-plus" data-tip="Outils|Afficher ou replier les outils de la vue">${ico('list')}Outils</button>
-    <button class="btn ${v.coupe ? 'on' : ''}" data-act="piece-coupe" aria-pressed="${v.coupe}" data-tip="Vue en coupe|Coupe les murs et le mobilier à 1,20 m pour voir dans la pièce. Désactivée, la pièce s'affiche en entier.">${ico('rack')}Coupe</button>
-    <button class="btn icon" data-act="piece-fit" data-tip="Recentrer|Recadrer la vue sur toute la pièce" aria-label="Recentrer la vue">${ico('fit')}</button>
+    <button class="btn ${v.coupe ? 'on' : ''}" data-act="piece-coupe" aria-pressed="${v.coupe}" ${dedans ? 'disabled' : ''} data-tip="Vue en coupe|Coupe les murs et le mobilier à 1,20 m pour voir dans la pièce. Désactivée, la pièce s'affiche en entier.${dedans ? ' Sans objet dans la vue 360.' : ''}">${ico('rack')}Coupe</button>
+    <button class="btn ${dedans ? 'on' : ''}" data-act="piece-360" aria-pressed="${dedans}" data-tip="Vue 360|Se placer au milieu de la pièce, à hauteur d'yeux, et regarder tout autour. Un clic sur le sol : s'y rendre. Un nouveau clic sur ce bouton : revenir à la vue d'ensemble.">${ico('eye')}Vue 360</button>
+    <button class="btn icon" data-act="piece-fit" data-tip="${dedans ? 'Recentrer|Revenir au milieu de la pièce' : 'Recentrer|Recadrer la vue sur toute la pièce'}" aria-label="Recentrer la vue">${ico('fit')}</button>
     <button class="btn" data-act="piece-modele" data-id="${room.id}" data-tip="Fichier 3D de la pièce|Un fichier OBJ qui habille la pièce : cloisons, mobilier. La fenêtre donne la règle du fichier.">${ico('upload')}${room.model3d ? 'Remplacer le fichier 3D' : 'Importer un fichier 3D'}</button>`;
   const m = v.modele;
   $('#p3d-legend').innerHTML = `<b>${esc(room.name)}</b><span>${metres(room.w)} × ${metres(room.h)} m · ${metres(gabaritDe(room).hauteur)} m sous plafond</span>
-    <span>${room.model3d ? (m ? `Fichier 3D : ${plural(m.triangles, 'triangle')}` : 'Fichier 3D') : 'Murs simples : aucun fichier 3D'}</span><span>${tactile() ? 'Glisser pour tourner · écarter deux doigts pour zoomer · toucher : fiche' : 'Glisser pour tourner · molette pour zoomer · clic : fiche'}</span>`;
+    <span>${room.model3d ? (m ? `Fichier 3D : ${plural(m.triangles, 'triangle')}` : 'Fichier 3D') : 'Murs simples : aucun fichier 3D'}</span><span>${dedans ? (tactile() ? 'Vue 360 · glisser pour regarder autour · toucher le sol pour avancer · toucher un objet : fiche' : 'Vue 360 · glisser pour regarder autour · clic sur le sol pour avancer · clic sur un objet : fiche · flèches du clavier')
+      : tactile() ? 'Glisser pour tourner · écarter deux doigts pour zoomer · toucher : fiche' : 'Glisser pour tourner · molette pour zoomer · clic : fiche'}</span>`;
 }
 
 Changes['piece-pick'] = el => { if (el.value) { VuePiece.roomId = el.value; select(el.value, { view: 'piece' }); } };
 Actions['piece-coupe'] = () => { const v = Views3D.piece; v.setCoupe(!v.coupe); renderPieceView(); };
 Actions['piece-fit'] = () => Views3D.piece.frameAll();
+/* Vue 360 : entrer dans la pièce ou en ressortir. Depuis la fiche d'une pièce (data-id), la vue Pièce 3D s'ouvre d'abord. */
+Actions['piece-360'] = el => {
+  const id = el.dataset.id, v = Views3D.piece;
+  if (id) { VuePiece.vouloir360 = true; VuePiece.roomId = id; select(id, { view: 'piece' }); return; }
+  if (!v?.ok || v.kind !== 'room') return;
+  if (v.interieur) v.sortirInterieur(); else v.entrerInterieur();
+  renderPieceView();
+};
 
 /* --- Fichier 3D d'une pièce : import, téléchargement, retrait --- */
 function rapport() {
