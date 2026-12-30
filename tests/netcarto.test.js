@@ -2650,6 +2650,10 @@ test('Téléphone : la fenêtre d\'import d\'un étage tient dans l\'écran, rè
 }, { mobile: true });
 
 /* --- Vue « Pièce 3D » et fichier 3D d'une pièce --- */
+/* Attend que la caméra de la vue Pièce ne bouge plus : deux images de suite au même endroit, dans la même direction.
+   Un glissement laisse un élan ; sur une machine lente, il dure plus longtemps qu'un délai fixe. */
+const cameraPosee = page => page.waitForFunction(() => { const v = NetCarto.Views3D.piece, c = v.camera, d = c.getWorldDirection(new c.position.constructor()), cle = [c.position.x, c.position.y, c.position.z, d.x, d.y, d.z].map(n => n.toFixed(4)).join();
+  const meme = !v.anim && v.__cle === cle; v.__cle = cle; return meme; }, null, { polling: 120, timeout: 15000 });
 const pretPiece = page => page.waitForFunction(() => NetCarto.Views3D.piece?.ok && NetCarto.Views3D.piece.kind === 'room' && !NetCarto.Views3D.piece.anim, null, { timeout: 20000 });
 const fichierModele = (page, contenu, nom = 'piece.obj') => page.setInputFiles('#modele-file', { name: nom, mimeType: 'text/plain', buffer: Buffer.from(contenu) });
 /* Position à l'écran du centre de la zone de clic d'un objet, dans la vue de la pièce */
@@ -2693,7 +2697,7 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   await page.click('#detail [data-act=c-view][data-v=piece]'); await pretPiece(page);
   const etat = () => page.evaluate(() => { const v = NetCarto.Views3D.piece, c = v.camera, d = c.getWorldDirection(new c.position.constructor());
     return { dedans: !!v.interieur, x: c.position.x, y: c.position.y, z: c.position.z, cap: Math.atan2(d.x, -d.z), site: Math.asin(d.y), fov: c.fov, coupe: v.coupe, anim: !!v.anim }; });
-  const calme = () => page.waitForFunction(() => !NetCarto.Views3D.piece.anim, null, { timeout: 5000 }).then(() => page.waitForTimeout(120));
+  const calme = () => cameraPosee(page);
   const dansLaPiece = (e, marge = 0.15) => Math.abs(e.x) <= piece.w / 2 - marge && Math.abs(e.z) <= piece.h / 2 - marge;
   const avant = await etat();
   assert.deepStrictEqual([avant.dedans, avant.coupe, avant.fov], [false, true, 35], 'au départ : vue d\'ensemble, en coupe');
@@ -2711,7 +2715,7 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   assert.match(await page.getAttribute('#p3d-canvas canvas', 'aria-label'), /^Vue 360 de la pièce.*flèches/, 'le canevas dit la vue et ses touches à un lecteur d\'écran');
   // Glisser fait tourner le regard sur place : un tour complet est possible, sans quitter le milieu
   const boite = await page.locator('#p3d-canvas').boundingBox(), cx = boite.x + boite.width / 2, cy = boite.y + boite.height / 2;
-  const glisser = async (dx, dy = 0) => { await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx / 2, cy + dy / 2, { steps: 5 }); await page.mouse.move(cx + dx, cy + dy, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(450); };
+  const glisser = async (dx, dy = 0) => { await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx / 2, cy + dy / 2, { steps: 5 }); await page.mouse.move(cx + dx, cy + dy, { steps: 5 }); await page.mouse.up(); await cameraPosee(page); };
   let caps = [milieu.cap], tour = 0;
   for (let i = 0; i < 9; i++) { await glisser(300); const e = await etat(); let d = e.cap - caps.at(-1); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; tour += d; caps.push(e.cap);
     assert.ok(Math.hypot(e.x, e.z) < 0.12 && Math.abs(e.y - 1.6) < 0.08, 'on tourne sur place'); }
@@ -2835,7 +2839,7 @@ test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans 
   const cap = () => page.evaluate(() => { const v = NetCarto.Views3D.piece, d = v.regard(); return Math.atan2(d.x, -d.z); });
   const avant = await cap(), c = await page.locator('#p3d-canvas').boundingBox();
   await doigts(page, [[c.x + c.width / 2, c.y + c.height / 2]], [[c.x + c.width / 2 + 120, c.y + c.height / 2]]);
-  await page.waitForTimeout(500);
+  await cameraPosee(page);
   assert.ok(Math.abs(await cap() - avant) > 0.15, 'glisser le doigt fait tourner le regard');
 }, { mobile: true });
 
@@ -2848,6 +2852,9 @@ test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans 
     if (filtre && !nom.toLowerCase().includes(filtre.toLowerCase())) continue;
     const ctx = await nav.newContext({ viewport: opts.mobile ? { width: 390, height: 800 } : { width: 1600, height: 900 }, hasTouch: !!opts.mobile, isMobile: !!opts.mobile, acceptDownloads: true });
     const page = await ctx.newPage(), erreurs = [];
+    // Les machines de GitHub sont plus lentes que le poste de travail : NETCARTO_TEST_RALENTI=6 rejoue les scénarios six fois plus lentement,
+    // pour retrouver ici un échec qui ne se voit que là-bas (délais trop courts, élan d'un geste encore en cours)
+    if (+process.env.NETCARTO_TEST_RALENTI > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.NETCARTO_TEST_RALENTI });
     // En mode serveur : un vrai serveur NetCarto, sur un dossier de données jetable, avec le jeu de démonstration
     // (option baseVide : la base de toute installation neuve, sans aucun site)
     let app = null, dossier = null, adresse = base;

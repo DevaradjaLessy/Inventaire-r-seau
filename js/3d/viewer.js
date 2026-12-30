@@ -614,7 +614,12 @@ class Viewer3D {
     const [axe, sens, prof] = dedans.reduce((a, b) => b[2] < a[2] ? b : a);
     c[axe] += sens * prof; this.controls.update(); this.dirty = true;
   }
+  /* Solde l'élan laissé par un glissement : les contrôles continuent de tourner quelques images après le geste.
+     Sans cela, un déplacement décidé juste après (clic sur le sol, flèche, recentrage) partirait d'un regard qui bouge encore,
+     et d'autant plus longtemps que la machine affiche peu d'images par seconde. */
+  figer() { const ct = this.controls; if (!ct.enableDamping) return; ct.enableDamping = false; ct.update(); ct.enableDamping = true; }
   flyTo(pos, target, animate = true) {
+    this.figer();
     if (!animate || mouvementReduit()) { this.anim = { p1: pos, q1: target }; this.finirAnim(); return; }
     this.anim = { t0: performance.now(), p0: this.camera.position.clone(), q0: this.controls.target.clone(), p1: pos, q1: target };
   }
@@ -664,15 +669,17 @@ class Viewer3D {
   regarderVers(dx, dz, dy = 0) {
     if (!this.interieur || !(Math.hypot(dx, dz) > 1e-6)) return;
     if (this.anim) this.finirAnim();
+    this.figer();
     const d = new THREE.Vector3(dx, 0, dz).normalize(); d.y = dy; d.normalize();
     this.controls.target.copy(this.camera.position).addScaledVector(d, RAYON_360); this.controls.update(); this.dirty = true;
   }
   /* Tourne le regard sur place, d'un angle en radians (positif : vers la gauche) */
-  tourner(angle) { const d = this.regard(), c = Math.cos(angle), s = Math.sin(angle), plat = Math.hypot(d.x, d.z) || 1; this.regarderVers(d.x * c + d.z * s, -d.x * s + d.z * c, d.y / plat); }
+  tourner(angle) { this.figer(); const d = this.regard(), c = Math.cos(angle), s = Math.sin(angle), plat = Math.hypot(d.x, d.z) || 1; this.regarderVers(d.x * c + d.z * s, -d.x * s + d.z * c, d.y / plat); }
   /* Se rend au point (x, z) du sol, ramené dans la pièce à MARGE_360 des murs ; le regard garde sa direction */
   allerA(x, z, animate = true) {
     if (!this.interieur) return;
     if (this.anim) this.finirAnim();
+    this.figer();
     const { W, D } = this.limites, mx = Math.max(0, W / 2 - MARGE_360), mz = Math.max(0, D / 2 - MARGE_360), d = this.regard();
     const pos = new THREE.Vector3(clamp(x, -mx, mx), this.yeux, clamp(z, -mz, mz));
     this.flyTo(pos, pos.clone().addScaledVector(d, RAYON_360), animate);
@@ -683,6 +690,7 @@ class Viewer3D {
   champ(k) { this.camera.fov = clamp(this.camera.fov * k, 30, 85); this.camera.updateProjectionMatrix(); this.dirty = true; }
   /* Clic dans la vue 360 : sur le sol, on s'y rend ; sur un mur ou un meuble, on s'en approche sans y entrer */
   avancer(ev) {
+    this.figer(); this.camera.updateMatrixWorld();
     const r = this.renderer.domElement.getBoundingClientRect(), cam = this.camera.position;
     this.ray.setFromCamera(new THREE.Vector2((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1), this.camera);
     const plein = o => { const m = [].concat(o.material || [])[0]; return o.isMesh && m && m.visible !== false && !(m.transparent && m.opacity < 0.3); };
