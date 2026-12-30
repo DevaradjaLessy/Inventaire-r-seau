@@ -518,6 +518,16 @@ table.it td.c-acts{padding:3px 8px 3px 0;overflow:visible}
 .mcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .mcard .dico{width:40px;height:40px;border-radius:11px;background:var(--panel3);display:flex;align-items:center;justify-content:center;flex:none}
 .mcard b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Rangement du stock : où le modèle est rangé (carte), titre d'un repère (grille et fiche d'une pièce), choix de la pièce (fiche du modèle) */
+.mcard .rangement{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--txt2);min-width:0}
+.mcard .rangement .ico{width:13px;height:13px;flex:none}
+.mcard .rangement span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mat-groupe{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:6px 2px 0;color:var(--txt2);font-size:12.5px}
+.mat-groupe b{color:var(--txt);font-size:13px}
+.mat-groupe .ico{width:15px;height:15px}
+.rangement-choix{display:flex;gap:6px;min-width:0}
+.rangement-choix select{flex:1;min-width:0}
+.d-sec .repere{font-size:11.5px;font-weight:600;color:var(--txt2);padding:8px 7px 2px}
 .mat-side{background:var(--bg);border-left:1px solid var(--line);overflow:auto;min-height:0;padding:10px 10px 16px}
 .mat-prev{height:250px;position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--canvas2);margin-bottom:10px}
 .pg-row{display:grid;grid-template-columns:105px 64px 100px 90px minmax(0,1fr) 64px auto auto;gap:6px;align-items:center;margin-bottom:6px}

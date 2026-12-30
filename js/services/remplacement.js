@@ -68,7 +68,7 @@ function replaceDevice(devId, catId, sort = 'retire') {
     if (sort === 'stock') {
       const ids = new Set(anciensPorts.map(p => p.id));
       db.ports = db.ports.filter(p => !ids.has(p.id)); retirer(db.devices, dev);
-      const s = db.stock.find(x => x.catalogId === ancien.id); if (s) s.available++; else db.stock.push({ catalogId: ancien.id, available: 1, threshold: 0, location: '' });
+      const s = db.stock.find(x => x.catalogId === ancien.id); if (s) s.available++; else db.stock.push({ catalogId: ancien.id, available: 1, threshold: 0, location: '', roomId: null });
     } else {
       Object.assign(dev, { status: 'retired', mac: dev.mac, notes: `${dev.notes ? dev.notes + ' — ' : ''}Remplacé le ${fmtDate(today())} par ${cat.brand} ${cat.model}.` });
       for (const p of anciensPorts) { if (p.role !== 'pp') p.status = 'down'; p.poe.watts = 0; p.connected = ''; }

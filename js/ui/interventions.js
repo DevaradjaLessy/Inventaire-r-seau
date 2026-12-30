@@ -7,6 +7,7 @@ import { byId, catOf, labelOf } from '../services/requetes.js';
 import { impactOf } from '../services/impact.js';
 import { planRemplacement, replaceDevice } from '../services/remplacement.js';
 import { stockOf } from '../services/installation.js';
+import { rangementDe } from '../services/rangement.js';
 import { Actions, Changes, Modal, toast, undoAction } from './socle.js';
 import { select } from './carto/carto.js';
 
@@ -45,7 +46,7 @@ Actions['dev-replace'] = el => {
   const modeles = Store.db.catalog.filter(m => m.mount === c.mount && m.category === c.category && stockOf(m.id).available > 0).sort((a, b) => (a.id === c.id ? -1 : b.id === c.id ? 1 : `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`)));
   if (!modeles.length) throw new Error(`Aucun ${CATEGORIES[c.category].one.toLowerCase()} en stock pour le remplacement : faites d'abord une entrée en stock.`);
   Modal.open({ title: `Remplacer ${esc(d.hostname)}`, ok: 'Remplacer',
-    body: `<label class="f"><span>Nouveau matériel (stock)</span><select name="cat" data-chg="rempl" data-id="${d.id}" autofocus>${modeles.map(m => `<option value="${m.id}">${esc(m.brand)} ${esc(m.model)}${m.id === c.id ? ' — même modèle' : ''} — ${stockOf(m.id).available} en stock</option>`).join('')}</select></label>
+    body: `<label class="f"><span>Nouveau matériel (stock)</span><select name="cat" data-chg="rempl" data-id="${d.id}" autofocus>${modeles.map(m => `<option value="${m.id}">${esc(m.brand)} ${esc(m.model)}${m.id === c.id ? ' — même modèle' : ''} — ${stockOf(m.id).available} en stock${rangementDe(m.id) ? ` (${esc(rangementDe(m.id))})` : ''}</option>`).join('')}</select></label>
       <div id="rempl-bilan">${bilanRemplacement(d.id, modeles[0].id)}</div>
       <p class="muted" style="margin:12px 0 6px">Le nouveau reprend le nom <b>${esc(d.hostname)}</b>, l'adresse ${d.ip ? `<b>${esc(d.ip)}</b>` : 'IP'} et l'emplacement. Son adresse MAC et son numéro de série sont à saisir ensuite.</p>
       <label class="row" style="margin-bottom:6px"><input type="radio" name="sort" value="retire" checked> <span><b>Ancien matériel hors service</b> — il reste à l'inventaire (retour SAV, mise au rebut)</span></label>

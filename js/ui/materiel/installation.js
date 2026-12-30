@@ -9,6 +9,7 @@ import { Actions, Changes, Inputs, Modal, showTab, toast, UI, undoAction } from 
 import { Carto, select } from '../carto/carto.js';
 import { opt } from '../carto/fiches.js';
 import { openAdd } from '../carto/structure.js';
+import { placeLibre } from '../../services/structure.js';
 
 /* ---------- Ajout, installation et déplacement (fenêtre en cascade) ----------
    Une seule fenêtre pour trois gestes : installer un modèle du stock (onglet Matériel), ajouter un équipement déjà en place
@@ -134,7 +135,7 @@ Actions['inst-renseigner'] = () => { Inst.ou = modesDe(Inst.cat)[0]; Inst.precis
 Actions['inst-creer-piece'] = () => {
   const memo = { ...Inst }, etage = Inst.floor;
   if (!etage) return;
-  openAdd('room', etage, {}, id => openInstall({ ...memo.o, catId: memo.cat.id, roomId: id }, memo));
+  openAdd('room', etage, { ...placeLibre(etage) }, id => openInstall({ ...memo.o, catId: memo.cat.id, roomId: id }, memo));
 };
 Actions['inst-vers-carto'] = () => { Modal.close(); showTab('carto'); };
 /* Depuis l'Inventaire : ajouter un équipement, en choisissant son modèle et son emplacement */

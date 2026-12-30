@@ -11,7 +11,7 @@ import { ipValide, verifierUnicite } from './doublons.js';
 /* --- Installation, déplacement et retrait --- */
 const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', rack: 'BAIE' }, PREFIXE_PASSIF = { patch: 'PP', fiber: 'FO', cablemgr: 'PC' };
 sansHeritage(HOST_PREFIX, PREFIXE_PASSIF);
-const stockOf = catId => Store.idx.stock.get(catId) || { catalogId: catId, available: 0, threshold: 0, location: '' };
+const stockOf = catId => Store.idx.stock.get(catId) || { catalogId: catId, available: 0, threshold: 0, location: '', roomId: null };
 const installedCount = catId => (Store.idx.devByCat.get(catId) || []).length + (catId === 'cat-outlet' ? Store.db.outlets.length : 0);
 /* Propose un nom libre : préfixe du type + bâtiment et niveau + numéro */
 function suggestName(cat, roomId) {
@@ -118,7 +118,7 @@ function removeDevice(id, mode) {
     if (mode === 'stock') {
       db.ports = db.ports.filter(p => !pids.has(p.id));
       retirer(db.devices, dev);
-      const s = db.stock.find(x => x.catalogId === cat.id); if (s) s.available++; else db.stock.push({ catalogId: cat.id, available: 1, threshold: 0, location: '' });
+      const s = db.stock.find(x => x.catalogId === cat.id); if (s) s.available++; else db.stock.push({ catalogId: cat.id, available: 1, threshold: 0, location: '', roomId: null });
     } else {
       Object.assign(dev, { status: 'retired', rackId: null, u: null, roomId: null, x: null, y: null, notes: `${dev.notes ? dev.notes + ' — ' : ''}Retiré le ${fmtDate(today())}. Ancien emplacement : ${was}` });
       for (const p of portsOf(id)) { if (p.role !== 'pp') p.status = 'down'; p.poe.watts = 0; }
@@ -135,7 +135,7 @@ function stockMove(catId, qty, reason = '') {
   const cat = Store.idx.cat.get(catId), st = stockOf(catId);
   if (st.available + qty < 0) throw new Error(`Stock insuffisant : ${st.available} disponible(s).`);
   Store.commit('stock', `${qty > 0 ? 'Entrée en' : 'Sortie de'} stock : ${Math.abs(qty)} × ${cat.brand} ${cat.model}${reason ? ` (${reason})` : ''}`, db => {
-    let s = db.stock.find(x => x.catalogId === catId); if (!s) { s = { catalogId: catId, available: 0, threshold: 0, location: '' }; db.stock.push(s); }
+    let s = db.stock.find(x => x.catalogId === catId); if (!s) { s = { catalogId: catId, available: 0, threshold: 0, location: '', roomId: null }; db.stock.push(s); }
     s.available += qty;
   }, catId);
 }

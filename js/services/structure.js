@@ -14,7 +14,7 @@ function emptyBase() {
   const db = emptyDb();
   db.vlans = VLANS_DEF.map(v => ({ ...v, subnet: '' }));
   db.catalog = defaultCatalog();
-  db.stock = db.catalog.map(c => ({ catalogId: c.id, available: 0, threshold: 0, location: '' }));
+  db.stock = db.catalog.map(c => ({ catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null }));
   db.meta.seq = 100;
   return db;
 }
@@ -50,6 +50,15 @@ function addRoom(floorId, v) {
   checkRoom(floor, e);
   return Store.commit('add', `Création de la pièce ${e.name} (${labelOf(floorId)})`, db => { e.id = nextId(db, 'room'); db.rooms.push(e); return e.id; });
 }
+/* Première place libre d'un étage pour une pièce neuve : { x, y, w, h }, ou null si l'étage est plein.
+   Sert aux raccourcis « créer la pièce » : la fenêtre s'ouvre avec une position qui convient, on n'a plus qu'à donner un nom. */
+function placeLibre(floorId) {
+  const f = byId(floorId), autres = Store.db.rooms.filter(r => r.floorId === floorId);
+  for (const [w, h] of [[6, 5], [4, 4], [3, 3], [2, 2], [1, 1]])
+    for (let y = 0; y + h <= f.height; y += 0.5) for (let x = 0; x + w <= f.width; x += 0.5)
+      if (!autres.some(r => x < r.x + r.w && r.x < x + w && y < r.y + r.h && r.y < y + h)) return { x, y, w, h };
+  return null;
+}
 /* Modifie un site, un bâtiment, un étage ou une pièce */
 function updateStructure(id, v) {
   const e = byId(id), t = typeOf(id), n = {};
@@ -77,7 +86,9 @@ function deleteStructure(id) {
   if (n) throw new Error(`Suppression impossible : ${labelOf(id)} contient encore ${n} ${{ site: 'bâtiment(s)', building: 'étage(s)', floor: 'pièce(s)' }[t]}.`);
   if (t === 'room') { const c = (I.racksByRoom.get(id) || []).length + (I.devByRoom.get(id) || []).length + (I.outByRoom.get(id) || []).length; if (c) throw new Error(`Suppression impossible : la pièce contient encore ${c} élément(s) (baies, équipements ou prises).`); }
   const key = { site: 'sites', building: 'buildings', floor: 'floors', room: 'rooms' }[t];
-  Store.commit('remove', `Suppression de ${labelOf(id)}`, db => { retirer(db[key], e); });
+  // Le stock rangé dans la pièce n'est pas supprimé avec elle : il redevient « non rangé » et garde son repère
+  const range = t === 'room' ? Store.db.stock.filter(s => s.roomId === id).length : 0;
+  Store.commit('remove', `Suppression de ${labelOf(id)}${range ? ` (${range} ligne${range > 1 ? 's' : ''} de stock à ranger ailleurs)` : ''}`, db => { for (const s of db.stock) if (t === 'room' && s.roomId === id) s.roomId = null; retirer(db[key], e); });
 }
 /* --- VLAN --- */
 const vlanUse = id => Store.db.ports.filter(p => p.vlan === id).length;
@@ -100,4 +111,4 @@ function deleteVlan(id) {
   Store.commit('remove', `Suppression du VLAN ${id}`, db => { db.vlans = db.vlans.filter(v => v.id !== id); });
 }
 
-export { addBuilding, addFloor, addRoom, addSite, deleteStructure, deleteVlan, emptyBase, saveVlan, updateStructure, vlanUse };
+export { addBuilding, addFloor, addRoom, addSite, deleteStructure, deleteVlan, emptyBase, placeLibre, saveVlan, updateStructure, vlanUse };

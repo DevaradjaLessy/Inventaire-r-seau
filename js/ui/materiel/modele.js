@@ -73,7 +73,7 @@ function openModelForm(c) {
         const id = Store.commit('catalog', `Nouveau modèle au catalogue : ${f.brand} ${f.model}`, db => {
           let id2 = 'cat-' + norm(`${f.brand}-${f.model}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); while (db.catalog.some(x => x.id === id2)) id2 += '-' + (++db.meta.seq).toString(36);
           db.catalog.push({ id: id2, layer: null, specs: {}, visual: { color: f.color, accent: '#38bdf8', logo: f.brand, frontImage: f.frontImage, ...(encl ? { width: tplName === 'rack' ? 0.75 : 0.6, depth: tplName === 'rack' ? 1.07 : 0.45 } : {}) }, ...data });
-          db.stock.push({ catalogId: id2, available: Math.max(0, f.available || 0), threshold: Math.max(0, f.threshold || 0), location: '' });
+          db.stock.push({ catalogId: id2, available: Math.max(0, f.available || 0), threshold: Math.max(0, f.threshold || 0), location: '', roomId: null });
           return id2;
         });
         Mat.sel = id; Mat.cat = '';

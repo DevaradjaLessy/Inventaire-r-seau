@@ -15,6 +15,8 @@ import { traceSection } from './tracage.js';
 import { interventionsSec } from '../planning.js';
 import { structButtons } from './structure.js';
 import { liaisonsDe } from '../../services/liaisons.js';
+import { stockOf } from '../../services/installation.js';
+import { stockDeLaPiece } from '../../services/rangement.js';
 import { batLabel } from '../../services/requetes.js';
 
 /* Équipements de l'inventaire par adresse MAC, pour rattacher une adresse vue par un switch */
@@ -101,12 +103,16 @@ const Detail = {
   room(e) {
     const I = Store.idx, racks = I.racksByRoom.get(e.id) || [], devs = I.devByRoom.get(e.id) || [], outs = I.outByRoom.get(e.id) || [];
     const st = groupBy(outs, o => outletInfo(o.id).status);
+    // Stock rangé dans la pièce (onglet Matériel), regroupé par repère : armoire, étagère, boîte
+    const range = stockDeLaPiece(e.id), nRange = range.reduce((n, [, l]) => n + l.length, 0);
+    const stock = range.map(([repere, l]) => `${range.length > 1 || repere ? `<div class="repere">${esc(repere || 'Sans repère')}</div>` : ''}${l.map(c => `<div class="li" data-act="go" data-id="${c.id}" data-tip="${esc(c.brand)} ${esc(c.model)}|Ouvrir ce modèle dans l'onglet Matériel">${ico(CATEGORIES[c.category].icon)}<span>${esc(c.model)}</span><small>${stockOf(c.id).available} en stock</small></div>`).join('')}`).join('');
     return dHead('room', e.name, `${ROOM_TYPES[e.type]?.label || ''} · ${esc(locLabel(e.floorId))}`) +
       sec('', structButtons(e)) +
       sec('Vue 3D', `<p class="muted" style="margin:0 0 8px">${e.model3d ? 'Un fichier 3D habille cette pièce.' : 'Aucun fichier 3D : la pièce s\'affiche avec des murs simples.'}</p><div class="btns"><button class="btn sm pri" data-act="c-view" data-v="piece">${ico('room')}Vue 3D</button><button class="btn sm" data-act="piece-360" data-id="${e.id}" data-tip="Vue 360|Se placer au milieu de la pièce et regarder tout autour">${ico('eye')}Vue 360</button><button class="btn sm" data-act="piece-modele" data-id="${e.id}" data-tip="Fichier 3D de la pièce|Un fichier OBJ qui habille la pièce : cloisons, mobilier. La fenêtre donne la règle du fichier.">${ico('upload')}${e.model3d ? 'Remplacer le fichier 3D' : 'Importer un fichier 3D'}</button></div>`) +
-      sec('Résumé', kv([['Surface', `${Math.round(e.w * e.h)} m²`], ['Dimensions', `${e.w} × ${e.h} m`], ['Baies', racks.length], ['Équipements', devs.length], ['Prises murales', outs.length], outs.length ? ['Prises actives', `${(st.get('up') || []).length} / ${outs.length}`] : null])) +
+      sec('Résumé', kv([['Surface', `${Math.round(e.w * e.h)} m²`], ['Dimensions', `${e.w} × ${e.h} m`], ['Baies', racks.length], ['Équipements', devs.length], nRange ? ['Stock rangé', plural(nRange, 'modèle')] : null, ['Prises murales', outs.length], outs.length ? ['Prises actives', `${(st.get('up') || []).length} / ${outs.length}`] : null])) +
       sec('Baies', racks.map(r => li(r.id, r.name, `${rackUsage(r.id).pct} %`)).join('')) +
       sec('Équipements', devs.map(d => li(d.id, d.hostname, esc(catOf(d).model))).join('')) +
+      sec(`Stock rangé ici (${nRange})`, stock) +
       sec('Prises murales', outs.map(o => { const inf = outletInfo(o.id); return `<div class="li" data-act="sel" data-id="${o.id}"><i class="pc ${inf.status === 'idle' || inf.status === 'free' ? 'hollow' : ''}" style="background:${STATE_COL[inf.status]}"></i><span>${esc(o.label)}</span><small>${OUTLET_USAGE[o.usage]} · ${STATE_LABEL[inf.status]}</small></div>`; }).join(''));
   },
   rack(e) {

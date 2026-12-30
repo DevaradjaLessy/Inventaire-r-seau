@@ -23,6 +23,11 @@ function serveur() {
 }
 /* Raccourcis exécutés dans la page */
 const idDe = (page, nom) => page.evaluate(n => { const d = NetCarto.Store.db; return (d.racks.find(r => r.name === n) || d.devices.find(x => x.hostname === n) || d.outlets.find(o => o.label === n) || {}).id; }, nom);
+/* Les étages de la démonstration sont entièrement occupés : pour y créer une pièce, un scénario agrandit d'abord l'étage (par la fenêtre « Modifier ») */
+const agrandir = async (page, etage, metres = 8) => {
+  await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), etage); await page.click('#detail [data-act=st-edit]'); await page.waitForSelector('.modal [name=width]');
+  await page.fill('.modal [name=width]', String(+(await page.inputValue('.modal [name=width]')) + metres)); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(150);
+};
 const choisir = async (page, nom, o) => page.evaluate(([i, o2]) => NetCarto.select(i, o2), [await idDe(page, nom), o]);
 const pret3D = page => page.waitForFunction(() => NetCarto.Views3D.main?.ok && NetCarto.Views3D.main.ports.length, null, { timeout: 20000 });
 
@@ -163,6 +168,7 @@ test('Inventaire : ajouter un équipement — dans une pièce de la carte, dans 
   await page.click('[data-tab=inv]');
   const m = await page.evaluate(() => { const d = NetCarto.Store.db, tel = d.catalog.find(c => c.category === 'phone'), sw = d.catalog.find(c => c.id === 'cat-c9200l-24p-4g'), piece = d.rooms.find(r => r.type === 'office');
     return { tel: tel.id, sw: sw.id, piece: piece.id, etage: piece.floorId, bat: d.floors.find(f => f.id === piece.floorId).buildingId, pieces: d.rooms.filter(r => r.floorId === piece.floorId).map(r => r.id).sort(), n: d.devices.length }; });
+  await agrandir(page, m.etage); await page.click('[data-tab=inv]');
   const etat = () => page.evaluate(() => { const d = NetCarto.Store.db, x = d.devices.at(-1); return { n: d.devices.length, nom: x.hostname, baie: x.rackId, piece: x.roomId, x: x.x, y: x.y, serie: x.serial, ports: d.ports.filter(p => p.deviceId === x.id).length }; });
   const stock = id => page.evaluate(i => NetCarto.Store.idx.stock.get(i).available, id);
   const ouvrir = async modele => { await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]'); await page.selectOption('#inst-body select[name=modele]', modele); };
@@ -249,10 +255,11 @@ test('Inventaire : ajouter un équipement — dans une pièce de la carte, dans 
   await page.selectOption('#inst-body select[name=bld]', m.bat); await page.selectOption('#inst-body select[name=floor]', m.etage);
   await page.click('#inst-body [data-act=inst-creer-piece]'); await page.waitForSelector('.modal input[name=name]');
   assert.match(await page.locator('.modal .modal-h, .modal h3, .modal header').first().innerText(), /Nouvelle pièce/);
-  const libre = await page.evaluate(i => { const d = NetCarto.Store.db, f = d.floors.find(x => x.id === i), autres = d.rooms.filter(r => r.floorId === i);
-    for (let y = 0; y + 2 <= f.height; y += 0.5) for (let x = 0; x + 2 <= f.width; x += 0.5) if (!autres.some(r => x < r.x + r.w && r.x < x + 2 && y < r.y + r.h && r.y < y + 2)) return { x, y }; return null; }, m.etage);
-  if (libre) {
-    await page.fill('.modal input[name=name]', 'Réserve du lot A'); await page.fill('.modal input[name=x]', String(libre.x)); await page.fill('.modal input[name=y]', String(libre.y)); await page.fill('.modal input[name=w]', '2'); await page.fill('.modal input[name=h]', '2');
+  // La fenêtre arrive avec une place libre de l'étage : il ne reste que le nom à donner
+  const propose = await page.evaluate(() => ['x', 'y', 'w', 'h'].map(n => +document.querySelector(`.modal input[name=${n}]`).value));
+  assert.ok(propose[0] >= 40 && propose[2] >= 1 && propose[3] >= 1, `place libre proposée : ${propose.join(', ')}`);
+  {
+    await page.fill('.modal input[name=name]', 'Réserve du lot A');
     await page.click('[data-act=modal-ok]'); await page.waitForSelector('#inst-body select[name=room]');
     const neuve = await page.evaluate(() => NetCarto.Store.db.rooms.find(r => r.name === 'Réserve du lot A').id);
     assert.strictEqual(await page.inputValue('#inst-body select[name=room]'), neuve, 'l\'ajout reprend, la pièce neuve est choisie');
@@ -314,6 +321,74 @@ test('Matériel : installation, retrait hors service, glisser-déposer, nouveau 
   await page.click('[data-tab=mat]'); await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
   await page.fill('.modal [name=brand]', 'Netgear'); await page.fill('.modal [name=model]', 'M4300-28G'); await page.click('[data-act=model-grp-add]'); await page.click('[data-act=modal-ok]');
   assert.deepStrictEqual(await page.evaluate(() => { const c = NetCarto.Store.db.catalog.at(-1); return [c.id, c.mount, c.ports.length]; }), ['cat-netgear-m4300-28g', 'rack', 2]);
+});
+test('Matériel : ranger le stock — une pièce de la carte et un repère, facultatifs ; le rangement se filtre, se regroupe par repère, se cherche ; la fiche de la pièce liste ce qui y est rangé ; supprimer la pièce ne perd pas le stock', async page => {
+  const SW = 'cat-c9200l-24p-4g', PP = 'cat-pp48';
+  const stock = id => page.evaluate(i => { const d = NetCarto.Store.db, s = d.stock.find(x => x.catalogId === i); return [s.roomId ? d.rooms.find(r => r.id === s.roomId).name : null, s.location, s.available]; }, id);
+  const rang = () => page.locator('#mat-cats [data-act=mat-rang]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  const cartes = () => page.locator('#mat-grid .mcard').evaluateAll(l => l.map(e => e.dataset.id));
+  const repere = async t => { await page.fill('#mat-info [data-chg=stock-repere]', t); await page.press('#mat-info [data-chg=stock-repere]', 'Tab'); };
+  await page.click('[data-tab=mat]');
+  // La démonstration range son stock dans le local de stock ; deux modèles restent à ranger
+  const debut = await rang();
+  assert.ok(debut.some(t => /^Local stock IT \d+$/.test(t)) && debut.includes('Non rangé 2'), debut.join(' | '));
+  // Ajouter au stock reste un geste d'un clic : aucune fenêtre, rien à préciser
+  await page.click(`.mcard[data-id=${SW}]`); const avant = (await stock(SW))[2];
+  await page.click('#mat-info [data-act=stock-adj][data-d="1"]');
+  assert.strictEqual((await stock(SW))[2], avant + 1); assert.strictEqual(await page.locator('.modal').count(), 0, 'aucune fenêtre ne s\'ouvre');
+  // Ranger ailleurs : la pièce se choisit parmi celles de la carte (stockage d'abord), le repère est mis au propre
+  assert.deepStrictEqual(await page.locator('#mat-info [data-chg=stock-piece] optgroup').evaluateAll(l => l.map(g => g.label)), ['Pièces de stockage', 'Autres pièces']);
+  const magasin = await page.evaluate(() => NetCarto.Store.db.rooms.find(r => r.name === 'Magasin').id);
+  await page.selectOption('#mat-info [data-chg=stock-piece]', magasin); await repere(' armoire 9>boîte  3 ');
+  assert.deepStrictEqual(await stock(SW), ['Magasin', 'armoire 9 › boîte 3', avant + 1]);
+  assert.match(await page.locator(`.mcard[data-id=${SW}] .rangement`).innerText(), /Magasin · armoire 9 › boîte 3/);
+  // Un deuxième modèle dans la même pièce : le repère déjà utilisé là est proposé à la saisie
+  await page.click(`.mcard[data-id=${PP}]`); await page.selectOption('#mat-info [data-chg=stock-piece]', magasin);
+  assert.ok((await page.locator('#reperes-connus option').evaluateAll(l => l.map(o => o.value))).includes('armoire 9 › boîte 3'), 'le repère du premier modèle est proposé');
+  await repere('Armoire 10');
+  // Filtre par pièce : les modèles se regroupent par repère, « armoire 9 » avant « Armoire 10 »
+  await page.click(`#mat-cats [data-act=mat-rang][data-r=${magasin}]`);
+  assert.deepStrictEqual(await page.locator('#mat-grid .mat-groupe b').allInnerTexts(), ['armoire 9 › boîte 3', 'Armoire 10']);
+  assert.deepStrictEqual(await cartes(), [SW, PP]);
+  await page.click(`#mat-cats [data-act=mat-rang][data-r=${magasin}]`);
+  // La recherche trouve un modèle par son repère, accents ou non
+  await page.fill('[data-inp=mat-q]', 'boite 3'); assert.deepStrictEqual(await cartes(), [SW]); await page.fill('[data-inp=mat-q]', '');
+  // « Non rangé » : un modèle en stock sans pièce ; le repère seul ne suffit pas à le dire rangé
+  await page.click(`.mcard[data-id=${PP}]`); await page.selectOption('#mat-info [data-chg=stock-piece]', '');
+  assert.deepStrictEqual(await stock(PP), [null, 'Armoire 10', (await stock(PP))[2]]);
+  assert.ok((await rang()).includes('Non rangé 3'), (await rang()).join(' | '));
+  await page.click('#mat-cats [data-act=mat-rang][data-r=aucun]'); assert.ok((await cartes()).includes(PP)); assert.strictEqual((await cartes()).length, 3);
+  await page.click('#mat-cats [data-act=mat-rang][data-r=aucun]');
+  // Cartographie : la fiche de la pièce liste le stock qui y est rangé ; un clic ouvre le modèle dans Matériel
+  await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), magasin);
+  const fiche = await page.locator('#detail').innerText();
+  assert.match(fiche, /Stock rangé ici \(1\)/i); assert.match(fiche, /armoire 9 › boîte 3/);
+  await page.click(`#detail [data-act=go][data-id=${SW}]`);
+  assert.ok(await page.locator('#tab-mat').isVisible()); assert.strictEqual(await page.locator('.mcard.on').getAttribute('data-id'), SW);
+  // La pièce de rangement n'est pas sur la carte : on la crée d'ici, à une place libre proposée, et le stock y est rangé aussitôt
+  // Tous les étages de la démonstration sont pleins : le raccourci le dit, sans ouvrir de fenêtre
+  await page.click(`.mcard[data-id=${PP}]`); await page.click('#mat-info [data-act=stock-creer-piece]');
+  await page.waitForSelector('.toast'); assert.match(await page.locator('.toast').last().innerText(), /Aucun étage n'a de place libre/);
+  // Deux étages agrandis : eux seuls sont proposés
+  const [e1, e2] = await page.evaluate(() => NetCarto.Store.db.floors.slice(0, 2).map(f => f.id));
+  await agrandir(page, e1); await agrandir(page, e2);
+  await page.click('[data-tab=mat]'); await page.click(`.mcard[data-id=${PP}]`); await page.click('#mat-info [data-act=stock-creer-piece]');
+  await page.waitForSelector('.modal [name=etage]');
+  const proposes = await page.locator('.modal [name=etage] option').count(), tous = await page.evaluate(() => NetCarto.Store.db.floors.length);
+  assert.ok(proposes >= 1 && proposes < tous, `${proposes} étage(s) proposé(s) sur ${tous}`);
+  assert.match(await page.locator('.modal').innerText(), /entièrement occupés ne sont pas proposés/);
+  await page.click('[data-act=modal-ok]'); await page.waitForSelector('.modal input[name=name]');
+  assert.strictEqual(await page.locator('.modal [name=type]').inputValue(), 'storage', 'le type Stockage est proposé');
+  await page.fill('.modal input[name=name]', 'Réserve câbles'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+  assert.deepStrictEqual(await stock(PP), ['Réserve câbles', 'Armoire 10', (await stock(PP))[2]]);
+  assert.ok(await page.locator('#tab-mat').isVisible(), 'on reste dans l\'onglet Matériel');
+  // Supprimer la pièce : le stock reste, avec son repère, et redevient « non rangé » ; l'annulation remet tout
+  const reserve = await page.evaluate(() => NetCarto.Store.db.rooms.find(r => r.name === 'Réserve câbles').id);
+  await page.click('[data-tab=carto]'); await page.evaluate(i => NetCarto.select(i), reserve);
+  await page.click('#detail [data-act=st-del]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await stock(PP), [null, 'Armoire 10', (await stock(PP))[2]]);
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await stock(PP), ['Réserve câbles', 'Armoire 10', (await stock(PP))[2]]);
 });
 test('Tableau de bord : résumé de la supervision — équipements, ports, trafic, couverture de l\'inventaire, ports les plus chargés', async page => {
   await page.click('[data-tab=dash]');
@@ -2890,7 +2965,7 @@ test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans 
       if (!opts.baseLibre) { const ecart = await page.evaluate(() => (window.NetCarto?.Store.db ? NetCarto.Store.validate(JSON.parse(JSON.stringify(NetCarto.Store.db))) : null)).catch(() => null); assert.strictEqual(ecart, null, 'la base laissée par ce scénario ne passerait pas le contrôle d\'import'); }
       assert.deepStrictEqual(erreurs, [], 'erreurs dans la console du navigateur');
       console.log('  ok    ' + nom);
-    } catch (e) { echecs++; console.log('  ÉCHEC ' + nom + '\n        ' + String(e.message).split('\n').slice(0, process.env.NETCARTO_TEST_DETAIL ? 30 : 3).join('\n        ')); }
+    } catch (e) { echecs++; console.log('  ÉCHEC ' + nom + '\n        ' + String(process.env.NETCARTO_TEST_DETAIL ? e.stack : e.message).split('\n').slice(0, process.env.NETCARTO_TEST_DETAIL ? 30 : 3).join('\n        ')); }
     await ctx.close();
     if (app) { await app.arreter(); fs.rmSync(dossier, { recursive: true, force: true }); }
   }

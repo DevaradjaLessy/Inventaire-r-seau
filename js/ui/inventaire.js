@@ -129,7 +129,7 @@ Actions['inv-go'] = el => goto(el.dataset.id);
 /* Depuis une alerte du tableau de bord : la liste des équipements sans emplacement */
 Actions['inv-sans-lieu'] = () => { Object.assign(Inv, { q: '', group: 'sanslieu', type: '', bld: '', status: '', brand: '', page: 0 }); UI.dirty.add('inv'); showTab('inv'); };
 /* Ouvre un objet quelconque : Cartographie, ou onglet Matériel pour un modèle du catalogue */
-Actions.go = el => { const id = el.dataset.id; if (typeOf(id) === 'catalog') { Mat.sel = id; Mat.cat = ''; UI.dirty.add('mat'); showTab('mat'); } else goto(id); };
+Actions.go = el => { const id = el.dataset.id; if (typeOf(id) === 'catalog') { Mat.sel = id; Mat.cat = ''; Mat.rang = ''; UI.dirty.add('mat'); showTab('mat'); } else goto(id); };
 const invExportRows = () => invFiltered().map(r => ({ type: r.type, nom: r.hostname, marque: r.brand, modele: r.model, emplacement: r.loc, numero_serie: r.serial, ip: r.ip, mac: r.mac, firmware: r.firmware, date_installation: r.installDate, statut: DEVICE_STATUS[r.status].label }));
 Actions['inv-csv'] = () => {
   const rows = invExportRows(), cols = Object.keys(rows[0] || { type: '' }), q = csvCell;

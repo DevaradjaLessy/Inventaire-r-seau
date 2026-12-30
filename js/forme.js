@@ -28,7 +28,7 @@ const FORME = {
   rooms: { id: 'id', floorId: 'ref:floors', name: 'txt!', type: 'txt!', x: 'num!', y: 'num!', w: 'num!', h: 'num!', model3d: 'obj' },
   catalog: { id: 'id', category: 'parmi:CATEGORIES', brand: 'txt', model: 'txt!', ref: 'txt', template: 'txt!', mount: 'txt!', heightU: 'int', layer: 'txt', poeBudgetW: 'num', poeDrawW: 'num', powerW: 'num',
     firmware: 'txt', specs: 'objet', 'visual.color': 'coul', 'visual.accent': 'coul', 'visual.logo': 'txt', 'visual.frontImage': 'img', 'visual.width': 'num', 'visual.depth': 'num', description: 'txt', ports: 'liste' },
-  stock: { catalogId: 'ref:catalog', available: 'int', threshold: 'int', location: 'txt' },
+  stock: { catalogId: 'ref:catalog', available: 'int', threshold: 'int', location: 'txt', roomId: 'ref?:rooms' },
   racks: { id: 'id', roomId: 'ref:rooms', catalogId: 'ref:catalog', name: 'txt!', heightU: 'entpos', x: 'num', y: 'num', serial: 'txt', installDate: 'date', status: 'parmi:DEVICE_STATUS' },
   devices: { id: 'id', catalogId: 'ref:catalog', hostname: 'txt!', rackId: 'ref?:racks', u: 'int', roomId: 'ref?:rooms', x: 'num', y: 'num', serial: 'txt', ip: 'txt', mac: 'txt', firmware: 'txt', installDate: 'date',
     status: 'parmi:DEVICE_STATUS', layer: 'txt', notes: 'txt' },

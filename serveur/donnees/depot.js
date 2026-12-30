@@ -167,7 +167,7 @@ function creerDepot(pilote, versionSchema) {
     if (meta('initialisee')) return false;
     p.transaction(() => {
       for (const v of depart?.vlans || []) inserer('vlans', v);
-      for (const c of depart?.catalog || []) { inserer('catalog', c); inserer('stock', { catalogId: c.id, available: 0, threshold: 0, location: '' }); }
+      for (const c of depart?.catalog || []) { inserer('catalog', c); inserer('stock', { catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null }); }
       poserMeta('initialisee', 1); poserMeta('demo', 0); poserMeta('maj', Date.now()); if (!meta('revision')) poserMeta('revision', 0);
     });
     return true;

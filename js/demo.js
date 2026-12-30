@@ -46,7 +46,7 @@ function buildDemo() {
   db.meta.demo = true;
   db.vlans = VLANS_DEF.map(v => ({ ...v }));
   db.catalog = defaultCatalog();
-  db.stock = db.catalog.map(c => ({ catalogId: c.id, available: (DEFAULT_STOCK[c.id] || [0, 0])[0], threshold: (DEFAULT_STOCK[c.id] || [0, 0])[1], location: 'Local stock IT (Bât. A, RDC)' }));
+  db.stock = db.catalog.map(c => ({ catalogId: c.id, available: (DEFAULT_STOCK[c.id] || [0, 0])[0], threshold: (DEFAULT_STOCK[c.id] || [0, 0])[1], location: '', roomId: null }));
 
   const R = mulberry32(20261118);
   const ri = (a, b) => a + Math.floor(R() * (b - a + 1));
@@ -387,6 +387,11 @@ function buildDemo() {
     { id: nextId(db, 'int'), ref: portErr ? portErr.id : null, title: 'Contrôler le port en erreur et son cordon', note: '', date: jourDans(5), assignee: '', status: 'planned', createdBy: '', createdAt: now - 3 * H, doneAt: null },
   ];
   db.meta.updatedAt = now;
+  // Le stock est rangé dans le local de stock, sur des étagères repérées ; deux modèles restent à ranger, pour montrer le filtre « Non rangé »
+  const REPERES = { switch: 'Armoire 1 › Étagère 1', router: 'Armoire 1 › Étagère 2', firewall: 'Armoire 1 › Étagère 2', ap: 'Armoire 1 › Étagère 3', phone: 'Armoire 2 › Étagère 1', camera: 'Armoire 2 › Étagère 1',
+    passive: 'Armoire 2 › Étagère 2', consumable: 'Armoire 2 › Bac à cordons', server: 'Au sol, côté porte', ups: 'Au sol, côté porte', rack: 'Au sol, côté porte' };
+  const local = db.rooms.find(r => r.name === 'Local stock IT'), aRanger = db.stock.filter(s => s.available > 0).slice(-2);
+  if (local) for (const s of db.stock) { if (aRanger.includes(s)) continue; s.roomId = local.id; s.location = REPERES[db.catalog.find(c => c.id === s.catalogId).category] || ''; }
   return db;
 }
 
