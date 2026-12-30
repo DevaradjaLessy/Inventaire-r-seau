@@ -381,6 +381,21 @@ test('Windows : installation, service, droits, mise à jour, retour arrière, d�
 });
 
 /* --- Installateur .exe : un seul fichier, fabriqué avec IExpress (fourni avec Windows). Il s'extrait, puis lance l'installation ci-dessus. --- */
+test('Windows : le récapitulatif de fin d\'installation tient dans la fenêtre — aucune ligne de plus de 100 caractères', () => {
+  // Constat du 30 décembre, sur un poste Windows 11 : la ligne « Exploitation » dépassait la fenêtre et se coupait au milieu du mot « sauvegarde »
+  const script = fs.readFileSync(path.join(__dirname, '..', 'windows', 'installer.ps1'), 'utf8');
+  const debut = script.indexOf('Dire "Adresse'), fin = script.indexOf('# Code d\'initialisation', debut);
+  assert.ok(debut > 0 && fin > debut, 'récapitulatif retrouvé dans installer.ps1');
+  const lignes = script.slice(debut, fin).split(/\r?\n/).map(l => /^\s*Dire "(.*)"\s*$/.exec(l)).filter(Boolean)
+    .map(m => m[1].replace(/`"/g, '"').replace(/\$commande/g, 'C:\\Program Files\\NetCarto\\netcarto.cmd').replace(/\$\(\$NetCarto\.Base\)/g, 'C:\\ProgramData\\NetCarto\\donnees')
+      .replace(/\$\(\$NetCarto\.Reglages\)/g, 'C:\\ProgramData\\NetCarto\\netcarto.toml').replace(/\$fichierJournal/g, 'C:\\ProgramData\\NetCarto\\journal\\netcarto.log'));
+  assert.ok(lignes.length >= 6, `lignes du récapitulatif lues : ${lignes.length}`);
+  const longues = lignes.filter(l => l.length > 100);
+  assert.deepStrictEqual(longues, [], 'lignes trop longues');
+  const exploitation = lignes.slice(lignes.findIndex(l => l.startsWith('Exploitation'))).join(' ');
+  for (const commande of ['etat', 'demarrer', 'arreter', 'redemarrer', 'journal', 'compte <identifiant>', 'sauvegarde', 'sauvegardes', 'restaurer <sauvegarde>', 'aide']) assert.ok(exploitation.includes(commande), `la commande « ${commande} » est citée`);
+});
+
 test('Installateur .exe : fichier de directives d\'IExpress et lanceur — forme vérifiée sur toute machine', () => {
   const sed = texteSed({ cible: 'C:\\sortie\\NetCarto-windows-1.2.3.exe', nom: 'NetCarto 1.2.3', dossier: 'C:\\travail\\', fichiers: ['netcarto.zip', 'lancer.cmd'], commande: 'cmd /c lancer.cmd' });
   assert.ok(!/[^\r]\n/.test(sed) && sed.includes('\r\n'), 'fins de ligne CRLF');

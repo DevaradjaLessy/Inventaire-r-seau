@@ -2,6 +2,24 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.25.1 — 30 décembre 2026
+
+L'onglet Inventaire tient dans l'écran et montre deux fois plus d'équipements. Mise en forme seulement : ni les données, ni l'export, ni le schéma de la base ne changent.
+
+**Corrigé**
+
+- **Le tableau de l'inventaire ne déborde plus.** Il demandait 1 779 px de large : sur un écran de 1 440 px, la colonne Statut et les boutons Modifier et Retirer étaient hors de l'écran. Les colonnes ont maintenant une largeur fixée, le statut suit le nom, et les boutons sont toujours visibles. Quand la place manque, les colonnes les moins utiles se retirent, dans cet ordre : date d'installation, type, firmware, numéro de série, marque. Un texte coupé garde sa bulle, qui le donne en entier.
+- **Lignes resserrées** : 37 px au lieu de 55. On voit 15 équipements au lieu de 9 sur un écran de 1 440 × 860, et 12 au lieu de 5 dans une fenêtre de 1 024 × 768.
+- **Barre des filtres sur une ligne.** L'import et les exports passent sur la ligne du titre : ils concernent toute la liste, pas les filtres. Les sept compteurs restent sur une ligne dans une fenêtre étroite.
+- **Sur téléphone** : une fiche courte par équipement (nom et statut, modèle et adresse, emplacement), sans défilement horizontal. Les filtres et le tri se déplient par un bouton « Filtres », qui compte les filtres actifs. Un toucher ouvre l'équipement, où se trouvent Modifier et Retirer.
+- **Tri** : un équipement sans adresse IP, sans numéro de série ou sans date va en fin de liste, dans un sens comme dans l'autre. Auparavant, un tri croissant par adresse commençait par les lignes vides.
+- **Installation sous Windows** : dans la fenêtre de fin, la ligne « Exploitation » dépassait la largeur et se coupait au milieu d'un mot. Elle tient maintenant sur des lignes courtes, et cite `redemarrer` et `aide`.
+
+**À savoir**
+
+- Le double-clic sur `NetCarto-windows-<version>.exe` a été déroulé par une personne sous Windows 11 : extraction, demande de droits, installation, création du compte. Sous Windows Server 2019, l'installateur `.exe` n'a pas encore été essayé ; l'archive et `Installer.cmd`, si.
+- L'adresse MAC reste cherchable et exportée, sans colonne à l'écran.
+
 ## 0.25.0 — 30 décembre 2026
 
 Corrections issues d'un essai complet sous Windows 11 et dans une machine virtuelle Windows Server 2019, et un installateur en un seul fichier. L'essai n'a trouvé aucun blocage : NetCarto s'y installe, s'y exploite, s'y met à jour et s'y désinstalle, et revient seul après un redémarrage du serveur. Le schéma de la base ne change pas.

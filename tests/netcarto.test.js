@@ -107,13 +107,83 @@ test('Inventaire : compteurs, filtres, tri, export CSV, navigation', async page 
   assert.match(await page.$eval('#inv-count', e => e.textContent), /1 – 100 sur 108/);
   await page.click('.ikpi:nth-child(3)'); assert.match(await page.$eval('#inv-count', e => e.textContent), /sur 10/);
   await page.click('th[data-k=ip]');
-  assert.strictEqual(await page.$eval('table.it tbody tr td:nth-child(7)', e => e.textContent), '10.10.99.11');
+  assert.strictEqual(await page.$eval('table.it tbody tr td.c-ip', e => e.textContent), '10.10.99.11');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=inv-csv]')]);
   assert.strictEqual(fs.readFileSync(await dl.path(), 'utf8').split('\r\n').length, 11);
-  await page.click('table.it tbody tr td:nth-child(2)'); await page.waitForTimeout(200);
+  await page.click('table.it tbody tr td.c-hostname'); await page.waitForTimeout(200);
   assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-carto');
   assert.match(await page.locator('#crumb').innerText(), /SW-A0-CORE-01/);
 });
+
+test('Inventaire : le tableau tient dans la fenêtre — statut et actions visibles sans défilement, lignes resserrées, à 1440, 1280 et 1024 px', async page => {
+  // Constat du 30 décembre : le tableau demandait 1 779 px. À 1 440 px, le statut et les boutons Modifier et Retirer étaient hors écran ;
+  // avec des lignes de 55 px, on ne voyait que 9 équipements (5 dans une fenêtre de 1 024 px).
+  const mesurer = () => page.evaluate(() => {
+    const c = document.querySelector('#inv-table'), bord = c.getBoundingClientRect(), lignes = [...c.querySelectorAll('tbody tr')];
+    const dans = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.left >= bord.left - 1 && r.right <= bord.right + 1; };
+    const titre = k => c.querySelector(`th[data-k=${k}]`);
+    return { deborde: c.scrollWidth - c.clientWidth, hauteur: Math.round(lignes[0].getBoundingClientRect().height),
+      visibles: lignes.filter(l => { const r = l.getBoundingClientRect(); return r.top >= bord.top && r.bottom <= innerHeight; }).length,
+      titres: ['hostname', 'status', 'loc', 'ip'].filter(k => !dans(titre(k))), actions: [...lignes[0].querySelectorAll('.acts button')].every(dans),
+      ordre: [...c.querySelectorAll('thead th')].filter(t => t.getBoundingClientRect().width > 0).map(t => t.dataset.k || '') };
+  });
+  for (const [largeur, hauteur, minimum] of [[1440, 860, 14], [1280, 720, 10], [1024, 768, 10]]) {
+    await page.setViewportSize({ width: largeur, height: hauteur }); await page.click('[data-tab=inv]'); await page.waitForTimeout(200);
+    const m = await mesurer(), ou = `à ${largeur} px`;
+    assert.ok(m.deborde <= 1, `${ou} : le tableau déborde de ${m.deborde} px`);
+    assert.deepStrictEqual(m.titres, [], `${ou} : colonnes hors de la fenêtre`);
+    assert.ok(m.actions, `${ou} : les boutons Modifier et Retirer sont visibles`);
+    assert.ok(m.hauteur <= 40, `${ou} : une ligne fait ${m.hauteur} px`);
+    assert.ok(m.visibles >= minimum, `${ou} : ${m.visibles} équipements visibles, ${minimum} attendus au moins`);
+    assert.ok(m.ordre.indexOf('status') < m.ordre.indexOf('model') && m.ordre.indexOf('hostname') < m.ordre.indexOf('status'), `${ou} : le statut suit le nom (${m.ordre.join(', ')})`);
+  }
+  // Dans la fenêtre la plus étroite, les colonnes secondaires se retirent ; les colonnes utiles restent, et le tri marche toujours
+  const ordre = (await mesurer()).ordre;
+  assert.ok(!ordre.includes('installDate') && !ordre.includes('firmware'), 'à 1024 px : date d\'installation et firmware retirés');
+  // Tri par adresse : un équipement sans adresse va en fin de liste, dans un sens comme dans l'autre
+  for (const sens of ['croissant', 'décroissant']) {
+    await page.click('th[data-k=ip]');
+    assert.match(await page.$eval('table.it tbody tr td.c-ip', e => e.textContent), /^\d+\.\d+\.\d+\.\d+$/, `tri ${sens} : la première ligne a une adresse`);
+  }
+  assert.strictEqual(await page.evaluate(() => { document.querySelectorAll('[data-act=inv-page][data-d="1"]')[0].click(); const c = [...document.querySelectorAll('table.it tbody tr td.c-ip')].map(e => e.textContent); return c.at(-1); }), '—', 'les lignes sans adresse ferment la liste');
+  assert.ok((await page.locator('#inv-bar').boundingBox()).height < 70, 'à 1024 px : la barre des filtres tient sur une ligne');
+  // Un texte coupé garde sa bulle : le texte entier reste lisible au survol
+  const coupe = await page.evaluate(() => { const e = [...document.querySelectorAll('#inv-table .tronc')].find(x => x.scrollWidth > x.clientWidth + 1); return e ? { texte: e.textContent, bulle: e.closest('[data-tip]').dataset.tip } : null; });
+  if (coupe) assert.ok(coupe.bulle.includes(coupe.texte), 'la bulle d\'un texte coupé le donne en entier');
+  // Sur un grand écran, les dix colonnes sont là, toujours sans défilement
+  await page.setViewportSize({ width: 1720, height: 900 }); await page.waitForTimeout(150);
+  const grand = await mesurer();
+  assert.deepStrictEqual(grand.ordre, ['type', 'hostname', 'status', 'brand', 'model', 'loc', 'ip', 'serial', 'firmware', 'installDate', ''], 'à 1720 px : toutes les colonnes');
+  assert.ok(grand.deborde <= 1 && grand.actions, 'à 1720 px : rien ne déborde');
+});
+
+test('Inventaire sur téléphone : filtres repliés, une fiche courte par équipement, sans défilement horizontal', async page => {
+  // Constat du 30 décembre : la barre de filtres occupait 245 px, le tableau 1 123 px de large, et l'on ne voyait que 4 équipements
+  await page.tap('[data-tab=inv]'); await page.waitForTimeout(250);
+  const vu = s => page.evaluate(sel => { const e = document.querySelector(sel), r = e?.getBoundingClientRect(); return !!r && r.width > 0 && r.height > 0; }, s);
+  assert.ok(!(await vu('#inv-bar select[data-f=type]')), 'les filtres sont repliés au départ');
+  assert.ok((await page.locator('#inv-bar').boundingBox()).height < 120, 'la barre repliée reste courte');
+  const m = await page.evaluate(() => { const c = document.querySelector('#inv-table'), l = [...c.querySelectorAll('tbody tr')], bord = c.getBoundingClientRect();
+    const dans = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.left >= bord.left - 1 && r.right <= bord.right + 1; };
+    return { deborde: c.scrollWidth - c.clientWidth, hauteur: Math.round(l[0].getBoundingClientRect().height), entete: getComputedStyle(c.querySelector('thead')).display,
+      contenu: ['.c-hostname b', '.c-status', '.c-loc', '.c-model', '.c-ip'].filter(s => !dans(l[0].querySelector(s))), nom: l[0].querySelector('.c-hostname b').getBoundingClientRect().width }; });
+  assert.ok(m.deborde <= 1, `la liste déborde de ${m.deborde} px`);
+  assert.strictEqual(m.entete, 'none', 'pas de ligne de titres : chaque équipement est une fiche');
+  assert.deepStrictEqual(m.contenu, [], 'la fiche montre le nom, le statut, le modèle, l\'adresse et l\'emplacement');
+  assert.ok(m.nom > 60, `le nom se lit en entier (${Math.round(m.nom)} px)`);
+  assert.ok(m.hauteur <= 84, `une fiche fait ${m.hauteur} px`);
+  // Le bouton « Filtres » déplie les filtres et le tri ; un filtre actif se voit sur le bouton
+  await page.tap('[data-act=inv-filtres]');
+  assert.ok(await vu('#inv-bar select[data-f=type]') && await vu('#inv-bar select[data-chg=inv-tri]'), 'filtres et tri dépliés');
+  await page.selectOption('#inv-bar select[data-f=type]', 'switch');
+  assert.match(await page.$eval('#inv-count', e => e.textContent), /sur 10/);
+  assert.match(await page.locator('[data-act=inv-filtres]').innerText(), /1/, 'le bouton compte les filtres actifs');
+  await page.selectOption('#inv-bar select[data-chg=inv-tri]', 'ip');
+  assert.strictEqual(await page.$eval('table.it tbody tr td.c-ip', e => e.textContent), '10.10.99.11');
+  // Une fiche s'ouvre d'un toucher
+  await page.tap('table.it tbody tr td.c-hostname'); await page.waitForTimeout(250);
+  assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-carto');
+}, { mobile: true });
 test('Matériel : installation, retrait hors service, glisser-déposer, nouveau modèle', async page => {
   await page.click('[data-tab=mat]'); await page.click('.mcard[data-id=cat-c9200l-24p-4g]'); await page.click('#mat-info [data-act=install]'); await page.waitForSelector('#inst-body');
   await page.selectOption('#inst-body [name=floor]', { label: 'R+2' }); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);

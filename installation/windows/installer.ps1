@@ -154,7 +154,10 @@ function Installer {
   Dire "Réglages     : $($NetCarto.Reglages)   (puis : netcarto.cmd redemarrer)"
   Dire "Données      : $($NetCarto.Base)"
   Dire "Journal      : $fichierJournal"
-  Dire "Exploitation : `"$commande`" etat | demarrer | arreter | journal | compte <identifiant> | sauvegarde | sauvegardes | restaurer <sauvegarde>"
+  # Lignes courtes : dans une fenêtre de 120 colonnes, une ligne plus longue se coupe au milieu d'un mot
+  Dire "Exploitation : `"$commande`" <commande>"
+  Dire "               etat | demarrer | arreter | redemarrer | journal | compte <identifiant>"
+  Dire "               sauvegarde | sauvegardes | restaurer <sauvegarde> | aide"
   Dire "               (dans une invite de commandes ouverte en tant qu'administrateur)"
   # Code d'initialisation : lu dans ce que le serveur vient d'écrire au journal, pas dans ce qu'il y avait avant
   $neuf = ''
