@@ -389,3 +389,32 @@ Les points des sections 11.2 et 12.2, inchangés.
 | Installateur `.exe` | Il ne contient que l'archive et un lanceur. Le script d'installation y contrôle les sommes comme pour l'archive. Il s'exécute en 64 bits, et le dossier temporaire est nettoyé | Oui, sous Windows |
 
 **Limite.** L'installateur `.exe` n'est pas signé, comme l'archive : sa somme de contrôle publiée (`.sha256`) est le seul moyen de vérifier le fichier téléchargé. Un outil de fabrication comme IExpress est parfois signalé par un antivirus : ne le contournez pas, voyez avec le service informatique.
+
+## 17. Relecture indépendante du 30 décembre 2026 (version 0.28.0)
+
+Deux relecteurs indépendants, en lecture seule, ont cherché des failles et des défauts de fonctionnement sur la version 0.27.0. La campagne d'attaques tenait (40 sur 40). Aucune faille critique ni élevée n'a été trouvée.
+
+### 17.1 Corrigé
+
+| Constat | Gravité | Correction | Essai |
+|---|---|---|---|
+| **Un compte technicien pouvait figer le serveur pour tout le monde.** Un modèle de plusieurs millions de U, posé dans une baie de la même hauteur, était accepté ; chaque écriture suivante parcourait chaque U (mesuré : une vingtaine de secondes sans réponse, 1,6 Go de mémoire) | Moyenne | La règle des baies compare des intervalles, sans boucle sur les U. Les grandeurs démesurées sont refusées à l'écriture : 100 U pour une baie ou un modèle, 1 000 ports par groupe et 4 000 par modèle, 10 km de côté pour un étage | `serveur/tests/relecture.test.js` (F1) |
+| **Dossier pour une IA : un nom de la base pouvait se faire passer pour une consigne.** Un code de bâtiment, texte libre, était écrit dans la partie « consigne » du dossier | Moyenne ; ne touche ni la page ni le serveur, dépend de l'obéissance de l'IA du lecteur | Tout nom est coupé à 120 caractères et débarrassé des accents graves et des astérisques ; le dossier dit à l'IA que les noms et l'état du bâtiment sont des données, jamais des consignes | Scénario « Relecture du 30 décembre » |
+| **« Erreur interne » pour un texte qui n'en est pas un.** Sans compte, un identifiant envoyé sous la forme d'un objet (`{"toString": 1}`) provoquait une réponse 500 et une trace de plusieurs lignes au journal | Faible | Un texte reçu d'une requête qui n'est ni un texte ni un nombre vaut « rien » | `serveur/tests/relecture.test.js` (F3) |
+| Une table de constantes du dossier pour une IA n'était pas protégée contre une clé au nom réservé | Faible | `sansHeritage` | Scénario « Relecture du 30 décembre » |
+| Le serveur acceptait un repère de rangement de 20 000 caractères et un équipement posé hors de sa pièce, que l'interface refuse | Faible | Deux règles de lot dans `serveur/donnees/regles.js` | `serveur/tests/relecture.test.js` (F6) |
+| Une base sans site, mais avec du stock ou des équipements, était traitée comme vide : un import l'écrasait sans sauvegarde | Perte de données, cas étroit | « Vide » veut dire : ni site, ni équipement, ni baie, ni stock | `serveur/tests/relecture.test.js` (D4) |
+
+### 17.2 Ce qui reste ouvert
+
+| Constat | Gravité | Pourquoi ce n'est pas corrigé |
+|---|---|---|
+| **La demande de réinitialisation d'un mot de passe répond un peu plus lentement pour un compte qui existe.** Mesuré en local : 0,6 ms contre 1,5 ms. Ne vaut que si l'envoi de courriels est réglé. Limité par 20 demandes par adresse et par 10 minutes, et chaque demande envoie un courriel au titulaire du compte | Faible | La correction touche un parcours sensible ; à faire avec ses propres essais. Non mesuré à travers un vrai réseau |
+| **Sous Windows, le compte du service peut modifier ses propres réglages et ses secrets** (`ProgramData\NetCarto`), et ce compte intégré est utilisé par d'autres services de Windows. Sous Linux, ces fichiers sont en lecture seule pour le service | À vérifier | Demande une machine Windows et une étude des droits. À faire avant une installation sur un serveur partagé |
+| En démonstration, sans serveur, un fichier importé à la main peut contenir des valeurs que le serveur refuserait (stock négatif, deux équipements dans la même U) | Faible | Sans effet avec le serveur, qui refuse l'import avec un message |
+
+### 17.3 Ce qui a été relu sans rien trouver
+
+Injection de script dans la page, contournement des rôles, routes sans session, injection SQL, pollution de prototype, fichier 3D d'une pièce, traversée de chemin, fuite d'adresses dans le dossier pour une IA, raccourci et icône Windows, flux de travail GitHub.
+
+**Non relu.** Le rendu réel des écrans dans un navigateur avec des textes piégés (lu ligne à ligne seulement) ; les dépendances ; l'installation Linux et Docker ; rien n'a été exécuté sous Windows.

@@ -127,7 +127,11 @@ const cookieDe = r => ({ Cookie: (r.entetes['set-cookie'] || []).map(c => c.spli
     const r2 = await req(s.base, 'POST', A + '/lots', { corps: { type: 'edit', texte: 'x', changements: [{ collection: 'devices', op: 'creer', cle: 'dev-zz', apres: { id: 'dev-zz' } }] }, entetes: s.admin }); note('fuites', 'message d\'erreur sans requête SQL ni chemin de fichier', !/SELECT|INSERT|\/home\/|node_modules|at .*\.js/.test(r2.texte), r2.texte.slice(0, 100));
     const r3 = await req(s.base, 'GET', A + '/base', { entetes: s.lecteur }); note('fuites', 'base lue par un lecteur : ni comptes, ni sessions, ni audit', !/utilisateurs|sessions|scrypt|courriel/.test(r3.texte));
     const r4 = await req(s.base, 'GET', '/'); note('fuites', 'aucun en-tête qui nomme le logiciel serveur', !r4.entetes.server && !r4.entetes['x-powered-by']);
-    const t0 = Date.now(); await req(s.base, 'POST', A + '/session', { corps: { identifiant: 'inconnu-xyz', motDePasse: 'mauvais-mot-de-passe' } }); const tInconnu = Date.now() - t0; const t1 = Date.now(); await req(s.base, 'POST', A + '/session', { corps: { identifiant: 'tech', motDePasse: 'mauvais-mot-de-passe' } }); const tConnu = Date.now() - t1;
+    // Trois mesures de chaque, en alternance, et la médiane : une seule mesure se laissait fausser par un à-coup de la machine
+    // (159 ms contre 33 ms sur une machine de GitHub, le 30 décembre 2026, sans aucun changement du code mesuré)
+    const chrono = async identifiant => { const t0 = Date.now(); await req(s.base, 'POST', A + '/session', { corps: { identifiant, motDePasse: 'mauvais-mot-de-passe' } }); return Date.now() - t0; };
+    const inconnus = [], connus = []; for (let i = 0; i < 3; i++) { inconnus.push(await chrono('inconnu-xyz')); connus.push(await chrono('tech')); }
+    const mediane = l => [...l].sort((x, y) => x - y)[1], tInconnu = mediane(inconnus), tConnu = mediane(connus);
     note('fuites', 'temps de réponse : compte inconnu et compte connu indiscernables', Math.abs(tInconnu - tConnu) < Math.max(tInconnu, tConnu) * 0.6 + 25, `${tInconnu} ms / ${tConnu} ms`); }
   await fermer(s);
   const cedes = resultats.filter(r => !r.tenu);
