@@ -2727,11 +2727,14 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   // Un clic sur le sol : on s'y rend, à la même hauteur, sans sortir de la pièce
   // Le regard baissé vers le sol, à 1,80 m devant soi
   await page.evaluate(() => NetCarto.Views3D.piece.regarderVers(0, -1, -0.5)); await calme();
+  // Juste après un glissement, le regard demandé est tenu : l'élan du geste ne le fait pas dériver (défaut vu sur les machines de GitHub, version 0.26.0)
+  const tenu = (await etat()).site;
+  assert.ok(Math.abs(tenu - Math.atan2(-0.5, 1)) < 0.01, `le regard demandé est tenu (${tenu.toFixed(3)} rad)`);
   const sol = await page.evaluate(() => { const v = NetCarto.Views3D.piece, r = v.renderer.domElement.getBoundingClientRect(), p = new v.camera.position.constructor(0, 0.02, -1.8).project(v.camera);
     return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height }; });
   await page.mouse.click(sol.x, sol.y); await calme();
   const la = await etat();
-  assert.ok(Math.abs(la.z + 1.8) < 0.25 && Math.abs(la.x) < 0.25, `on est allé au point cliqué (${la.x.toFixed(2)}, ${la.z.toFixed(2)})`);
+  assert.ok(Math.abs(la.z + 1.8) < 0.08 && Math.abs(la.x) < 0.08, `on est allé au point cliqué (${la.x.toFixed(2)}, ${la.z.toFixed(2)})`);
   assert.ok(Math.abs(la.y - 1.6) < 0.06 && la.dedans && dansLaPiece(la), 'même hauteur, toujours dans la pièce');
   // Un clic sur un mur rapproche, sans le traverser ; les flèches du clavier tournent et avancent
   await page.evaluate(() => NetCarto.Views3D.piece.regarderVers(0, -1)); await calme();
@@ -2852,9 +2855,9 @@ test('Téléphone : la vue Pièce 3D et la fenêtre du fichier 3D tiennent dans 
     if (filtre && !nom.toLowerCase().includes(filtre.toLowerCase())) continue;
     const ctx = await nav.newContext({ viewport: opts.mobile ? { width: 390, height: 800 } : { width: 1600, height: 900 }, hasTouch: !!opts.mobile, isMobile: !!opts.mobile, acceptDownloads: true });
     const page = await ctx.newPage(), erreurs = [];
-    // Les machines de GitHub sont plus lentes que le poste de travail : NETCARTO_TEST_RALENTI=6 rejoue les scénarios six fois plus lentement,
-    // pour retrouver ici un échec qui ne se voit que là-bas (délais trop courts, élan d'un geste encore en cours)
-    if (+process.env.NETCARTO_TEST_RALENTI > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: +process.env.NETCARTO_TEST_RALENTI });
+    // Les machines de GitHub affichent peu d'images par seconde (rendu 3D sans carte graphique). NETCARTO_TEST_RALENTI=300 espace les images
+    // de 300 ms : on retrouve ici un échec qui ne se voit que là-bas (délai trop court, élan d'un geste encore en cours).
+    if (+process.env.NETCARTO_TEST_RALENTI > 1) await ctx.addInitScript(ms => { const natif = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => setTimeout(() => natif(f), ms); }, +process.env.NETCARTO_TEST_RALENTI);
     // En mode serveur : un vrai serveur NetCarto, sur un dossier de données jetable, avec le jeu de démonstration
     // (option baseVide : la base de toute installation neuve, sans aucun site)
     let app = null, dossier = null, adresse = base;

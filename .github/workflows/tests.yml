@@ -4,9 +4,10 @@
 # Les actions sont désignées par leur commit, tenu à jour par Dependabot.
 name: Tests
 
+# Ils tournent aussi sur les branches de travail : un écart qui ne se voit que sur ces machines, plus lentes, se lit avant la livraison sur main.
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   pull_request:
 
 permissions:
