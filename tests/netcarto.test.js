@@ -2949,12 +2949,16 @@ test('Téléphone : la fenêtre d\'import d\'un étage tient dans l\'écran, rè
 
 /* --- Vue « Pièce 3D » et fichier 3D d'une pièce --- */
 /* Attend que la caméra de la vue Pièce ne bouge plus : trois images affichées de suite au même endroit, dans la même direction.
-   Un glissement laisse un élan ; sur une machine lente, il dure plus longtemps qu'un délai fixe. L'attente compte des images, pas du temps :
-   regarder deux fois à 120 ms d'écart tombait entre deux images sur les machines de GitHub, et croyait la caméra immobile. */
+   Un glissement laisse un élan, qui s'éteint en une centaine d'images : sur une machine qui en affiche trois par seconde, c'est plus de
+   trente secondes, et le scénario échouait au hasard chez GitHub (« la caméra ne se pose pas », 30 décembre 2026). L'élan est donc soldé
+   d'abord (`figer` l'applique d'un coup : la caméra arrive au même endroit qu'en le laissant s'éteindre), puis on compte des images, pas
+   du temps. Solder ici ne masque pas le défaut de la version 0.26.0 : un déplacement décidé par le programme PENDANT l'élan est essayé à part
+   (`sansAttendre`, plus bas), et il échouerait si le programme ne soldait pas l'élan lui-même. */
 const cameraPosee = page => page.evaluate(() => new Promise((pret, echec) => {
-  const v = NetCarto.Views3D.piece, c = v.camera, d = new c.position.constructor(), limite = performance.now() + 20000;
+  const v = NetCarto.Views3D.piece, c = v.camera, d = new c.position.constructor(), limite = performance.now() + 30000;
   let cle = '', stables = 0;
   const image = () => {
+    if (!v.anim) v.figer();
     c.getWorldDirection(d); const k = [c.position.x, c.position.y, c.position.z, d.x, d.y, d.z].map(n => n.toFixed(4)).join();
     stables = !v.anim && k === cle ? stables + 1 : 0; cle = k;
     if (stables >= 3) return pret();
@@ -3035,6 +3039,9 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   assert.ok(haut.site > 0.4 && bas.site < -0.4 && Math.abs(haut.site) < 1.4 && Math.abs(bas.site) < 1.4, `regard vers le haut (${haut.site.toFixed(2)}) puis vers le bas (${bas.site.toFixed(2)})`);
   // Un clic sur le sol : on s'y rend, à la même hauteur, sans sortir de la pièce
   // Le regard baissé vers le sol, à 1,80 m devant soi
+  // Le défaut de la version 0.26.0, joué exprès : un glissement, et aussitôt, sans attendre que son élan s'éteigne, un regard décidé par le programme
+  const sansAttendre = async (dx, dy) => { await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx + dx, cy + dy, { steps: 4 }); await page.mouse.up(); };
+  await sansAttendre(140, 60);
   await page.evaluate(() => NetCarto.Views3D.piece.regarderVers(0, -1, -0.5)); await calme();
   // Juste après un glissement, le regard demandé est tenu : l'élan du geste ne le fait pas dériver (défaut vu sur les machines de GitHub, version 0.26.0)
   const tenu = (await etat()).site;
