@@ -24,7 +24,7 @@ Le serveur apporte les comptes et les rôles, le journal d'audit, le HTTPS, les 
 | Onglet | Rôle |
 |---|---|
 | **Cartographie** | Arbre Site → Bâtiment → Étage → Pièce → Baie → Équipement → Port. Plan 2D, baie en 3D, topologie logique, traçage du câblage. |
-| **Inventaire** | Tableau filtrable et triable de tous les équipements. Recherche, export CSV et JSON. |
+| **Inventaire** | Tableau filtrable et triable de tous les équipements, qui tient dans la fenêtre : les colonnes secondaires se retirent quand la place manque. Recherche, export CSV et JSON. Sur téléphone, une fiche courte par équipement. |
 | **Matériel disponible** | Catalogue, fiche technique, aperçu 3D, stock. Installation et retrait. |
 | **Tableau de bord** | Indicateurs, occupation des ports et des baies, PoE, alertes, historique. |
 
