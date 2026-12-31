@@ -180,7 +180,8 @@ else
   echec "NetCarto est installé mais ne démarre pas. Corrigez d'après le journal ci-dessus, puis : systemctl restart netcarto"
 fi
 
-PORT="$(sed -n 's/^port *= *\([0-9][0-9]*\).*/\1/p' "$FICHIER_REGLAGES" | head -n 1)"
+# Le port de la rubrique [serveur], pas celui d'une autre (le courriel a aussi une ligne « port »)
+PORT="$(sed -n '/^\[serveur\]/,/^\[/ s/^port *= *\([0-9][0-9]*\).*/\1/p' "$FICHIER_REGLAGES" | head -n 1)"
 ADRESSE="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
 etape "NetCarto $VERSION est en service"
 dire "Adresse      : https://${ADRESSE:-<adresse-du-serveur>}:${PORT:-8443}"

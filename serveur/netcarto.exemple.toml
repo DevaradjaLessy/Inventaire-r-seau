@@ -13,6 +13,8 @@ actif = true            # HTTPS par défaut. Sans fichiers ci-dessous, un certif
 # noms = ["netcarto.exemple.interne", "192.0.2.10"]   # noms et adresses à inscrire dans le certificat auto-signé
 # certificat = "certificats/netcarto.crt"
 # cle = "certificats/netcarto.key"
+hsts = false            # true : les navigateurs n'ouvrent plus CE NOM DE MACHINE qu'en HTTPS, pendant un an, tous ports confondus.
+                        # À n'allumer que si ce nom ne sert qu'à NetCarto : un autre site servi en HTTP sous le même nom deviendrait injoignable.
 
 [securite]
 echecsMax = 5           # échecs de connexion avant verrouillage du compte
