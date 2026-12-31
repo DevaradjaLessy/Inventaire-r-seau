@@ -23,6 +23,7 @@ const COLLECTIONS = {
                ['poeBudgetW', 'budget_poe_w', 'num'], ['poeDrawW', 'conso_poe_w', 'num'], ['powerW', 'puissance_w', 'num'], ['firmware', 'firmware', 'txt'], ['specs', 'caracteristiques', 'objet'],
                ['visual.color', 'couleur', 'coul'], ['visual.accent', 'accent', 'coul'], ['visual.logo', 'logo', 'txt'], ['visual.frontImage', 'image_facade', 'img'], ['visual.width', 'largeur_m', 'num~'], ['visual.depth', 'profondeur_m', 'num~'], ['description', 'description', 'txt']] },
   stock:     { table: 'stock', cle: 'catalogId', champs: [['catalogId', 'catalogue_id', 'id'], ['available', 'disponible', 'int'], ['threshold', 'seuil', 'int'], ['location', 'lieu', 'txt'], ['roomId', 'piece_id', 'ref?']] },
+  units:     { table: 'exemplaires', cle: 'id', ordre: 'rowid', champs: [['id', 'id', 'id'], ['catalogId', 'catalogue_id', 'ref'], ['serial', 'serie', 'txt!'], ['roomId', 'piece_id', 'ref?'], ['location', 'lieu', 'txt'], ['note', 'note', 'txt'], ['date', 'date_entree', 'date']] },
   racks:     { table: 'baies', cle: 'id', champs: [['id', 'id', 'id'], ['roomId', 'piece_id', 'ref'], ['catalogId', 'catalogue_id', 'ref'], ['name', 'nom', 'txt!'], ['heightU', 'hauteur_u', 'int'], ['x', 'x', 'num'], ['y', 'y', 'num'], ['serial', 'serie', 'txt'], ['installDate', 'date_installation', 'date'], ['status', 'statut', 'txt!']] },
   devices:   { table: 'equipements', cle: 'id', champs: [['id', 'id', 'id'], ['catalogId', 'catalogue_id', 'ref'], ['hostname', 'nom_hote', 'txt!'], ['rackId', 'baie_id', 'ref?'], ['u', 'u', 'int?'], ['roomId', 'piece_id', 'ref?'], ['x', 'x', 'num?'], ['y', 'y', 'num?'], ['serial', 'serie', 'txt'], ['ip', 'ip', 'txt'], ['mac', 'mac', 'txt'],
                ['firmware', 'firmware', 'txt'], ['installDate', 'date_installation', 'date'], ['status', 'statut', 'txt!'], ['layer', 'niveau', 'txt~'], ['notes', 'notes', 'txt']] },
@@ -34,16 +35,16 @@ const COLLECTIONS = {
   history:   { table: 'journal', cle: 'id', ordre: 'date DESC, rowid DESC', champs: [['id', 'id', 'id'], ['ts', 'date', 'int'], ['type', 'type', 'parmi:add|move|remove|edit|stock|import|catalog'], ['text', 'texte', 'txt'], ['ref', 'ref', 'ref?']] },
 };
 /* Ordre d'écriture qui respecte les dépendances (utile pour un remplacement complet) */
-const ORDRE = ['vlans', 'sites', 'buildings', 'floors', 'rooms', 'catalog', 'stock', 'racks', 'devices', 'ports', 'outlets', 'cables', 'interventions', 'history'];
+const ORDRE = ['vlans', 'sites', 'buildings', 'floors', 'rooms', 'catalog', 'stock', 'units', 'racks', 'devices', 'ports', 'outlets', 'cables', 'interventions', 'history'];
 /* Sections ajoutées après la première version : un document plus ancien, qui ne les a pas, reste accepté */
-const FACULTATIVES = ['interventions'];
+const FACULTATIVES = ['interventions', 'units'];
 /* Groupes de ports d'un modèle du catalogue (table fille) */
 const GROUPE = [['kind', 'type', 'txt!'], ['count', 'nombre', 'int'], ['speed', 'debit', 'num'], ['poe', 'poe', 'bool'], ['role', 'role', 'txt!'], ['prefix', 'prefixe', 'txt'], ['start', 'debut', 'int'], ['names', 'noms', 'textes~']];
 /* Préfixe de l'identifiant de chaque collection. L'interface reconnaît le genre d'un objet à son préfixe (« dev-… » est un équipement,
    « p-… » un port) : un identifiant sans le bon préfixe ne s'afficherait pas, ou ferait échouer la page. Même table que js/forme.js. */
-const PREFIXES = { sites: 'site', buildings: 'bld', floors: 'flr', rooms: 'room', racks: 'rack', devices: 'dev', ports: 'p', outlets: 'o', cables: 'cab', catalog: 'cat', interventions: 'int' };
+const PREFIXES = { sites: 'site', buildings: 'bld', floors: 'flr', rooms: 'room', racks: 'rack', devices: 'dev', ports: 'p', outlets: 'o', cables: 'cab', catalog: 'cat', interventions: 'int', units: 'ex' };
 /* Nom des ressources dans les adresses de l'API */
-const RESSOURCES = { sites: 'sites', batiments: 'buildings', etages: 'floors', pieces: 'rooms', baies: 'racks', equipements: 'devices', ports: 'ports', prises: 'outlets', cables: 'cables', catalogue: 'catalog', stock: 'stock', vlans: 'vlans', interventions: 'interventions', journal: 'history' };
+const RESSOURCES = { sites: 'sites', batiments: 'buildings', etages: 'floors', pieces: 'rooms', baies: 'racks', equipements: 'devices', ports: 'ports', prises: 'outlets', cables: 'cables', catalogue: 'catalog', stock: 'stock', exemplaires: 'units', vlans: 'vlans', interventions: 'interventions', journal: 'history' };
 
 const lire = (o, chemin) => chemin.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
 function ecrire(o, chemin, v) { const ks = chemin.split('.'); let x = o; for (const k of ks.slice(0, -1)) x = x[k] || (x[k] = {}); x[ks.at(-1)] = v; }

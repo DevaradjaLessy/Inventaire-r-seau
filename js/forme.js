@@ -18,7 +18,7 @@ import { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, O
 const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, COULEUR_ANCIENNE = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LISTES = { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS };
 /* Genre attendu pour l'identifiant de chaque collection (celui que donne son préfixe : « dev-… » est un équipement) */
-const GENRE = { sites: 'site', buildings: 'building', floors: 'floor', rooms: 'room', racks: 'rack', devices: 'device', ports: 'port', outlets: 'outlet', cables: 'cable', catalog: 'catalog', interventions: 'intervention' };
+const GENRE = { sites: 'site', buildings: 'building', floors: 'floor', rooms: 'room', racks: 'rack', devices: 'device', ports: 'port', outlets: 'outlet', cables: 'cable', catalog: 'catalog', interventions: 'intervention', units: 'unit' };
 
 const FORME = {
   vlans: { id: 'vlan', name: 'txt!', color: 'coul', subnet: 'txt' },
@@ -29,6 +29,8 @@ const FORME = {
   catalog: { id: 'id', category: 'parmi:CATEGORIES', brand: 'txt', model: 'txt!', ref: 'txt', template: 'txt!', mount: 'txt!', heightU: 'int', layer: 'txt', poeBudgetW: 'num', poeDrawW: 'num', powerW: 'num',
     firmware: 'txt', specs: 'objet', 'visual.color': 'coul', 'visual.accent': 'coul', 'visual.logo': 'txt', 'visual.frontImage': 'img', 'visual.width': 'num', 'visual.depth': 'num', description: 'txt', ports: 'liste' },
   stock: { catalogId: 'ref:catalog', available: 'int', threshold: 'int', location: 'txt', roomId: 'ref?:rooms' },
+  // Exemplaires en réserve : sous le compteur du stock d'un modèle, ceux dont on connaît le numéro de série
+  units: { id: 'id', catalogId: 'ref:catalog', serial: 'txt!', roomId: 'ref?:rooms', location: 'txt', note: 'txt', date: 'date' },
   racks: { id: 'id', roomId: 'ref:rooms', catalogId: 'ref:catalog', name: 'txt!', heightU: 'entpos', x: 'num', y: 'num', serial: 'txt', installDate: 'date', status: 'parmi:DEVICE_STATUS' },
   devices: { id: 'id', catalogId: 'ref:catalog', hostname: 'txt!', rackId: 'ref?:racks', u: 'int', roomId: 'ref?:rooms', x: 'num', y: 'num', serial: 'txt', ip: 'txt', mac: 'txt', firmware: 'txt', installDate: 'date',
     status: 'parmi:DEVICE_STATUS', layer: 'txt', notes: 'txt' },

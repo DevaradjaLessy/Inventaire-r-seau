@@ -107,6 +107,7 @@ const Store = {
     else if (!Number.isSafeInteger(d.meta.seq) || d.meta.seq < 0 || d.meta.seq > 1e15) { if (!anciens) return 'Ce fichier a un compteur d\'identifiants invalide (« meta.seq »).'; d.meta.seq = Date.now(); }
     // Sections ajoutées après la première version : un fichier plus ancien, qui ne les a pas, reste accepté
     if (d.interventions === undefined) d.interventions = [];
+    if (d.units === undefined) d.units = [];   // exemplaires en réserve : section ajoutée en version 0.29.0
     for (const k of Object.keys(emptyDb())) if (k !== 'meta' && !Array.isArray(d[k])) return `Section « ${k} » absente ou invalide.`;
     // Contrôle du contenu : types, listes fermées, références, unicité (voir forme.js, pendant du schéma du serveur)
     const connus = !anciens && this.db ? new Set(Object.keys(GENRE).flatMap(k => (this.db[k] || []).filter(e => horsPrefixe(k, e.id)).map(e => k + ' ' + e.id))) : null;
@@ -125,11 +126,12 @@ const Store = {
   /* Reconstruit tous les index de recherche rapide */
   reindex() {
     const d = this.db;
-    const I = { id: new Map(), cat: new Map(), stock: new Map(), vlan: new Map(), portsByDev: new Map(), cabByEnd: new Map(), devByRack: new Map(), devByRoom: new Map(), outByRoom: new Map(), racksByRoom: new Map(), roomsByFloor: new Map(), floorsByBld: new Map(), bldBySite: new Map(), devByCat: new Map() };
+    const I = { id: new Map(), cat: new Map(), stock: new Map(), vlan: new Map(), portsByDev: new Map(), cabByEnd: new Map(), devByRack: new Map(), devByRoom: new Map(), outByRoom: new Map(), racksByRoom: new Map(), roomsByFloor: new Map(), floorsByBld: new Map(), bldBySite: new Map(), devByCat: new Map(), unitsByCat: new Map() };
     const push = (m, k, v) => { if (k == null) return; const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
     for (const k of ['sites', 'buildings', 'floors', 'rooms', 'racks', 'devices', 'ports', 'outlets', 'cables']) for (const e of d[k]) I.id.set(e.id, e);
     for (const c of d.catalog) { I.cat.set(c.id, c); I.id.set(c.id, c); }
     for (const s of d.stock) I.stock.set(s.catalogId, s);
+    for (const u of d.units || []) push(I.unitsByCat, u.catalogId, u);
     for (const v of d.vlans) I.vlan.set(v.id, v);
     for (const b of d.buildings) push(I.bldBySite, b.siteId, b);
     for (const f of d.floors) push(I.floorsByBld, f.buildingId, f);

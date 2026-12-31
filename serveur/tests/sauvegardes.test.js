@@ -73,7 +73,7 @@ test('Remplacement de toute la base : l\'état en service est sauvegardé juste 
   assert.strictEqual(r.code, 200); assert.strictEqual(r.json.avant, null); assert.strictEqual((await motifs()).length, 0);
   // 2. La base contient maintenant des données : les remplacer en fait d'abord une copie, qui contient bien l'état d'avant
   // Sans pièces, le stock ne peut plus dire dans laquelle il est rangé : le serveur refuserait une référence vers une pièce absente
-  const vide = { ...jeu, sites: [], buildings: [], floors: [], rooms: [], racks: [], devices: [], ports: [], outlets: [], cables: [], interventions: [], history: [], stock: jeu.stock.map(s => ({ ...s, roomId: null })) };
+  const vide = { ...jeu, sites: [], buildings: [], floors: [], rooms: [], racks: [], devices: [], ports: [], outlets: [], cables: [], interventions: [], history: [], stock: jeu.stock.map(s => ({ ...s, roomId: null })), units: (jeu.units || []).map(u => ({ ...u, roomId: null })) };
   r = await requete('PUT', s.api + '/base', vide, s.admin);
   assert.strictEqual(r.code, 200); assert.match(r.json.avant, NOM);
   let liste = await motifs();

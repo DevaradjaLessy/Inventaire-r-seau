@@ -7,7 +7,7 @@ function emptyDb() {
   return {
     meta: { app: APP.name, schemaVersion: APP.schemaVersion, updatedAt: Date.now(), demo: false, seq: 0 },
     vlans: [], sites: [], buildings: [], floors: [], rooms: [], racks: [], devices: [], ports: [], outlets: [], cables: [],
-    catalog: [], stock: [], interventions: [], history: [],
+    catalog: [], stock: [], units: [], interventions: [], history: [],
   };
 }
 /* Crée les ports d'un équipement à partir des groupes de ports de son modèle */
@@ -392,6 +392,13 @@ function buildDemo() {
     passive: 'Armoire 2 › Étagère 2', consumable: 'Armoire 2 › Bac à cordons', server: 'Au sol, côté porte', ups: 'Au sol, côté porte', rack: 'Au sol, côté porte' };
   const local = db.rooms.find(r => r.name === 'Local stock IT'), aRanger = db.stock.filter(s => s.available > 0).slice(-2);
   if (local) for (const s of db.stock) { if (aRanger.includes(s)) continue; s.roomId = local.id; s.location = REPERES[db.catalog.find(c => c.id === s.catalogId).category] || ''; }
+  // Quelques exemplaires de réserve identifiés par leur numéro de série (fictif), rangés à deux endroits : jamais plus que le stock du modèle
+  const exemplaires = [['cat-c9200l-24p-4g', 'DMO-RES00001', 'Armoire 1 › Étagère 1', 'Reçu avec la commande de septembre'], ['cat-c9200l-24p-4g', 'DMO-RES00002', 'Armoire 3 › Étagère 1', ''],
+    ['cat-u6-pro', 'DMO-RES00003', 'Armoire 1 › Étagère 3', 'Revenu de AP-B1-02, sain']];
+  for (const [catalogId, serial, location, note] of exemplaires) {
+    const s = db.stock.find(x => x.catalogId === catalogId);
+    if (s && s.available > db.units.filter(u => u.catalogId === catalogId).length) db.units.push({ id: nextId(db, 'ex'), catalogId, serial, roomId: local ? local.id : null, location, note, date: '' });
+  }
   return db;
 }
 

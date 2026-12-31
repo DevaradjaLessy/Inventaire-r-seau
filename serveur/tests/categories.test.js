@@ -36,18 +36,19 @@ test('Catalogue : le serveur et l\'interface connaissent les mêmes catégories'
 test('Migration 009 : une base remplie au niveau 8 arrive au niveau 9 sans rien perdre, références comprises', async t => {
   const dossier = dossierTemporaire(t), reference = path.join(dossier, 'reference.sqlite'), ancienne = path.join(dossier, 'ancienne.sqlite');
   // La référence : la démonstration, écrite par le programme d'aujourd'hui
-  const ref = ouvrirBase({ fichier: reference }); ref.remplacerBase(JSON.parse(JSON.stringify(await demo()))); const attendu = ref.lireBase(); ref.fermer();
+  const ref = ouvrirBase({ fichier: reference }); ref.remplacerBase({ ...JSON.parse(JSON.stringify(await demo())), units: [] }); const attendu = ref.lireBase(); ref.fermer();
   // La même base, telle qu'elle était au niveau 8 : les tables sont recopiées telles quelles dans un fichier arrêté à la migration 008
   const p = ouvrir(ancienne); assert.strictEqual(migrer(p, { jusqua: 8 }).version, 8);
   p.executer(`ATTACH DATABASE '${reference.replace(/'/g, "''")}' AS source`);
-  const tables = p.tous("SELECT name FROM source.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'migrations'").map(l => l.name);
+  // Seules les tables qui existaient au niveau 8 : celles des migrations suivantes arrivent ensuite, vides
+  const tables = p.tous("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'migrations'").map(l => l.name);
   p.transaction(() => { for (const table of tables) { p.executer(`DELETE FROM main."${table}"`); p.executer(`INSERT INTO main."${table}" SELECT * FROM source."${table}"`); } });
   p.executer('DETACH DATABASE source');
   assert.match(p.un("SELECT sql FROM sqlite_master WHERE name = 'catalogue'").sql, /categorie IN \(/, 'au niveau 8, la liste est encore écrite dans la base');
   p.fermer();
   // Ouverture par le programme : la migration 009 s'applique
   const depot = ouvrirBase({ fichier: ancienne }); t.after(() => depot.fermer());
-  assert.strictEqual(depot.versionSchema(), 9);
+  assert.strictEqual(depot.versionSchema(), 10);
   assert.deepStrictEqual(depot.lireBase(), attendu, 'catalogue, groupes de ports, stock, baies, équipements : tout est là, à l\'identique');
   // Les références vers le catalogue tiennent toujours : un équipement d'un modèle absent est refusé, un modèle utilisé ne se supprime pas
   const d = depot.lireBase(), utilise = d.catalog.find(c => d.devices.some(x => x.catalogId === c.id));

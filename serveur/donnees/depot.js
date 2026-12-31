@@ -8,7 +8,7 @@ const { verifier } = require('./regles');
 const { creerComptes } = require('./comptes');
 
 const APP = 'NetCarto', SCHEMA_JSON = 1, MAX_CHANGEMENTS = 50000, HISTORIQUE_MAX = 400;   // même borne que l'interface (Store.MAX_HISTORY)
-const LIBELLE = { vlans: 'VLAN', sites: 'site', batiments: 'bâtiment', etages: 'étage', pieces: 'pièce', catalogue: 'modèle du catalogue', catalogue_ports: 'groupe de ports', stock: 'ligne de stock', interventions: 'intervention', baies: 'baie', equipements: 'équipement', ports: 'port', prises: 'prise murale', cables: 'câble', journal: 'entrée du journal' };
+const LIBELLE = { vlans: 'VLAN', sites: 'site', batiments: 'bâtiment', etages: 'étage', pieces: 'pièce', catalogue: 'modèle du catalogue', catalogue_ports: 'groupe de ports', stock: 'ligne de stock', exemplaires: 'exemplaire en réserve', interventions: 'intervention', baies: 'baie', equipements: 'équipement', ports: 'port', prises: 'prise murale', cables: 'câble', journal: 'entrée du journal' };
 
 function creerDepot(pilote, versionSchema) {
   const p = pilote;

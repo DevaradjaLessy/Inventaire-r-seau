@@ -15,6 +15,7 @@ const UNICITE = [
   [/ux_equipements_nom|equipements\.nom_hote/, 'Nom d\'hôte déjà utilisé par un autre équipement'],
   [/ux_prises_repere|prises\.repere/, 'Repère de prise déjà utilisé'],
   [/ux_baies_nom|baies\.nom/, 'Nom de baie déjà utilisé'],
+  [/ux_exemplaires_serie|exemplaires\.serie/, 'Numéro de série déjà porté par un autre exemplaire en réserve'],
   [/ux_batiments_code|batiments\.code/, 'Code de bâtiment déjà utilisé sur ce site'],
   [/ux_etages_niveau|etages\.niveau/, 'Ce niveau existe déjà dans le bâtiment'],
   [/ux_utilisateurs_identifiant|utilisateurs\.identifiant/, 'Identifiant déjà utilisé par un autre compte'],

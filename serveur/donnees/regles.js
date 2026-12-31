@@ -33,6 +33,13 @@ function pieces(p) {
   const l = p.un('SELECT pi.nom, e.nom AS etage FROM pieces pi JOIN etages e ON e.id = pi.etage_id WHERE pi.x < -0.001 OR pi.y < -0.001 OR pi.x + pi.largeur > e.largeur + 0.001 OR pi.y + pi.profondeur > e.profondeur + 0.001 LIMIT 1');
   return l ? `La pièce « ${l.nom} » dépasse de l'étage ${l.etage}.` : null;
 }
+/* Exemplaires en réserve : jamais plus d'exemplaires identifiés que le stock du modèle. Le stock reste le seul compteur ;
+   pour sortir un exemplaire identifié, le même lot baisse le stock et retire l'exemplaire. */
+function reserve(p) {
+  const l = p.un(`SELECT c.marque, c.modele, e.n, COALESCE(s.disponible, 0) AS stock FROM (SELECT catalogue_id, COUNT(*) AS n FROM exemplaires GROUP BY catalogue_id) e
+    JOIN catalogue c ON c.id = e.catalogue_id LEFT JOIN stock s ON s.catalogue_id = e.catalogue_id WHERE e.n > COALESCE(s.disponible, 0) LIMIT 1`);
+  return l ? `${l.marque} ${l.modele} : plus d'exemplaires identifiés que de stock (${l.n} pour ${l.stock} en stock). Le stock ne descend pas sous le nombre d'exemplaires identifiés : dites lequel sort.` : null;
+}
 /* --- Règles d'un lot de modifications : ce que l'interface refuse déjà de son côté ---
    Un script ou une IA qui écrit par l'API ne passe pas par l'interface : le serveur refait donc ces contrôles.
    Seul ce que le lot crée ou change est jugé. Une base déjà enregistrée avec un ancien écart reste ainsi modifiable,
@@ -126,10 +133,21 @@ function equipementsEnPlace(p, lot) {
     AND (e.x < pi.x - 0.001 OR e.x > pi.x + pi.largeur + 0.001 OR e.y < pi.y - 0.001 OR e.y > pi.y + pi.profondeur + 0.001) LIMIT 1`);
   return l ? `${l.nom_hote} serait hors de la pièce « ${l.nom} ». Un équipement se place dans sa pièce, ou sans position.` : null;
 }
-const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseaux, portsDuModele, grandeurs, equipementsEnPlace];
+/* Un numéro de série désigne un seul appareil : un exemplaire en réserve ne porte pas celui d'un équipement ou d'une baie en service,
+   et l'inverse. Installer un exemplaire le fait quitter la réserve dans le même lot : à la validation, il n'y a plus de doublon. */
+function seriesUniques(p, lot) {
+  const en = "lower(trim(x.serie)) = lower(trim(o.serie)) AND trim(o.serie) <> ''";
+  const u = chercher(p, vises(lot, 'units', ['serial']), `SELECT x.serie, o.nom_hote AS nom FROM exemplaires x JOIN equipements o ON ${en} WHERE x.id IN (?) LIMIT 1`)
+    || chercher(p, vises(lot, 'units', ['serial']), `SELECT x.serie, o.nom AS nom FROM exemplaires x JOIN baies o ON ${en} WHERE x.id IN (?) LIMIT 1`);
+  if (u) return `Numéro de série ${u.serie} déjà porté par ${u.nom}, en service. Un numéro de série désigne un seul appareil.`;
+  const d = chercher(p, vises(lot, 'devices', ['serial']), `SELECT o.nom_hote AS nom, o.serie FROM equipements o JOIN exemplaires x ON ${en} WHERE o.id IN (?) LIMIT 1`)
+    || chercher(p, vises(lot, 'racks', ['serial']), `SELECT o.nom AS nom, o.serie FROM baies o JOIN exemplaires x ON ${en} WHERE o.id IN (?) LIMIT 1`);
+  return d ? `Numéro de série ${d.serie} : c'est celui d'un exemplaire en réserve. Pour installer cet exemplaire, sortez-le du stock dans la même opération (${d.nom}).` : null;
+}
+const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseaux, portsDuModele, grandeurs, equipementsEnPlace, seriesUniques];
 
 /* Règles à contrôler selon les collections touchées par la transaction */
-const DECLENCHEURS = [[['devices', 'racks', 'catalog'], baies], [['cables', 'ports', 'outlets'], cables], [['rooms', 'floors'], pieces]];
+const DECLENCHEURS = [[['units', 'stock'], reserve], [['devices', 'racks', 'catalog'], baies], [['cables', 'ports', 'outlets'], cables], [['rooms', 'floors'], pieces]];
 /* lot : pour chaque collection, ce que le lot a écrit ({ avant, apres }) et supprimé ; absent quand toute la base est remplacée */
 function verifier(pilote, touchees, lot = null) {
   for (const [collections, regle] of DECLENCHEURS) if (!touchees || collections.some(c => touchees.has(c))) { const m = regle(pilote); if (m) return m; }

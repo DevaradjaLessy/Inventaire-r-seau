@@ -94,7 +94,7 @@ const POE_WARN_PCT = 80;    // seuil d'alerte du budget PoE
 const RENOUVELLEMENT_ANS = 7;   // âge à partir duquel un équipement est proposé au renouvellement
 const U_M = 0.04445;        // hauteur d'une unité de baie, en mètres
 /* Préfixe d'identifiant → type d'objet */
-const PREFIX_TYPE = { site: 'site', bld: 'building', flr: 'floor', room: 'room', rack: 'rack', dev: 'device', p: 'port', o: 'outlet', cab: 'cable', cat: 'catalog', h: 'history', int: 'intervention' };
+const PREFIX_TYPE = { site: 'site', bld: 'building', flr: 'floor', room: 'room', rack: 'rack', dev: 'device', p: 'port', o: 'outlet', cab: 'cable', cat: 'catalog', h: 'history', int: 'intervention', ex: 'unit' };
 
 /* Tables de constantes sans les propriétés héritées du langage. Une valeur libre venue d'un fichier, de la base ou d'une supervision
    sert parfois de clé (type de pièce, gabarit, état relevé…). Sur un objet ordinaire, TABLE['constructor'] ou TABLE['toString'] « trouve »
