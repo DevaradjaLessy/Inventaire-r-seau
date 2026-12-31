@@ -26,6 +26,7 @@ function connectCheck(a, b) {
 function connect(a, b, type, length) {
   const err = connectCheck(a, b);
   if (err) throw new Error(err);
+  if (!Number.isFinite(length) || length < 0 || length > 10000) throw new Error('Longueur du câble : un nombre de mètres, de 0 à 10 000.');
   return Store.commit('edit', `Connexion ${labelOf(a)} ↔ ${labelOf(b)} (${type.toUpperCase()}, ${length} m)`, db => {
     const cab = { id: nextId(db, 'cab'), a, b, type, length, color: CABLE_TYPES[type].color, label: '' };
     db.cables.push(cab);

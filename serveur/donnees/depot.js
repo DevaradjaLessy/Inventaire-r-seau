@@ -4,7 +4,7 @@
 const { isDeepStrictEqual } = require('util');
 const { ErreurMetier, traduire } = require('./erreurs');
 const { COLLECTIONS, ORDRE, FACULTATIVES, GROUPE, PREFIXES, ID, versLigne, versObjet, colonnes, colonneCle } = require('./schema');
-const { verifier } = require('./regles');
+const { verifier, grandeursDeLaBase } = require('./regles');
 const { creerComptes } = require('./comptes');
 
 const APP = 'NetCarto', SCHEMA_JSON = 1, MAX_CHANGEMENTS = 50000, HISTORIQUE_MAX = 400;   // même borne que l'interface (Store.MAX_HISTORY)
@@ -156,6 +156,8 @@ function creerDepot(pilote, versionSchema) {
         liste.forEach((o, i) => ecrire(() => inserer(c, o, anciens || connus.has(c + ' ' + o?.id)), `${LIBELLE[COLLECTIONS[c].table]} n° ${i + 1} : ${nomDe(c, o)}`));
       }
       ecrire(() => controler(null));
+      // Un fichier importé respecte les mêmes bornes qu'une saisie ; une sauvegarde de cette base se restaure telle qu'elle est
+      if (!anciens) { const m = grandeursDeLaBase(p); if (m) throw new ErreurMetier('regle', m); }
       const r = revision() + 1;
       tracer(ctx, trace.action, '', '', trace.libelle, null, Object.fromEntries(ORDRE.map(c => [c, doc[c].length])), r);
       poserMeta('revision', r); poserMeta('maj', Date.now()); poserMeta('demo', doc.meta.demo ? 1 : 0); poserMeta('seq', +doc.meta.seq || 0); poserMeta('initialisee', 1);

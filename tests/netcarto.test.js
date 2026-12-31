@@ -897,6 +897,50 @@ test('Tableau de bord et alertes cliquables', async page => {
   await page.click('.al'); await page.waitForTimeout(200);
   assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-carto');
 });
+test('Relecture du 31 décembre : ce qu\'un geste permis laissait d\'inimportable est refusé à la saisie ; une entrée en stock depuis la bibliothèque s\'annule d\'un coup', async page => {
+  /* Sondes des relecteurs : plusieurs gestes permis en démonstration laissaient une base que l'import, ou le serveur, refusait ensuite.
+     L'utilisateur ne pouvait plus réimporter son propre export. Chaque geste est maintenant refusé là où il est fait. */
+  const r = await page.evaluate(async () => {
+    const S = NetCarto.Store, d = S.db, essai = async f => { try { await f(); return ''; } catch (e) { return e.message; } };
+    const facades = await import('/js/3d/facades.js'), connexion = await import('/js/services/connexion.js'), etage = await import('/js/services/etage-fichier.js'), inst = await import('/js/services/installation.js');
+    const libres = d.ports.filter(p => p.role === 'access' && p.kind === 'rj45' && !d.cables.some(c => c.a === p.id || c.b === p.id)), a = libres[0], b = libres.find(p => p.deviceId !== a.deviceId);
+    const g = { kind: 'rj45', count: 24, speed: 1000, poe: false, role: 'pp', prefix: '', start: 1 };
+    return {
+      // Un modèle dont deux groupes donnent les mêmes noms de ports
+      double: facades.portEnDouble({ ports: [g, { ...g }] }), casse: facades.portEnDouble({ ports: [{ ...g, count: 1, prefix: 'Gi' }, { ...g, count: 1, prefix: 'GI' }] }), suite: facades.portEnDouble({ ports: [g, { ...g, start: 25 }] }),
+      fournis: (await import('/js/services/bibliotheque.js')).bibliotheque().filter(c => facades.portEnDouble(c) !== null).map(c => c.id),
+      // Un câble de longueur négative ou démesurée
+      negatif: await essai(() => connexion.connect(a.id, b.id, 'patch', -5)), demesure: await essai(() => connexion.connect(a.id, b.id, 'patch', 1e9)), texte: await essai(() => connexion.connect(a.id, b.id, 'patch', NaN)),
+      cables: d.cables.length,
+      // Un fichier d'étage avec deux prises qui ne diffèrent que par les majuscules
+      prises: (() => { const f = d.floors[0], fichier = etage.exporterEtage(d, f.id), piece = fichier.pieces[0];
+        fichier.prises = [...(fichier.prises || []), { repere: 'ZZ-001', piece: piece.nom, x: piece.x + 0.5, y: piece.y + 0.5, usage: 'data' }, { repere: 'zz-001', piece: piece.nom, x: piece.x + 1, y: piece.y + 1, usage: 'data' }];
+        return etage.lireEtage(JSON.stringify(fichier), d).erreur; })(),
+      // Une entrée en stock d'un modèle qui n'est que dans la bibliothèque : le modèle et son stock, en une opération
+      entree: await (async () => { const st = await import('/js/services/structure.js'); S.replace(st.emptyBase(), 'vide'); const avant = S.db.history.length; inst.stockMove('cat-fo24', 2, 'essai');
+        const apres = { modele: S.db.catalog.some(c => c.id === 'cat-fo24'), stock: S.db.stock.find(s => s.catalogId === 'cat-fo24')?.available, operations: S.db.history.length - avant }; S.undo();
+        return { ...apres, annule: [S.db.catalog.length, S.db.stock.length], sortie: await essai(() => inst.stockMove('cat-fo24', -1)) }; })(),
+    };
+  });
+  assert.deepStrictEqual([r.double, r.casse, r.suite], ['1', 'GI1', null]); assert.deepStrictEqual(r.fournis, [], 'aucun modèle fourni n\'a deux ports du même nom');
+  for (const m of [r.negatif, r.demesure, r.texte]) assert.match(m, /Longueur du câble/);
+  assert.match(r.prises, /une autre prise du fichier porte le même repère/);
+  assert.deepStrictEqual(r.entree, { modele: true, stock: 2, operations: 1, annule: [0, 0], sortie: 'Modèle inconnu.' });
+  // Le formulaire d'un modèle refuse deux groupes de mêmes noms, et dit quoi changer
+  await page.click('[data-act=reset]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(300);
+  await page.click('[data-tab=mat]'); await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
+  await page.fill('.modal [name=brand]', 'Essai'); await page.fill('.modal [name=model]', 'Deux fois les mêmes noms');
+  assert.ok(await page.locator('#model-groups .pg-row').count() >= 1, 'le formulaire propose au moins un groupe de ports');
+  await page.click('[data-act=model-grp-add]'); await page.waitForTimeout(150);
+  // Les deux groupes reçoivent le même préfixe et le même premier numéro : leurs ports porteraient les mêmes noms
+  for (const champ of await page.locator('#model-groups [data-f=prefix]').all()) await champ.fill('P');
+  for (const champ of await page.locator('#model-groups [data-f=start]').all()) await champ.fill('1');
+  await page.click('[data-act=modal-ok]');
+  await page.waitForSelector('.toast.err'); await page.waitForTimeout(120);
+  assert.match(await page.locator('.toast.err').last().innerText(), /porteraient le même nom/);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.catalog.some(c => c.model === 'Deux fois les mêmes noms')), false);
+});
+
 test('Actualiser la page : on reste sur l\'onglet où l\'on était ; l\'adresse le dit, et se met en favori', async page => {
   // Demande du 31 décembre : « quand j'actualise sur la page matériel il repasse sur la page cartographie… il peut pas rester sur le menu en question ? »
   const onglet = () => page.$eval('.tab.on', e => e.id), ancre = () => page.evaluate(() => location.hash);
@@ -2535,6 +2579,33 @@ test('Premier lancement (serveur) : un technicien peut créer le site, mais ne s
   await page.click('.empty-state [data-kind=site]'); await page.waitForSelector('.modal'); await page.fill('.modal [name=name]', 'Siège'); await page.click('[data-act=modal-ok]'); await synchro(page);
   assert.deepStrictEqual((await api(page, '/base')).json.sites.map(x => x.name), ['Siège']);
 }, { serveur: true, baseVide: true, compte: 'tech' });
+
+test('Serveur : la bibliothèque — un modèle pris, puis un équipement d\'un modèle encore dans la bibliothèque, sont enregistrés sur le serveur ; tous les modèles fournis y sont acceptés', async page => {
+  await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]'); await synchro(page);
+  let b = (await api(page, '/base')).json;
+  assert.deepStrictEqual([b.catalog.length, b.stock.length], [0, 0], 'sur le serveur aussi, une base neuve n\'a aucun modèle');
+  // 1. Un modèle pris dans la bibliothèque : le serveur reçoit le modèle et sa ligne de stock
+  await page.click('[data-tab=mat]'); await page.click('#mat-grid [data-act=mat-biblio]'); await page.click('.bib-cat[data-c=switch]');
+  await page.click('.mcard[data-id=cat-ex4000-48p] [data-act=bib-ajouter]'); await synchro(page);
+  b = (await api(page, '/base')).json;
+  assert.deepStrictEqual([b.catalog.map(c => c.id), b.stock], [['cat-ex4000-48p'], [{ catalogId: 'cat-ex4000-48p', available: 0, threshold: 0, location: '', roomId: null }]]);
+  // 2. Un équipement d'un modèle qui n'est que dans la bibliothèque : le modèle, l'équipement et ses ports arrivent ensemble
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]');
+  await page.selectOption('#inst-body select[name=modele]', 'cat-mr46'); await page.fill('#inst-body [name=name]', 'AP-SRV-01'); await page.click('[data-act=modal-ok]'); await synchro(page);
+  b = (await api(page, '/base')).json;
+  const borne = b.devices.find(x => x.hostname === 'AP-SRV-01');
+  assert.ok(borne && borne.catalogId === 'cat-mr46'); assert.ok(b.catalog.some(c => c.id === 'cat-mr46')); assert.ok(b.ports.some(p => p.deviceId === borne.id));
+  // 3. Toute la bibliothèque d'un coup : chaque modèle fourni est accepté par le serveur, tel qu'il est
+  const tous = await page.evaluate(async () => { const m = await import('/js/services/bibliotheque.js'); m.ajouterAuMateriel(m.bibliotheque().map(c => c.id)); return m.bibliotheque().length; });
+  await synchro(page);
+  b = (await api(page, '/base')).json;
+  assert.strictEqual(b.catalog.length, tous); assert.strictEqual(b.stock.length, tous);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Sync.etat), 'ok', 'aucun refus du serveur');
+  // 4. Relus du serveur, les modèles non utilisés sont reconnus « tels que fournis » : on peut les ranger
+  await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+  const aRanger = await page.evaluate(async () => (await import('/js/services/bibliotheque.js')).inutilises().length);
+  assert.strictEqual(aRanger, tous - 1, 'tous, sauf le modèle de la borne posée');
+}, { serveur: true });
 
 test('Serveur : base vide, puis création d\'un site, enregistrés sur le serveur', async page => {
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]'); await synchro(page);

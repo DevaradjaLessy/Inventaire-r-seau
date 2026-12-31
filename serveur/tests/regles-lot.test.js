@@ -129,6 +129,24 @@ test('Messages : une adresse déjà prise nomme l\'équipement qui la tient ; su
 });
 
 /* L'exemple du guide de l'API (README.md, « Remplir NetCarto depuis un script ou un agent ») : il doit pouvoir être envoyé tel quel */
+test('Modèle dont deux groupes donnent les mêmes noms de ports : refusé à la création, pas au premier équipement posé', async t => {
+  // Relecture du 31 décembre : un panneau de deux groupes « 1 à 24 » se créait ; tout équipement de ce modèle était ensuite refusé, sans que l'on comprenne pourquoi
+  const { depart, lotDeModeles } = require('./aide');
+  const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'n.sqlite'), depart: await depart() }); t.after(() => depot.fermer());
+  const fourni = (await lotDeModeles(['cat-pp24'])).changements[0].apres, groupe = fourni.ports[0];
+  const creer = (id, ports) => ({ type: 'catalog', changements: [{ collection: 'catalog', op: 'creer', cle: id, apres: { ...fourni, id, model: 'Panneau ' + id, ports } }, { collection: 'stock', op: 'creer', cle: id, apres: { catalogId: id, available: 0, threshold: 0, location: '', roomId: null } }] });
+  const sansNoms = ({ names, ...g }) => g;
+  assert.throws(() => depot.appliquerLot(creer('cat-double', [{ ...sansNoms(groupe), count: 24, prefix: '', start: 1 }, { ...sansNoms(groupe), count: 24, prefix: '', start: 1 }])), /porteraient le même nom \(« 1 »\)/);
+  assert.throws(() => depot.appliquerLot(creer('cat-casse', [{ ...sansNoms(groupe), count: 2, prefix: 'Gi', start: 1 }, { ...sansNoms(groupe), count: 2, prefix: 'GI', start: 2 }])), /porteraient le même nom \(« GI2 »\)/);
+  assert.throws(() => depot.appliquerLot(creer('cat-noms', [{ ...sansNoms(groupe), count: 2, names: ['A', 'B'] }, { ...sansNoms(groupe), count: 1, names: ['a'] }])), /porteraient le même nom/);
+  // Deux groupes qui se suivent sont acceptés
+  assert.doesNotThrow(() => depot.appliquerLot(creer('cat-suite', [{ ...sansNoms(groupe), count: 24, prefix: '', start: 1 }, { ...sansNoms(groupe), count: 24, prefix: '', start: 25 }])));
+  // Et tous les modèles fournis avec NetCarto passent cette règle
+  const tous = await lotDeModeles();
+  assert.doesNotThrow(() => depot.appliquerLot(tous));
+  assert.strictEqual(depot.lireBase().catalog.length, tous.changements.length / 2 + 1, 'tous les modèles fournis, plus le panneau de l\'essai');
+});
+
 test('Guide de l\'API : sur une base neuve, les modèles se prennent dans la bibliothèque, puis l\'exemple de lot s\'applique tel quel, prise et câble compris', async t => {
   const fs = require('fs'), { depart, lotDeModeles, RACINE } = require('./aide');
   const guide = fs.readFileSync(path.join(RACINE, 'serveur', 'README.md'), 'utf8'), bloc = /```json\n(\{ "type": "add", "changements": \[[\s\S]*?\n\] \})\n```/.exec(guide);

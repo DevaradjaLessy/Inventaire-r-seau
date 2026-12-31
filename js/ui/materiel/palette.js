@@ -6,7 +6,7 @@ import { Store } from '../../store.js';
 import { byId, labelOf } from '../../services/requetes.js';
 import { roomAt } from '../../services/cablage.js';
 import { freeSlots, installFromStock, stockMove, stockOf } from '../../services/installation.js';
-import { aPrendre, assurer, modeleConnu } from '../../services/bibliotheque.js';
+import { aPrendre, modeleConnu } from '../../services/bibliotheque.js';
 import { Actions, Modal, run, Tip, toast, undoAction } from '../socle.js';
 import { Carto, K, renderCarto, select } from '../carto/carto.js';
 import { svgPoint } from '../carto/plan.js';
@@ -41,8 +41,8 @@ function entreeRapide(kind, suite = null) {
       const n = Math.floor(+v.qty);
       if (!modeleConnu(v.cat)) throw new Error('Choisissez un modèle.');
       if (!(n >= 1 && n <= 999)) throw new Error('Quantité invalide (1 à 999).');
-      const c = assurer(v.cat);   // un modèle de la bibliothèque entre d'abord dans mon matériel
-      stockMove(c.id, n, 'entrée rapide');
+      stockMove(v.cat, n, 'entrée rapide');   // un modèle de la bibliothèque entre dans mon matériel avec ce stock, en une opération
+      const c = Store.idx.cat.get(v.cat);
       Carto.palette = true; Carto.arme = c.id; renderCarto();
       toast(`${n} × ${c.model} en stock`, 'ok', undoAction);
       if (suite) setTimeout(() => run(() => suite(c)), 0);

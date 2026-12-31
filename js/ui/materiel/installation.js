@@ -31,7 +31,7 @@ const modeParDefaut = cat => (!Store.db.floors.length ? 'aucun' : modesDe(cat)[0
    préréglages possibles : rackId, u, roomId, x, y. memo : saisie à reprendre après la création d'une pièce. */
 function openInstall(o, memo = null) {
   const dev = o.moveId ? byId(o.moveId) : null;
-  const cat = dev ? catOf(dev) : Store.idx.cat.get(o.catId) || (o.ajout ? modelesAjoutables()[0] : null);
+  const cat = dev ? catOf(dev) : modeleConnu(o.catId) || (o.ajout ? modelesAjoutables()[0] : null);
   if (!cat) return;
   if (!Store.db.floors.length && seDessine(cat) && !o.ajout) throw new Error('Aucun étage dans la base : créez d\'abord un bâtiment et un étage.');
   if (!dev && !o.ajout && stockOf(cat.id).available < 1) throw new Error(`Stock épuisé pour ${cat.brand} ${cat.model}.`);

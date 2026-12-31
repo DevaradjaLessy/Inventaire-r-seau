@@ -42,7 +42,9 @@ if [ -n "$ARCHIVE_NODE" ] && [ ! -f "$ARCHIVE_NODE" ]; then echec "archive Node.
 if [ -n "$SOMME_NODE" ] && [ -z "$ARCHIVE_NODE" ]; then echec "l'option --somme accompagne l'option --node."; fi
 if [ -n "$PORT_DEMANDE" ]; then
   case "$PORT_DEMANDE" in ''|*[!0-9]*) echec "port invalide : $PORT_DEMANDE." ;; esac
-  if [ "${#PORT_DEMANDE}" -gt 5 ] || [ "$PORT_DEMANDE" -lt 1 ] || [ "$PORT_DEMANDE" -gt 65535 ]; then echec "port invalide : $PORT_DEMANDE."; fi
+  if [ "${#PORT_DEMANDE}" -gt 5 ] || [ "$((10#$PORT_DEMANDE))" -lt 1 ] || [ "$((10#$PORT_DEMANDE))" -gt 65535 ]; then echec "port invalide : $PORT_DEMANDE."; fi
+  # « 08443 » est un nombre pour l'utilisateur, pas pour le fichier de réglages : écrit tel quel, il le rendrait illisible et le serveur ne démarrerait pas
+  PORT_DEMANDE="$((10#$PORT_DEMANDE))"
 fi
 
 exiger_root

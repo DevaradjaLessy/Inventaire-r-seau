@@ -198,7 +198,7 @@ function Port-DesReglages {
     $rubrique = ''
     foreach ($ligne in [IO.File]::ReadAllLines($NetCarto.Reglages, [Text.Encoding]::UTF8)) {
       if ($ligne -match '^\s*\[+\s*([^\]\s]+)') { $rubrique = $Matches[1]; continue }
-      if ($rubrique -eq 'serveur' -and $ligne -match '^\s*port\s*=\s*(\d+)') { return [int]$Matches[1] }
+      if (($rubrique -eq 'serveur' -and $ligne -match '^\s*port\s*=\s*(\d[\d_]*)') -or $ligne -match '^\s*serveur\s*\.\s*port\s*=\s*(\d[\d_]*)') { return [int]($Matches[1] -replace '_', '') }   # 9_000 et « serveur.port = » s'écrivent aussi
     }
   }
   return $NetCarto.PortParDefaut

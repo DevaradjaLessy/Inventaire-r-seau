@@ -114,7 +114,12 @@ attendre_sante() {
 
 # Port écrit dans les réglages : celui de la rubrique [serveur], pas celui d'une autre (le courriel a aussi une ligne « port »). Rien si la ligne manque.
 port_des_reglages() {
-  sed -n '/^\[serveur\]/,/^\[/ s/^port *= *\([0-9][0-9]*\).*/\1/p' "$1" | head -n 1
+  # Les réglages se lisent comme le serveur les lit : retrait, tabulations, « [ serveur ] » et séparateur de milliers (9_000) sont admis
+  local lu
+  lu="$(sed -n '/^[[:space:]]*\[[[:space:]]*serveur[[:space:]]*\]/,/^[[:space:]]*\[/ s/^[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9_]*\).*/\1/p' "$1" | head -n 1)"
+  # Écriture sans rubrique : « serveur.port = 9000 »
+  [ -n "$lu" ] || lu="$(sed -n 's/^[[:space:]]*serveur[[:space:]]*\.[[:space:]]*port[[:space:]]*=[[:space:]]*\([0-9][0-9_]*\).*/\1/p' "$1" | head -n 1)"
+  printf '%s\n' "$lu" | tr -d '_'
 }
 
 # Programme qui écoute déjà sur un port TCP : son nom sur la sortie, et code 0. Code 1 si aucun programme n'y écoute.

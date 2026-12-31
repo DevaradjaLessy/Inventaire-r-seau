@@ -114,13 +114,14 @@ function lire(source, db) {
     let ou = `Prise n° ${i + 1}`;
     cles(o, CLES.prise, ou);
     const repere = texte(o.repere, 'repere', ou, 60); ou += ` (« ${repere} »)`;
-    if (reperes.has(repere)) refus(`${ou} : une autre prise du fichier porte le même repère.`);
-    reperes.add(repere);
+    // Les majuscules ne comptent pas : « A0-001 » et « a0-001 » sont le même repère, comme pour la base du serveur
+    if (reperes.has(cle(repere))) refus(`${ou} : une autre prise du fichier porte le même repère.`);
+    reperes.add(cle(repere));
     const p = piece(o.piece, ou);
     if (typeof o.usage !== 'string' || !Object.hasOwn(OUTLET_USAGE, o.usage)) refus(`${ou} : « usage » doit être l'un de : ${Object.keys(OUTLET_USAGE).join(', ')}.`);
     const v = { label: repere, x: nombre(o.x, 'x', ou, 0, 1000, ' m'), y: nombre(o.y, 'y', ou, 0, 1000, ' m'), usage: o.usage };
     if (!dans(v, p.rect)) refus(`${ou} : sa position (${v.x} ; ${v.y}) est hors de la pièce « ${p.nom} ». Les positions se donnent dans le repère de l'étage, pas dans celui de la pièce.`);
-    const avant = db.outlets.find(x => x.label === repere) || null;
+    const avant = db.outlets.find(x => cle(x.label) === cle(repere)) || null;
     if (avant && (!existant || etageDe(avant.roomId) !== existant.id)) refus(`${ou} : ce repère existe déjà, à un autre étage. Un repère de prise est unique dans toute la base.`);
     const action = !avant ? 'creer' : avant.roomId === p.id && avant.x === v.x && avant.y === v.y && avant.usage === v.usage ? 'inchangee' : 'modifier';
     prises.push({ action, id: avant?.id || null, repere, piece: p.nom, v });

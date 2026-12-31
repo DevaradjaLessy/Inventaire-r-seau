@@ -191,7 +191,8 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
   });
 
   await t.test('option --port : le port choisi est écrit dans les réglages neufs ; ensuite, ce sont les réglages qui comptent', () => {
-    const s = ok(`${installer} --port 9443`);
+    // Écrit avec des zéros en tête : le port est celui que l'utilisateur veut dire, et les réglages restent lisibles
+    const s = ok(`${installer} --port 09443`);
     assert.match(s, /https:\/\/[^ ]+:9443/); assert.match(ok('netcarto sante'), /:9443/);
     assert.strictEqual(ok(`sed -n '/^\\[serveur\\]/,/^\\[/ s/^port *= *\\([0-9]*\\).*/\\1/p' /etc/netcarto/netcarto.toml`), '9443');
     // Relancé avec un autre port : les réglages existent, l'option est ignorée, et le script le dit

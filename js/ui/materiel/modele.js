@@ -5,7 +5,7 @@ import { ico } from '../../icones.js';
 import { retirer, Store } from '../../store.js';
 import { IMAGE } from '../../forme.js';
 import { installedCount, stockOf } from '../../services/installation.js';
-import { GABARITS } from '../../3d/facades.js';
+import { GABARITS, portEnDouble } from '../../3d/facades.js';
 import { Actions, Changes, Modal, toast, undoAction } from '../socle.js';
 import { opt } from '../carto/fiches.js';
 import { Mat, portSummary } from './catalogue.js';
@@ -68,6 +68,8 @@ function openModelForm(c) {
       const heightU = ModelForm.locked ? c.heightU : (facade || encl) ? Math.max(1, f.heightU || 1) : 0;
       if (facade && heightU > 8) throw new Error('Hauteur maximale d\'un équipement : 8 U.');
       const ports = facade || TPL_PORTS.includes(tplName) ? ModelForm.ports.map(g2 => g2.names && g2.names.length === g2.count ? g2 : (({ names, ...r }) => r)(g2)) : [];
+      const double = portEnDouble({ ports });
+      if (double !== null) throw new Error(`Deux ports de ce modèle porteraient le même nom (« ${double} ») : changez le préfixe ou le premier numéro d'un groupe.`);
       const data = { category, brand: f.brand, model: f.model, ref: f.ref, template: tplName, mount: facade ? 'rack' : TPL_MOUNT[tplName] || 'none', heightU, ports, poeBudgetW: f.poeBudgetW || 0, poeDrawW: f.poeDrawW || 0, powerW: f.powerW || 0, firmware: f.firmware, description: f.description };
       if (edit) {
         Store.commit('catalog', `Modification du modèle ${f.brand} ${f.model}`, () => { Object.assign(c, data); c.visual = { ...c.visual, color: f.color, frontImage: f.frontImage }; }, c.id);

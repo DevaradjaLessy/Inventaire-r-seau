@@ -37,6 +37,21 @@ Le matériel de réserve garde son numéro de série. Le stock reste un nombre p
 - **La bibliothèque est dans l'application** : aucune connexion n'est demandée. Elle grandit avec les versions ; un modèle déjà pris est une copie, qu'une mise à jour ne modifie pas.
 - Pour un script qui écrit par l'API : `GET /bibliotheque` donne les modèles fournis ; il crée dans `catalog` ceux dont il a besoin.
 
+**Confort**
+
+- **Actualiser la page ne ramène plus à la Cartographie.** L'onglet courant s'écrit dans l'adresse (`#materiel`, `#inventaire`, `#tableau`) : on y revient après une actualisation, et l'adresse se met en favori.
+
+**Ce qu'un geste permis laissait d'inimportable est refusé à la saisie**
+
+Plusieurs gestes laissaient une base que l'import, ou le serveur, refusait ensuite : on ne pouvait plus réimporter son propre export.
+
+- Un modèle dont deux groupes donnent les mêmes noms de ports (deux fois « 1 à 24 ») est refusé à sa création, avec ce qu'il faut changer. Auparavant, c'est le premier équipement de ce modèle qui était refusé, sans explication. Le serveur applique la même règle.
+- Un câble de longueur négative ou démesurée est refusé dans « Connecter à… ».
+- Dans un fichier d'étage, deux repères de prise qui ne diffèrent que par les majuscules sont le même repère.
+- Un fichier importé respecte les mêmes bornes qu'une saisie : une baie de plus de 100 U, un modèle de plus de 4 000 ports, un étage de plus de 10 km de côté sont refusés, par la page comme par le serveur. Une telle baie figeait la page qui la dessinait.
+- Une entrée en stock d'un modèle de la bibliothèque est une seule opération : une annulation retire le stock et le modèle.
+- Installation Linux : `--port 08443` écrit bien le port 8443 (les zéros en tête rendaient les réglages illisibles) ; le port des réglages se lit comme le serveur le lit, retrait et « serveur.port = » compris. Même lecture sous Windows.
+
 **Installation sous Windows, sur un serveur qui héberge déjà autre chose**
 
 L'installation a été relue et essayée à côté d'un IIS réel et de ses sites, sur Windows Server 2022 et 2025 : l'état du serveur est comparé avant l'installation, après, puis après la désinstallation.

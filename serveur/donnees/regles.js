@@ -114,12 +114,25 @@ function portsDuModele(p, lot) {
 /* Grandeurs démesurées : aucune baie ne fait cent U, aucun modèle n'a mille ports, aucun étage ne mesure dix kilomètres.
    Sans borne, un seul lot rendait le serveur et la page inutilisables (boucles sur chaque U, chaque port, chaque mètre). */
 const BORNES = { hauteur: 100, portsDuGroupe: 1000, portsDuModele: 4000, cote: 10000, repere: 120 };
+/* Noms des ports d'un modèle, comme l'interface les donne (js/3d/facades.js, portNames) ; premier nom porté deux fois, ou null.
+   Les majuscules sans accent ne comptent pas : c'est ainsi que la base compare les noms de ports. */
+function nomEnDouble(groupes) {
+  const vus = new Set();
+  for (const g of Array.isArray(groupes) ? groupes : []) {
+    const noms = Array.isArray(g?.names) ? g.names : Array.from({ length: Math.min(+g?.count || 0, BORNES.portsDuGroupe) }, (_, i) => `${g.prefix || ''}${(g.start ?? 1) + i}`);
+    for (const n of noms) { const k = String(n).replace(/[A-Z]/g, x => x.toLowerCase()); if (vus.has(k)) return String(n); vus.add(k); }
+  }
+  return null;
+}
 function grandeurs(p, lot) {
   const ecrits = (c, champs) => [...(lot.get(c)?.ecrits || [])].filter(([, m]) => change(m, champs)).map(([, m]) => m.apres);
   for (const c of ecrits('catalog', ['heightU', 'ports'])) {
     if (c.heightU > BORNES.hauteur) return `Hauteur démesurée pour le modèle ${c.model} : ${BORNES.hauteur} U au plus.`;
     const tailles = (Array.isArray(c.ports) ? c.ports : []).map(g => (Array.isArray(g?.names) ? g.names.length : +g?.count || 0));
     if (tailles.some(n => n > BORNES.portsDuGroupe) || tailles.reduce((a, b) => a + b, 0) > BORNES.portsDuModele) return `Trop de ports pour le modèle ${c.model} : ${BORNES.portsDuGroupe} par groupe et ${BORNES.portsDuModele} en tout, au plus.`;
+    // Deux groupes qui donnent les mêmes noms (deux fois « 1 à 24 ») : tout équipement de ce modèle serait refusé, ses ports portant deux fois le même nom
+    const double = nomEnDouble(c.ports);
+    if (double !== null) return `Deux ports du modèle ${c.model} porteraient le même nom (« ${double} ») : changez le préfixe ou le premier numéro d'un groupe.`;
   }
   for (const b of ecrits('racks', ['heightU'])) if (b.heightU > BORNES.hauteur) return `Hauteur démesurée pour la baie ${b.name} : ${BORNES.hauteur} U au plus.`;
   for (const e of ecrits('floors', ['width', 'height'])) if (e.width > BORNES.cote || e.height > BORNES.cote) return `Étage ${e.name} démesuré : ${BORNES.cote} m de côté au plus.`;
@@ -149,9 +162,22 @@ const REGLES_DU_LOT = [supports, recouvrements, prisesEnPlace, vlans, sousReseau
 /* Règles à contrôler selon les collections touchées par la transaction */
 const DECLENCHEURS = [[['units', 'stock'], reserve], [['devices', 'racks', 'catalog'], baies], [['cables', 'ports', 'outlets'], cables], [['rooms', 'floors'], pieces]];
 /* lot : pour chaque collection, ce que le lot a écrit ({ avant, apres }) et supprimé ; absent quand toute la base est remplacée */
+/* Les mêmes bornes, pour une base remplacée en entier par un fichier : un fichier importé pouvait porter une baie de 500 millions de U ;
+   le serveur l'acceptait, et la page se figeait en la dessinant. Une sauvegarde de cette base, elle, se restaure toujours (voir depot.js). */
+function grandeursDeLaBase(p) {
+  let l = p.un('SELECT modele FROM catalogue WHERE hauteur_u > ? LIMIT 1', [BORNES.hauteur]);
+  if (l) return `Hauteur démesurée pour le modèle ${l.modele} : ${BORNES.hauteur} U au plus.`;
+  l = p.un('SELECT c.modele FROM catalogue_ports g JOIN catalogue c ON c.id = g.catalogue_id GROUP BY g.catalogue_id HAVING MAX(g.nombre) > ? OR SUM(g.nombre) > ? LIMIT 1', [BORNES.portsDuGroupe, BORNES.portsDuModele]);
+  if (l) return `Trop de ports pour le modèle ${l.modele} : ${BORNES.portsDuGroupe} par groupe et ${BORNES.portsDuModele} en tout, au plus.`;
+  l = p.un('SELECT nom FROM baies WHERE hauteur_u > ? LIMIT 1', [BORNES.hauteur]);
+  if (l) return `Hauteur démesurée pour la baie ${l.nom} : ${BORNES.hauteur} U au plus.`;
+  l = p.un('SELECT nom FROM etages WHERE largeur > ? OR profondeur > ? LIMIT 1', [BORNES.cote, BORNES.cote]);
+  // Le repère de rangement n'est pas rejugé ici : il n'a pas toujours été borné, et un export ancien peut en porter un long, sans risque pour la page
+  return l ? `Étage ${l.nom} démesuré : ${BORNES.cote} m de côté au plus.` : null;
+}
 function verifier(pilote, touchees, lot = null) {
   for (const [collections, regle] of DECLENCHEURS) if (!touchees || collections.some(c => touchees.has(c))) { const m = regle(pilote); if (m) return m; }
   if (lot) for (const regle of REGLES_DU_LOT) { const m = regle(pilote, lot); if (m) return m; }
   return null;
 }
-module.exports = { verifier };
+module.exports = { verifier, grandeursDeLaBase, BORNES };

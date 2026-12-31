@@ -87,6 +87,12 @@ test('Import d\'une base : valeurs hors règle — la démonstration refuse ce q
     ['cables : deux câbles sur un port actif', b => { const c = b.cables.find(x => b.ports.some(p => p.id === x.a && p.role !== 'pp')); b.cables.push({ ...copie(c), id: 'cab-second', b: portDe(b, 'access').id }); }],
     ['cables : trois câbles sur un port de panneau', b => { const pp = b.ports.find(p => p.role === 'pp' && b.cables.filter(c => c.a === p.id || c.b === p.id).length === 2); if (!pp) throw new Error('aucun port de panneau à deux câbles dans la démonstration'); b.cables.push({ id: 'cab-troisieme', a: pp.id, b: portDe(b, 'access').id, type: 'patch', length: 1, color: '', label: '' }); }],
     ['cables : extrémité absente', b => { b.cables[0].a = 'p-absent'; }],
+    // --- Grandeurs démesurées : une baie de 500 millions de U passait des deux côtés, et la page se figeait en la dessinant ---
+    ['racks.heightU = 500 000 000', b => { b.racks[0].heightU = 500000000; }], ['racks.heightU = 101', b => { b.racks[0].heightU = 101; }], ['racks.heightU = 100', b => { const r = b.racks.find(x => !b.devices.some(e => e.rackId === x.id)) || b.racks[0]; r.heightU = 100; }],
+    ['catalog.heightU = 1 000 000', b => { modele(b, tel.id).heightU = 1000000; }], ['catalog : groupe d\'un milliard de ports', b => { modele(b, tel.id).ports[0].count = 1000000000; }],
+    ['catalog : groupe de 1 001 ports', b => { modele(b, tel.id).ports[0].count = 1001; }], ['catalog : cinq groupes de 900 ports', b => { const m = modele(b, tel.id), g = m.ports[0]; m.ports = [0, 1, 2, 3, 4].map(i => ({ ...g, count: 900, prefix: `g${i}/`, names: undefined })); }],
+    ['floors.width = 1e12', b => { b.floors[0].width = 1e12; }], ['floors.height = 10 001', b => { b.floors[0].height = 10001; }],
+    ['stock.location de 300 caractères (un export ancien peut en porter un long)', b => { b.stock[0].location = 'x'.repeat(300); }],
     // --- Le reste ---
     ['vlans.id = 5000', b => { b.vlans.push({ id: 5000, name: 'X', color: '', subnet: '' }); }], ['interventions.status inconnu', b => { b.interventions[0].status = 'reportee'; }], ['interventions.title vide', b => { b.interventions[0].title = '   '; }],
     ['sections « units » et « interventions » absentes (fichier ancien)', b => { delete b.units; delete b.interventions; }],

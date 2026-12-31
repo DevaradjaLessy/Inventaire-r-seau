@@ -9,6 +9,8 @@
 const min = s => String(s ?? '').replace(/[A-Z]/g, c => c.toLowerCase());
 const NOMS = { stock: 'ligne de stock', catalog: 'modèle du catalogue', floors: 'étage', rooms: 'pièce', ports: 'port', cables: 'câble', devices: 'équipement', racks: 'baie', outlets: 'prise murale', buildings: 'bâtiment', units: 'exemplaire en réserve' };
 const ROLES = ['access', 'uplink', 'pp'];
+/* Mêmes bornes que le serveur (serveur/donnees/regles.js, BORNES) : sans elles, une baie de 500 millions de U figeait la page qui la dessine */
+const BORNES = { hauteur: 100, portsDuGroupe: 1000, portsDuModele: 4000, cote: 10000 };
 
 function incoherence(d) {
   const ou = (k, i, nom) => `(${NOMS[k]} n° ${i + 1} : ${nom})`;
@@ -26,6 +28,9 @@ function incoherence(d) {
   for (i = 0; i < d.catalog.length; i++) {
     const c = d.catalog[i];
     if (c.heightU < 0) return `La hauteur en U ne peut pas être négative ${ou('catalog', i, c.model)}.`;
+    if (c.heightU > BORNES.hauteur) return `Hauteur démesurée pour le modèle ${c.model} : ${BORNES.hauteur} U au plus.`;
+    const tailles = (c.ports || []).map(g => +g.count || 0);
+    if (tailles.some(n => n > BORNES.portsDuGroupe) || tailles.reduce((a, b) => a + b, 0) > BORNES.portsDuModele) return `Trop de ports pour le modèle ${c.model} : ${BORNES.portsDuGroupe} par groupe et ${BORNES.portsDuModele} en tout, au plus.`;
     for (const g of c.ports || []) {
       if (g.count < 1) return `Un groupe de ports doit compter au moins un port ${ou('catalog', i, c.model)}.`;
       if (!ROLES.includes(g.role)) return `Rôle de port inconnu (attendu : access, uplink ou pp) ${ou('catalog', i, c.model)}.`;
@@ -33,6 +38,7 @@ function incoherence(d) {
   }
   for (i = 0; i < d.floors.length; i++) {
     const f = d.floors[i];
+    if (f.width > BORNES.cote || f.height > BORNES.cote) return `Étage ${f.name} démesuré : ${BORNES.cote} m de côté au plus.`;
     if (f.ceiling != null && (f.ceiling < 2 || f.ceiling > 20)) return `La hauteur sous plafond d'un étage doit être comprise entre 2 et 20 m ${ou('floors', i, f.name)}.`;
   }
   for (i = 0; i < d.rooms.length; i++) {
@@ -40,6 +46,7 @@ function incoherence(d) {
     if (!(r.w > 0) || !(r.h > 0)) return `Les dimensions d'une pièce doivent être positives ${ou('rooms', i, r.name)}.`;
     if (f && (r.x < -0.001 || r.y < -0.001 || r.x + r.w > f.width + 0.001 || r.y + r.h > f.height + 0.001)) return `La pièce « ${r.name} » dépasse de l'étage ${f.name}.`;
   }
+  for (i = 0; i < d.racks.length; i++) if (d.racks[i].heightU > BORNES.hauteur) return `Hauteur démesurée pour la baie ${d.racks[i].name} : ${BORNES.hauteur} U au plus.`;
   for (i = 0; i < d.ports.length; i++) if (d.ports[i].poe?.watts < 0) return `La puissance PoE ne peut pas être négative ${ou('ports', i, d.ports[i].name)}.`;
   for (i = 0; i < d.cables.length; i++) if (d.cables[i].length < 0) return `La longueur d'un câble ne peut pas être négative ${ou('cables', i, d.cables[i].id)}.`;
   for (i = 0; i < d.devices.length; i++) {

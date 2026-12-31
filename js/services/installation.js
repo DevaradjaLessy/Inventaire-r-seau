@@ -158,12 +158,15 @@ function removeRack(id) {
 }
 /* Mouvement de stock : entrée (qty > 0) ou sortie (qty < 0) */
 function stockMove(catId, qty, reason = '') {
-  const cat = Store.idx.cat.get(catId), st = stockOf(catId);
+  // Un modèle qui n'est encore que dans la bibliothèque entre dans mon matériel avec sa première entrée en stock, dans la même opération
+  const cat = Store.idx.cat.get(catId) || (qty > 0 ? fourni(catId) : null), st = stockOf(catId);
+  if (!cat) throw new Error('Modèle inconnu.');
   if (st.available + qty < 0) throw new Error(`Stock insuffisant : ${st.available} disponible(s).`);
   // Le stock ne descend pas sous le nombre d'exemplaires identifiés : il faut dire lequel sort
   const identifies = exemplairesDe(catId).length;
   if (qty < 0 && st.available + qty < identifies) throw new Error(`Les ${identifies} exemplaires qui restent sont identifiés par leur numéro de série : dites lequel sort, dans la liste des exemplaires.`);
   Store.commit('stock', `${qty > 0 ? 'Entrée en' : 'Sortie de'} stock : ${Math.abs(qty)} × ${cat.brand} ${cat.model}${reason ? ` (${reason})` : ''}`, db => {
+    prendre(db, catId);
     let s = db.stock.find(x => x.catalogId === catId); if (!s) { s = { catalogId: catId, available: 0, threshold: 0, location: '', roomId: null }; db.stock.push(s); }
     s.available += qty;
   }, catId);

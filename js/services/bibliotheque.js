@@ -44,12 +44,16 @@ function assurer(id) { if (!Store.idx.cat.has(id)) ajouterAuMateriel([id]); retu
 
 /* Modèles de mon matériel venus de la bibliothèque, restés tels quels, et dont on ne se sert pas : ni stock, ni seuil, ni rangement,
    ni exemplaire, ni équipement, ni baie de ce modèle. Ce sont eux qu'une base d'avant la bibliothèque affiche « à zéro ». */
+/* Le même modèle, quel que soit l'ordre de ses propriétés : relu du serveur, un modèle revient avec ses propriétés dans un autre ordre.
+   Une comparaison de textes bruts ne reconnaissait alors plus aucun modèle « tel que fourni » en mode serveur. */
+const range = v => (Array.isArray(v) ? v.map(range) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, range(v[k])])) : v);
+const telQueFourni = (c, f) => JSON.stringify(range(c)) === JSON.stringify(range(f));
 function inutilises(db = Store.db) {
   const utilises = new Set([...db.devices, ...db.racks, ...(db.units || [])].map(x => x.catalogId));
   if (db.outlets.length) utilises.add('cat-outlet');
   const stock = new Map(db.stock.map(s => [s.catalogId, s]));
   return db.catalog.filter(c => { const f = fourni(c.id), s = stock.get(c.id);
-    return f && !utilises.has(c.id) && (!s || (!s.available && !s.threshold && !s.location && !s.roomId)) && JSON.stringify(c) === JSON.stringify(f); });
+    return f && !utilises.has(c.id) && (!s || (!s.available && !s.threshold && !s.location && !s.roomId)) && telQueFourni(c, f); });
 }
 /* Rend ces modèles à la bibliothèque : ils quittent mon matériel, et restent disponibles. Renvoie leur nombre. */
 function rangerInutilises() {

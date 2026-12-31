@@ -36,6 +36,9 @@ const GABARITS = {
 sansHeritage(PORT_DIM, GABARITS);
 const gabarit = cat => GABARITS[cat.template] || GABARITS.switch;
 const portNames = cat => (cat.ports || []).flatMap(g => g.names ? g.names : Array.from({ length: g.count }, (_, i) => `${g.prefix || ''}${(g.start ?? 1) + i}`));
+/* Premier nom de port porté deux fois par un modèle (deux groupes « 1 à 24 », par exemple), ou null. Les majuscules ne comptent pas.
+   Un équipement de ce modèle serait refusé : deux ports d'un même équipement ne portent pas le même nom. Même règle sur le serveur (regles.js). */
+function portEnDouble(cat) { const vus = new Set(); for (const n of portNames(cat)) { const k = String(n).toLowerCase(); if (vus.has(k)) return String(n); vus.add(k); } return null; }
 
 /* Position de chaque port sur la façade (repère centré, en mètres). Sert à la
    texture, aux zones de clic, aux LEDs et aux points d'accroche des cordons. */
@@ -196,4 +199,4 @@ function portModeColor(p, mode) {
   return '#000000';
 }
 
-export { drawFacade, facadeLayout, FACE_W, gabarit, GABARITS, labelCanvas, portModeColor, portNames, portTip };
+export { drawFacade, facadeLayout, FACE_W, gabarit, GABARITS, labelCanvas, portEnDouble, portModeColor, portNames, portTip };
