@@ -73,7 +73,7 @@ Views.inv = {
     const sel = (name, label, opts) => `<select class="f" data-chg="inv-f" data-f="${name}" data-tip="Filtrer par ${label}"><option value="">${label} : tous</option>${opts}</select>`;
     if (!Inv.built) {
       // Import et exports concernent toute la liste : ils sont sur la ligne du titre, la barre du tableau reste aux filtres
-      host.innerHTML = `<div class="inv"><div class="inv-over"><div class="inv-h inv-tete"><span>Vue d'ensemble</span><span class="grow"></span>
+      host.innerHTML = `<div class="inv"><div class="inv-over"><div class="inv-h inv-tete"><div class="onglet-titre"><b>Inventaire</b><small>Le matériel déployé, avec son statut : en service, à surveiller, hors service. Le stock est dans l'onglet Matériel.</small></div><span class="grow"></span>
         <button class="btn sm pri" data-act="inv-ajouter" data-tip="Ajouter un équipement|Choisir son modèle, puis son emplacement parmi les pièces et les baies de la carte">${ico('plus')}<span class="lb">Ajouter un équipement</span></button>
         <button class="btn sm" data-act="csv-import" data-tip="Import CSV|Ajouter des équipements ou des prises murales depuis un fichier, avec contrôle ligne par ligne">${ico('upload')}<span class="lb">Importer</span></button>
         <button class="btn sm" data-act="inv-csv" data-tip="Export CSV|Télécharger la vue filtrée (séparateur point-virgule, compatible Excel)">${ico('download')}<span class="lb">CSV</span></button>

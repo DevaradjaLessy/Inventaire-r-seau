@@ -2,7 +2,8 @@
 import { APP } from './config.js';
 import { declarerGenres, nextId, setRandomIds } from './utils.js';
 import { buildDemo, emptyDb } from './demo.js';
-import { controlerContenu, defautSaisie, horsPrefixe, GENRE } from './forme.js';
+import { completer, controlerContenu, defautSaisie, horsPrefixe, GENRE } from './forme.js';
+import { incoherence } from './coherence.js';
 import { CLES, defaire, diff, ecartEntre, lotInverse } from './ecarts.js';
 import { Sync } from './sync.js';
 import { Stockage } from './stockage.js';
@@ -111,7 +112,11 @@ const Store = {
     for (const k of Object.keys(emptyDb())) if (k !== 'meta' && !Array.isArray(d[k])) return `Section « ${k} » absente ou invalide.`;
     // Contrôle du contenu : types, listes fermées, références, unicité (voir forme.js, pendant du schéma du serveur)
     const connus = !anciens && this.db ? new Set(Object.keys(GENRE).flatMap(k => (this.db[k] || []).filter(e => horsPrefixe(k, e.id)).map(e => k + ' ' + e.id))) : null;
-    return controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'), anciens ? () => true : (k, id) => connus?.has(k + ' ' + id), anciens);
+    // Champs omis : complétés par leur valeur vide, comme le serveur les attend (un fichier accepté ici l'est alors aussi par lui)
+    completer(d);
+    const forme = controlerContenu(d, Object.keys(emptyDb()).filter(k => k !== 'meta'), anciens ? () => true : (k, id) => connus?.has(k + ' ' + id), anciens);
+    // Un fichier qui entre respecte aussi les règles que le serveur fait tenir par sa base (coherence.js). Une base déjà enregistrée s'ouvre toujours.
+    return forme || (anciens ? null : incoherence(d));
   },
   /* Sauvegarde locale (IndexedDB), avec un court délai pour regrouper les modifications */
   save() {

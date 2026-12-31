@@ -451,6 +451,11 @@ test('Inventaire et Matériel se renvoient l\'un à l\'autre : du modèle à ses
   // Audit du 30 décembre (IM04 à IM12, IM15)
   const SW = 'cat-c9200l-48p-4x';
   const textes = sel => page.locator(sel).evaluateAll(l => l.map(e => (e.innerText ?? e.textContent).replace(/\s+/g, ' ').trim()));
+  // Les deux onglets se confondaient (l'utilisateur lui-même, le 30 décembre) : chacun dit sous son titre ce qu'il contient, et où est le reste
+  await page.click('[data-tab=inv]');
+  assert.deepStrictEqual(await textes('#tab-inv .onglet-titre'), ['Inventaire Le matériel déployé, avec son statut : en service, à surveiller, hors service. Le stock est dans l\'onglet Matériel.']);
+  await page.click('[data-tab=mat]');
+  assert.deepStrictEqual(await textes('#tab-mat .onglet-titre'), ['Matériel Le stock : le matériel non utilisé qui nous reste, par modèle du catalogue. Le matériel déployé est dans l\'onglet Inventaire.']);
   // 1. Les nombres portent le même nom partout : « Équipements » ne compte pas les baies, ni dans l'Inventaire ni au tableau de bord
   const n = await page.evaluate(() => { const d = NetCarto.Store.db; return { equipements: d.devices.length, baies: d.racks.length }; });
   await page.click('[data-tab=inv]');
@@ -1578,6 +1583,49 @@ const CHARGE = '"\'><img src=x onerror="window.__xss=(window.__xss||0)+1"><svg o
 /* Audit du 30 novembre 2026 (P09, P10) : le contrôle d'import ne vérifiait pas le type des champs numériques, affichés sans
    échappement, ni les références, l'unicité et les noms. Un fichier piégé insérait du balisage ; un fichier incohérent
    faisait planter l'affichage à chaque ouverture. */
+test('Import en démonstration : ce que le serveur refuserait est refusé aussi, avec la même phrase ; un texte omis est complété, un nombre omis est refusé', async page => {
+  /* Relecture du 30 décembre : sans serveur, un fichier importé pouvait contenir ce que le serveur refuse (stock négatif, deux équipements
+     dans la même U, deux fois le même nom…). Le même fichier était donc accepté en démonstration et refusé en service réel.
+     L'essai serveur/tests/concordance-import.test.js compare les deux verdicts sur près de 500 cas ; celui-ci vérifie les phrases. */
+  const r = await page.evaluate(() => {
+    const S = NetCarto.Store, base = () => JSON.parse(JSON.stringify(S.db));
+    const enBaie = d => d.devices.filter(x => x.rackId === d.devices.find(y => y.rackId).rackId);
+    const cas = {
+      'stock négatif': d => { d.stock[0].available = -1; },
+      'deux équipements dans la même U': d => { const [a, b] = enBaie(d); b.u = a.u; },
+      'au-dessus de la baie': d => { enBaie(d)[0].u = 400; },
+      'en baie et dans une pièce': d => { enBaie(d)[0].roomId = d.rooms[0].id; },
+      'deux fois le même nom': d => { d.devices[1].hostname = d.devices[0].hostname.toLowerCase(); },
+      'deux fois la même adresse IP': d => { const [a, b] = d.devices.filter(x => x.ip); b.ip = a.ip; },
+      'deux fois le même nom de baie': d => { d.racks[1].name = d.racks[0].name; },
+      'deux fois le même repère de prise': d => { d.outlets[1].label = d.outlets[0].label; },
+      'pièce hors de l\'étage': d => { d.rooms[0].x = 9000; },
+      'pièce sans largeur': d => { d.rooms[0].w = 0; },
+      'deux câbles sur un port actif': d => { const c = d.cables.find(x => d.ports.some(p => p.id === x.a && p.role !== 'pp')); d.cables.push({ ...c, id: 'cab-second' }); },
+      'plus d\'exemplaires que de stock': d => { d.stock.find(s => s.catalogId === d.units[0].catalogId).available = 0; },
+      'deux fois le même numéro de série en réserve': d => { d.units[1].serial = d.units[0].serial.toLowerCase(); },
+      'stock sans nombre': d => { delete d.stock[0].available; },
+      'port sans rang': d => { delete d.ports[0].idx; },
+      'texte de 25 000 caractères': d => { d.devices[0].notes = 'x'.repeat(25000); },
+    };
+    const refus = Object.fromEntries(Object.entries(cas).map(([nom, f]) => { const d = base(); f(d); return [nom, S.validate(d)]; }));
+    // Textes, cases et listes omis : complétés par leur valeur vide, et le fichier est accepté
+    const d = base(); delete d.devices[0].notes; delete d.devices[0].serial; d.stock[0].location = null; delete d.ports[0].poe.capable; delete d.catalog[0].specs; delete d.sites[0].address;
+    const complete = { verdict: S.validate(d), notes: d.devices[0].notes, serie: d.devices[0].serial, repere: d.stock[0].location, poe: d.ports[0].poe.capable, fiche: d.catalog[0].specs, adresse: d.sites[0].address };
+    // La base en cours, même avec un ancien écart, s'ouvre toujours : ces règles ne jugent que ce qui entre
+    const ancienne = base(); ancienne.devices[1].hostname = ancienne.devices[0].hostname; ancienne.stock[0].available = -1;
+    return { refus, complete, ancienne: S.validate(ancienne, { anciens: true }), intacte: S.validate(base()) };
+  });
+  const ATTENDUS = { 'stock négatif': /stock disponible ne peut pas être négatif/, 'deux équipements dans la même U': /chevauche .+ dans la baie/, 'au-dessus de la baie': /dépasse de la baie/, 'en baie et dans une pièce': /soit en baie, soit dans une pièce/,
+    'deux fois le même nom': /Nom d'hôte déjà utilisé/, 'deux fois la même adresse IP': /Adresse IP déjà utilisée/, 'deux fois le même nom de baie': /Nom de baie déjà utilisé/, 'deux fois le même repère de prise': /Repère de prise déjà utilisé/,
+    'pièce hors de l\'étage': /dépasse de l'étage/, 'pièce sans largeur': /dimensions d'une pièce doivent être positives/, 'deux câbles sur un port actif': /Trop de câbles sur le port/, 'plus d\'exemplaires que de stock': /plus d'exemplaires identifiés que de stock/,
+    'deux fois le même numéro de série en réserve': /Numéro de série déjà porté/, 'stock sans nombre': /« available » : nombre attendu/, 'port sans rang': /« idx » : nombre attendu/, 'texte de 25 000 caractères': /texte trop long/ };
+  assert.deepStrictEqual(Object.keys(r.refus).sort(), Object.keys(ATTENDUS).sort());
+  for (const [nom, motif] of Object.entries(ATTENDUS)) assert.match(String(r.refus[nom]), motif, nom);
+  assert.deepStrictEqual(r.complete, { verdict: null, notes: '', serie: '', repere: '', poe: false, fiche: {}, adresse: '' });
+  assert.strictEqual(r.ancienne, null, 'une base déjà enregistrée s\'ouvre, même avec un ancien écart'); assert.strictEqual(r.intacte, null, 'la démonstration elle-même est cohérente');
+});
+
 test('Import : un fichier piégé ou incohérent est refusé en entier — texte à la place d\'un nombre, référence vers rien, doublon, nom manquant', async page => {
   const r = await page.evaluate(() => {
     const S = NetCarto.Store, base = () => JSON.parse(JSON.stringify(S.db)), charge = '"\'><img src=x onerror=window.__pwn=1>';

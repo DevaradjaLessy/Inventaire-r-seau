@@ -15,6 +15,7 @@
 import { formeObj } from './services/modele-obj.js';
 import { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE } from './config.js';
 
+const TEXTE_MAX = 20000;   // même limite que le serveur (schema.js)
 const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, COULEUR_ANCIENNE = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LISTES = { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS };
 /* Genre attendu pour l'identifiant de chaque collection (celui que donne son préfixe : « dev-… » est un équipement) */
@@ -60,15 +61,15 @@ function defaut(v, type, existe, ancienne = false) {
     case 'ref': return typeof v === 'string' && ID.test(v) ? (existe(cible.split('|'), v) ? '' : 'référence vers un élément absent') : 'référence manquante ou invalide';
     case 'ref?': return absent(v) || v === '' ? '' : typeof v === 'string' && ID.test(v) ? (existe(cible.split('|'), v) ? '' : 'référence vers un élément absent') : 'référence invalide';
     case 'lien?': return absent(v) || v === '' || (typeof v === 'string' && ID.test(v)) ? '' : 'identifiant invalide';
-    case 'txt': return absent(v) || typeof v === 'string' ? '' : 'texte attendu';
-    case 'txt!': return typeof v === 'string' && v.trim() ? '' : 'texte manquant';
+    case 'txt': return absent(v) ? '' : typeof v !== 'string' ? 'texte attendu' : !ancienne && v.length > TEXTE_MAX ? 'texte trop long (20 000 caractères au plus)' : '';
+    case 'txt!': return typeof v !== 'string' || !v.trim() ? 'texte manquant' : !ancienne && v.length > TEXTE_MAX ? 'texte trop long (20 000 caractères au plus)' : '';
     case 'num': return absent(v) || bon(v) ? '' : 'nombre attendu';
     case 'num!': return bon(v) ? '' : 'nombre attendu';
     case 'pos': return bon(v) && v > 0 ? '' : 'nombre positif attendu';
     case 'int': return absent(v) || (Number.isInteger(v) && bon(v)) ? '' : 'nombre entier attendu';
     case 'entpos': return Number.isInteger(v) && bon(v) && v > 0 ? '' : 'nombre entier positif attendu';
     case 'bool': return absent(v) || typeof v === 'boolean' ? '' : 'vrai ou faux attendu';
-    case 'objet': return absent(v) || (typeof v === 'object' && !Array.isArray(v)) ? '' : 'objet attendu';
+    case 'objet': return absent(v) ? '' : typeof v !== 'object' || Array.isArray(v) ? 'objet attendu' : !ancienne && JSON.stringify(v).length > TEXTE_MAX ? 'objet trop volumineux' : '';
     case 'objet!': return v && typeof v === 'object' && !Array.isArray(v) ? '' : 'objet attendu';
     case 'liste': return absent(v) || Array.isArray(v) ? '' : 'liste attendue';
     case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string')) ? '' : 'liste de textes attendue';
@@ -89,6 +90,53 @@ const LIBELLES = { model3d: 'fichier 3D', ceiling: 'hauteur sous plafond', thres
   u: 'position en U', hostname: 'nom', name: 'nom', label: 'repère', catalogId: 'modèle', rackId: 'baie', roomId: 'pièce', floorId: 'étage', buildingId: 'bâtiment', siteId: 'site', deviceId: 'équipement', a: 'extrémité', b: 'extrémité',
   width: 'largeur', height: 'profondeur', w: 'largeur', h: 'profondeur', level: 'niveau', color: 'couleur', status: 'état', usage: 'usage', category: 'catégorie', title: 'titre', id: 'identifiant' };
 const SECTIONS = { vlans: 'VLAN', sites: 'site', buildings: 'bâtiment', floors: 'étage', rooms: 'pièce', catalog: 'modèle', stock: 'stock', racks: 'baie', devices: 'équipement', ports: 'port', outlets: 'prise', cables: 'câble', interventions: 'intervention' };
+
+/* --- Ce que le serveur attend toujours dans un objet, et qu'un fichier peut omettre ---
+   Avec le serveur, le fichier importé lui est envoyé tel quel : un champ omis le faisait refuser, alors que la démonstration l'acceptait.
+   À l'entrée d'un fichier, les deux font maintenant la même chose :
+   - un texte, une case, un objet ou une liste absents sont complétés par leur valeur vide : rien n'est inventé ;
+   - un nombre absent est refusé : un nombre ne se devine pas. */
+const VIDE = { txt: () => '', bool: () => false, objet: () => ({}), liste: () => [] };
+const A_COMPLETER = {
+  vlans: { subnet: 'txt' }, sites: { code: 'txt', address: 'txt' },
+  catalog: { brand: 'txt', ref: 'txt', firmware: 'txt', description: 'txt', specs: 'objet', ports: 'liste', 'visual.logo': 'txt' },
+  stock: { location: 'txt' }, units: { location: 'txt', note: 'txt' }, racks: { serial: 'txt' },
+  devices: { serial: 'txt', ip: 'txt', mac: 'txt', firmware: 'txt', notes: 'txt' },
+  ports: { mac: 'txt', connected: 'txt', description: 'txt', 'poe.capable': 'bool' },
+  cables: { label: 'txt' }, interventions: { note: 'txt', assignee: 'txt', createdBy: 'txt' }, history: { text: 'txt' },
+};
+const GROUPE_A_COMPLETER = { prefix: 'txt', poe: 'bool' };
+const OMIS_SI_VIDES = { devices: ['layer'], floors: ['ceiling'], catalog: ['visual.width', 'visual.depth'] };
+const NOMBRES_ATTENDUS = { floors: ['level'], catalog: ['heightU', 'poeBudgetW', 'poeDrawW', 'powerW'], stock: ['available', 'threshold'], racks: ['x', 'y'], ports: ['idx', 'speed', 'poe.watts'],
+  outlets: ['x', 'y'], cables: ['length'], interventions: ['createdAt'], history: ['ts'] };
+const GROUPE_ATTENDU = ['kind', 'count', 'speed', 'role', 'start'];
+const estObjet = o => !!o && typeof o === 'object' && !Array.isArray(o);
+/* Complète sur place les champs omis d'une base (voir ci-dessus). Ne touche à rien d'autre : une valeur présente, même fausse, reste à juger. */
+function completer(d) {
+  for (const [k, champs] of Object.entries(A_COMPLETER)) {
+    if (!Array.isArray(d[k])) continue;
+    for (const e of d[k]) {
+      if (!estObjet(e)) continue;
+      for (const [chemin, type] of Object.entries(champs)) {
+        const cles = chemin.split('.'); let o = e;
+        for (const c of cles.slice(0, -1)) { if (absent(o[c])) o[c] = {}; o = o[c]; if (!estObjet(o)) break; }
+        if (estObjet(o) && absent(o[cles.at(-1)])) o[cles.at(-1)] = VIDE[type]();
+      }
+      if (k === 'catalog' && Array.isArray(e.ports)) for (const g of e.ports) if (estObjet(g)) for (const [c, type] of Object.entries(GROUPE_A_COMPLETER)) if (absent(g[c])) g[c] = VIDE[type]();
+    }
+  }
+  // Champs que le serveur omet quand ils sont vides : il ne connaît pas « null » pour eux
+  for (const [k, chemins] of Object.entries(OMIS_SI_VIDES)) for (const e of Array.isArray(d[k]) ? d[k] : []) {
+    if (!estObjet(e)) continue;
+    for (const chemin of chemins) { const cles = chemin.split('.'), o = cles.slice(0, -1).reduce((x, c) => (estObjet(x) ? x[c] : undefined), e); if (estObjet(o) && o[cles.at(-1)] === null) delete o[cles.at(-1)]; }
+  }
+}
+/* Premier nombre attendu qui manque dans un élément venu d'un fichier : { prop, quoi }, ou null */
+function nombreManquant(k, e) {
+  for (const prop of NOMBRES_ATTENDUS[k] || []) if (absent(lire(e, prop))) return { prop, quoi: 'nombre attendu' };
+  if (k === 'catalog') for (const g of e.ports || []) for (const prop of GROUPE_ATTENDU) if (absent(g[prop]) || g[prop] === '') return { prop: `ports.${prop}`, quoi: 'valeur attendue' };
+  return null;
+}
 
 const prefixeDe = k => Object.keys(PREFIX_TYPE).find(p => PREFIX_TYPE[p] === GENRE[k]);
 /* L'identifiant porte-t-il le préfixe de sa section ? (« dev-… » pour un équipement) */
@@ -136,7 +184,10 @@ function controlerContenu(d, sections, admis = null, ancienne = false) {
       const e = d[k][i];
       if (!e || typeof e !== 'object' || Array.isArray(e)) return `Section « ${k} », élément n° ${i + 1} : objet attendu.`;
       const v = e[cle];
-      if (k === 'history') { if (!absent(v)) vus.add(v); continue; }   // l'historique n'est visé par aucune référence
+      if (k === 'history') {   // l'historique n'est visé par aucune référence ; à l'entrée d'un fichier, chaque ligne porte quand même son identifiant, comme sur le serveur
+        if (!ancienne && defautCle(k, v)) return ou(k, i, cle, defautCle(k, v));
+        if (!absent(v)) vus.add(v); continue;
+      }
       const m = defautCle(k, v);
       if (m) return ou(k, i, cle, m);
       if (horsPrefixe(k, v)) {
@@ -153,9 +204,9 @@ function controlerContenu(d, sections, admis = null, ancienne = false) {
   // 2. Chaque champ a la forme attendue ; chaque référence mène à un élément présent
   for (const k of sections) {
     if (!FORME[k]) continue;
-    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe, ancienne); if (m) return ou(k, i, m.prop, m.quoi); }
+    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe, ancienne) || (ancienne ? null : nombreManquant(k, d[k][i])); if (m) return ou(k, i, m.prop, m.quoi); }
   }
   return null;
 }
 
-export { controlerContenu, defautSaisie, horsPrefixe, FORME, GENRE, GROUPE, IMAGE };
+export { completer, controlerContenu, defautSaisie, horsPrefixe, FORME, GENRE, GROUPE, IMAGE };
