@@ -45,6 +45,8 @@ if [ -n "$PORT_DEMANDE" ]; then
   if [ "${#PORT_DEMANDE}" -gt 5 ] || [ "$((10#$PORT_DEMANDE))" -lt 1 ] || [ "$((10#$PORT_DEMANDE))" -gt 65535 ]; then echec "port invalide : $PORT_DEMANDE."; fi
   # « 08443 » est un nombre pour l'utilisateur, pas pour le fichier de réglages : écrit tel quel, il le rendrait illisible et le serveur ne démarrerait pas
   PORT_DEMANDE="$((10#$PORT_DEMANDE))"
+  # Le service ne tourne pas en administrateur : il ne peut pas ouvrir un port inférieur à 1024, et l'échec n'arriverait qu'une fois tout installé
+  if [ "$PORT_DEMANDE" -lt 1024 ]; then echec "le port $PORT_DEMANDE est réservé à l'administrateur de la machine : le service NetCarto ne pourrait pas l'ouvrir. Choisissez un port de 1024 à 65535, par exemple : installer.sh --port 9443. Rien n'a été modifié."; fi
 fi
 
 exiger_root

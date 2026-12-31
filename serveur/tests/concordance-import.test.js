@@ -3,6 +3,8 @@
    la contrôle. Si les deux ne s'accordent pas, un fichier accepté en démonstration est refusé en service réel — ou l'inverse.
    Relecture du 30 décembre 2026 : 23 écarts sur 53 cas, notés sans être corrigés. Cet essai les tient à zéro.
 
+   Une différence voulue reste : l'en-tête du fichier (meta.seq, meta.schemaVersion) n'est jugé que par la page, qui est la porte d'entrée d'un fichier.
+
    Ce que l'interface fait d'un fichier avant de le juger, et que cet essai reproduit : elle complète les textes, les listes et les
    cases absents par leur valeur vide (rien n'est inventé). Un nombre absent, lui, est refusé : un nombre ne se devine pas. */
 'use strict';
@@ -93,6 +95,16 @@ test('Import d\'une base : valeurs hors règle — la démonstration refuse ce q
     ['catalog : groupe de 1 001 ports', b => { modele(b, tel.id).ports[0].count = 1001; }], ['catalog : cinq groupes de 900 ports', b => { const m = modele(b, tel.id), g = m.ports[0]; m.ports = [0, 1, 2, 3, 4].map(i => ({ ...g, count: 900, prefix: `g${i}/`, names: undefined })); }],
     ['floors.width = 1e12', b => { b.floors[0].width = 1e12; }], ['floors.height = 10 001', b => { b.floors[0].height = 10001; }],
     ['stock.location de 300 caractères (un export ancien peut en porter un long)', b => { b.stock[0].location = 'x'.repeat(300); }],
+    // --- Relecture du 31 décembre : formes rares que la page laissait passer et que le serveur refuse ---
+    ['propriété inconnue sur un équipement', b => { b.devices[0].commentaire = 'x'; }], ['propriété inconnue sur un site', b => { b.sites[0].pays = 'FR'; }], ['propriété inconnue sur un port (poe.max)', b => { b.ports[0].poe.max = 30; }],
+    ['propriété inconnue dans visual', b => { modele(b, tel.id).visual.icone = 'x'; }], ['propriété inconnue dans un groupe de ports', b => { modele(b, sw.id).ports[0].label = 'x'; }], ['propriété inconnue sur une ligne de stock', b => { b.stock[0].note = 'x'; }],
+    ['propriété inconnue sur un câble', b => { b.cables[0].chemin = 'x'; }], ['specs : contenu libre', b => { modele(b, tel.id).specs = { 'Écran': '5 pouces', Poids: '1 kg' }; }],
+    ['history : deux lignes avec le même identifiant', b => { b.history[1].id = b.history[0].id; }],
+    ['interventions.createdAt décimal', b => { b.interventions[0].createdAt = 1.5; }], ['interventions.doneAt décimal', b => { b.interventions[0].doneAt = 2.5; }], ['history.ts décimal', b => { b.history[0].ts = 1.5; }],
+    ['catalog : groupe, names = null', b => { modele(b, sw.id).ports[0].names = null; }], ['catalog : groupe, un nom de 101 caractères', b => { const g = modele(b, sw.id).ports[0]; g.names = Array.from({ length: g.count }, (_, i) => (i ? 'p' + i : 'x'.repeat(101))); }],
+    ['catalog : groupe, noms de 100 caractères', b => { const g = modele(b, tel.id).ports[0]; g.names = Array.from({ length: g.count }, (_, i) => String(i).padStart(100, 'a')); }],
+    ['catalog.visual = []', b => { modele(b, tel.id).visual = []; }], ['catalog.visual = "x"', b => { modele(b, tel.id).visual = 'x'; }], ['catalog.visual = 5', b => { modele(b, tel.id).visual = 5; }],
+    ['floors.planImage de 8 Mio + 1', b => { b.floors[0].planImage = 'data:image/png;base64,' + 'A'.repeat(8 * 1048576 + 1 - 22); }], ['floors.planImage de 8 Mio', b => { b.floors[0].planImage = 'data:image/png;base64,' + 'A'.repeat(8 * 1048576 - 22); }],
     // --- Le reste ---
     ['vlans.id = 5000', b => { b.vlans.push({ id: 5000, name: 'X', color: '', subnet: '' }); }], ['interventions.status inconnu', b => { b.interventions[0].status = 'reportee'; }], ['interventions.title vide', b => { b.interventions[0].title = '   '; }],
     ['sections « units » et « interventions » absentes (fichier ancien)', b => { delete b.units; delete b.interventions; }],

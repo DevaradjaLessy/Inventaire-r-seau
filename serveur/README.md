@@ -317,7 +317,9 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 ```json
 { "type": "catalog", "changements": [
   { "collection": "catalog", "op": "creer", "cle": "cat-rack42", "apres": { "id": "cat-rack42", "…": "l'objet de la bibliothèque, entier" } },
-  { "collection": "stock", "op": "creer", "cle": "cat-rack42", "apres": { "catalogId": "cat-rack42", "available": 0, "threshold": 0, "location": "", "roomId": null } }
+  { "collection": "stock", "op": "creer", "cle": "cat-rack42", "apres": { "catalogId": "cat-rack42", "available": 0, "threshold": 0, "location": "", "roomId": null } },
+  { "collection": "catalog", "op": "creer", "cle": "cat-u6-pro", "apres": { "id": "cat-u6-pro", "…": "l'objet de la bibliothèque, entier" } },
+  { "collection": "stock", "op": "creer", "cle": "cat-u6-pro", "apres": { "catalogId": "cat-u6-pro", "available": 0, "threshold": 0, "location": "", "roomId": null } }
 ] }
 ```
 
@@ -329,7 +331,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
   { "collection": "buildings", "op": "creer", "cle": "bld-pilote", "apres": { "id": "bld-pilote", "siteId": "site-pilote", "code": "P", "name": "Bâtiment pilote" } },
   { "collection": "floors", "op": "creer", "cle": "flr-pilote", "apres": { "id": "flr-pilote", "buildingId": "bld-pilote", "level": 0, "name": "RDC", "width": 30, "height": 20, "planImage": "" } },
   { "collection": "rooms", "op": "creer", "cle": "room-pilote", "apres": { "id": "room-pilote", "floorId": "flr-pilote", "name": "Local technique", "type": "tech", "x": 2, "y": 2, "w": 6, "h": 5 } },
-  { "collection": "racks", "op": "creer", "cle": "rack-pilote", "apres": { "id": "rack-pilote", "roomId": "room-pilote", "catalogId": "<identifiant d'un modèle de baie>", "name": "BAIE-PIL-01", "heightU": 42, "x": 3, "y": 3, "serial": "", "installDate": "2026-11-25", "status": "active" } },
+  { "collection": "racks", "op": "creer", "cle": "rack-pilote", "apres": { "id": "rack-pilote", "roomId": "room-pilote", "catalogId": "cat-rack42", "name": "BAIE-PIL-01", "heightU": 42, "x": 3, "y": 3, "serial": "", "installDate": "2026-11-25", "status": "active" } },
   { "collection": "devices", "op": "creer", "cle": "dev-pilote-1", "apres": { "id": "dev-pilote-1", "catalogId": "cat-u6-pro", "hostname": "AP-PIL-01", "rackId": null, "u": null, "roomId": "room-pilote", "x": 4, "y": 4, "serial": "", "ip": "10.20.0.10", "mac": "", "firmware": "", "installDate": "2026-11-25", "status": "active", "notes": "" } },
   { "collection": "ports", "op": "creer", "cle": "p-pilote-0", "apres": { "id": "p-pilote-0", "deviceId": "dev-pilote-1", "idx": 0, "name": "Eth0", "kind": "rj45", "role": "access", "speed": 1000, "status": "down", "vlan": 1, "poe": { "capable": false, "watts": 0 }, "mac": "", "connected": "", "description": "" } },
   { "collection": "outlets", "op": "creer", "cle": "o-pilote-1", "apres": { "id": "o-pilote-1", "roomId": "room-pilote", "label": "PIL-001", "x": 4, "y": 2.3, "usage": "ap" } },

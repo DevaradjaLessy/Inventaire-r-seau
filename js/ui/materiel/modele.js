@@ -1,4 +1,5 @@
 /* Matériel — formulaire « Nouveau modèle ». */
+import { fourni } from '../../services/bibliotheque.js';
 import { CATEGORIES, PORT_KIND, PORT_ROLE, sansHeritage } from '../../config.js';
 import { $, $$, clamp, esc, fmtSpeed, norm, plural } from '../../utils.js';
 import { ico } from '../../icones.js';
@@ -6,7 +7,7 @@ import { retirer, Store } from '../../store.js';
 import { IMAGE } from '../../forme.js';
 import { installedCount, stockOf } from '../../services/installation.js';
 import { GABARITS, portEnDouble } from '../../3d/facades.js';
-import { Actions, Changes, Modal, toast, undoAction } from '../socle.js';
+import { Actions, Changes, Modal, toast, undoAction, Views } from '../socle.js';
 import { opt } from '../carto/fiches.js';
 import { Mat, portSummary } from './catalogue.js';
 
@@ -75,12 +76,13 @@ function openModelForm(c) {
         Store.commit('catalog', `Modification du modèle ${f.brand} ${f.model}`, () => { Object.assign(c, data); c.visual = { ...c.visual, color: f.color, frontImage: f.frontImage }; }, c.id);
       } else {
         const id = Store.commit('catalog', `Nouveau modèle au catalogue : ${f.brand} ${f.model}`, db => {
-          let id2 = 'cat-' + norm(`${f.brand}-${f.model}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); while (db.catalog.some(x => x.id === id2)) id2 += '-' + (++db.meta.seq).toString(36);
+          let id2 = 'cat-' + norm(`${f.brand}-${f.model}`).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); while (db.catalog.some(x => x.id === id2) || fourni(id2)) id2 += '-' + (++db.meta.seq).toString(36);
           db.catalog.push({ id: id2, layer: null, specs: {}, visual: { color: f.color, accent: '#38bdf8', logo: f.brand, frontImage: f.frontImage, ...(encl ? { width: tplName === 'rack' ? 0.75 : 0.6, depth: tplName === 'rack' ? 1.07 : 0.45 } : {}) }, ...data });
           db.stock.push({ catalogId: id2, available: Math.max(0, f.available || 0), threshold: Math.max(0, f.threshold || 0), location: '', roomId: null });
           return id2;
         });
-        Mat.sel = id; Mat.cat = '';
+        // L'écran s'est redessiné pendant l'enregistrement, avant que le modèle soit choisi : on le redessine sur « mon matériel », modèle créé en vue
+        Mat.vue = 'materiel'; Mat.sel = id; Mat.cat = ''; Views.mat.render();
       }
       toast(edit ? 'Modèle modifié' : 'Modèle ajouté au catalogue', 'ok', undoAction);
       return true;

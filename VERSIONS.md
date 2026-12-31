@@ -50,6 +50,11 @@ Plusieurs gestes laissaient une base que l'import, ou le serveur, refusait ensui
 - Dans un fichier d'étage, deux repères de prise qui ne diffèrent que par les majuscules sont le même repère.
 - Un fichier importé respecte les mêmes bornes qu'une saisie : une baie de plus de 100 U, un modèle de plus de 4 000 ports, un étage de plus de 10 km de côté sont refusés, par la page comme par le serveur. Une telle baie figeait la page qui la dessinait.
 - Une entrée en stock d'un modèle de la bibliothèque est une seule opération : une annulation retire le stock et le modèle.
+- Un fichier importé qui porte une propriété que NetCarto ne connaît pas, deux lignes de journal de même identifiant, une image de plan de plus de 8 Mo ou un nom de port de plus de 100 caractères est refusé par la page, comme il l'était par le serveur.
+- Bibliothèque : « Tout ajouter » pendant une recherche n'ajoute que les modèles affichés ; un lien vers un modèle, ou un modèle que l'on vient de créer, s'affiche dans « mon matériel » même si l'écran était resté sur la bibliothèque ; un modèle créé à la main ne prend plus l'identifiant d'un modèle fourni ; la fenêtre « Ajouter un équipement », rouverte après la création d'une pièce, garde le modèle choisi.
+- La fenêtre « Réinitialiser » et le guide ne disent plus qu'une base vide garde le catalogue : elle n'a aucun modèle.
+- Installation Linux : `--port` refuse un port inférieur à 1024, que le service ne pourrait pas ouvrir, avant toute modification.
+- Guide de l'API : l'exemple se suit de haut en bas sur une base neuve (les deux modèles dont il a besoin y sont pris dans la bibliothèque).
 - Installation Linux : `--port 08443` écrit bien le port 8443 (les zéros en tête rendaient les réglages illisibles) ; le port des réglages se lit comme le serveur le lit, retrait et « serveur.port = » compris. Même lecture sous Windows.
 
 **Installation sous Windows, sur un serveur qui héberge déjà autre chose**

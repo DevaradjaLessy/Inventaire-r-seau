@@ -157,6 +157,9 @@ test('Guide de l\'API : sur une base neuve, les modèles se prennent dans la bib
   assert.throws(() => depot.appliquerLot(lot), /catalogue|modèle|catalog/i);
   // Le guide dit de les prendre d'abord dans la bibliothèque : son exemple de lot « catalog » est celui-ci
   assert.match(guide, /GET \/bibliotheque/); assert.match(guide, /"collection": "catalog", "op": "creer"/);
+  // … et il nomme les deux modèles dont le lot a besoin : l'exemple se suit de haut en bas, sans rien deviner
+  for (const id of ['cat-rack42', 'cat-u6-pro']) assert.match(guide, new RegExp(`"collection": "catalog", "op": "creer", "cle": "${id}"`));
+  assert.doesNotMatch(guide, /<identifiant d'un modèle de baie>/);
   depot.appliquerLot(await lotDeModeles(['cat-rack42', 'cat-u6-pro']));
   assert.doesNotThrow(() => depot.appliquerLot(lot));
   const b = depot.lireBase();

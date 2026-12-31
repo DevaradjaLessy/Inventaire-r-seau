@@ -941,6 +941,48 @@ test('Relecture du 31 décembre : ce qu\'un geste permis laissait d\'inimportabl
   assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.catalog.some(c => c.model === 'Deux fois les mêmes noms')), false);
 });
 
+test('Bibliothèque, relecture : la base vide dit ce qu\'elle est, « Tout ajouter » suit la recherche, un lien montre le modèle, la fenêtre d\'ajout rouverte garde le modèle choisi', async page => {
+  // La fenêtre « Réinitialiser » annonçait encore que la base vide gardait le catalogue
+  await page.click('[data-act=reset]'); await page.waitForSelector('.modal input[value=vide]');
+  const annonce = await page.locator('.modal').innerText();
+  assert.match(annonce, /aucun modèle/); assert.doesNotMatch(annonce, /catalogue de modèles est conservé/);
+  await page.check('.modal input[value=vide]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(300);
+  assert.strictEqual(await page.evaluate(() => NetCarto.Store.db.catalog.length), 0);
+  // « Tout ajouter » pendant une recherche : seulement les modèles affichés, pas toute la catégorie
+  await page.click('[data-tab=mat]'); await page.click('[data-act=mat-biblio]');
+  await page.fill('[data-inp=mat-q]', '9200L'); await page.waitForTimeout(200);
+  const affiches = await page.locator('#mat-grid .mcard.bib').count();
+  assert.ok(affiches >= 2, 'la recherche garde plusieurs modèles');
+  await page.locator('[data-act=bib-tout]').first().click(); await page.waitForTimeout(200);
+  const pris = await page.evaluate(() => NetCarto.Store.db.catalog.map(c => c.model));
+  assert.strictEqual(pris.length, affiches, 'autant de modèles pris que de modèles affichés'); assert.ok(pris.every(m => /9200L/.test(m)), pris.join(', '));
+  // Un lien vers un modèle, depuis un autre écran, alors que l'onglet Matériel était resté sur la bibliothèque : le modèle s'affiche
+  const lie = await page.evaluate(() => NetCarto.Store.db.catalog[1].id);
+  await page.fill('[data-inp=mat-q]', ''); await page.click('[data-tab=inv]');
+  await page.evaluate(id => { const lien = document.createElement('span'); lien.dataset.act = 'go'; lien.dataset.id = id; document.body.append(lien); lien.click(); lien.remove(); }, lie);
+  await page.waitForSelector(`#mat-grid .mcard.on[data-id="${lie}"]`);
+  assert.strictEqual(await page.locator('#mat-grid .bib-intro').count(), 0, 'mon matériel est affiché, pas la bibliothèque');
+  // Un modèle créé à la main ne prend pas l'identifiant d'un modèle fourni
+  await page.click('[data-act=mat-biblio]'); await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
+  await page.fill('.modal [name=brand]', 'u6'); await page.fill('.modal [name=model]', 'pro'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+  const cree = await page.evaluate(() => { const c = NetCarto.Store.db.catalog.find(x => x.brand === 'u6' && x.model === 'pro'); return c && c.id; });
+  assert.ok(cree && cree !== 'cat-u6-pro', `identifiant du modèle créé : ${cree}`);
+  assert.strictEqual(await page.locator('#mat-grid .bib-intro').count(), 0, 'après la création, mon matériel est affiché');
+  // Un étage sans pièce : on choisit un modèle de la bibliothèque, on crée la pièce depuis la fenêtre ; à la réouverture, le modèle est toujours celui choisi
+  await page.evaluate(() => NetCarto.Store.commit('add', 'Essai : un étage sans pièce', db => {
+    db.sites.push({ id: 'site-essai', name: 'Site', code: 'S', address: '' }); db.buildings.push({ id: 'bld-essai', siteId: 'site-essai', code: 'B', name: 'Bâtiment' });
+    db.floors.push({ id: 'flr-essai', buildingId: 'bld-essai', level: 0, name: 'RDC', width: 30, height: 20, planImage: '' }); }));
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body [name=modele]');
+  await page.selectOption('#inst-body [name=modele]', 'cat-mr46'); await page.waitForTimeout(150);
+  await page.click('[data-act=inst-creer-piece]'); await page.waitForSelector('.modal [name=name]');
+  await page.fill('.modal [name=name]', 'Salle d\'essai'); await page.click('[data-act=modal-ok]');
+  await page.waitForSelector('#inst-body [name=modele]');
+  assert.strictEqual(await page.inputValue('#inst-body [name=modele]'), 'cat-mr46', 'la fenêtre rouverte garde le modèle choisi dans la bibliothèque');
+  await page.click('[data-act=modal-ok]'); await page.waitForTimeout(300);
+  const fin = await page.evaluate(() => ({ modele: NetCarto.Store.db.catalog.some(c => c.id === 'cat-mr46'), poses: NetCarto.Store.db.devices.filter(d => d.catalogId === 'cat-mr46').length }));
+  assert.deepStrictEqual(fin, { modele: true, poses: 1 });
+});
+
 test('Actualiser la page : on reste sur l\'onglet où l\'on était ; l\'adresse le dit, et se met en favori', async page => {
   // Demande du 31 décembre : « quand j'actualise sur la page matériel il repasse sur la page cartographie… il peut pas rester sur le menu en question ? »
   const onglet = () => page.$eval('.tab.on', e => e.id), ancre = () => page.evaluate(() => location.hash);
@@ -3387,7 +3429,7 @@ test('Vue 360 d\'une pièce : placé au milieu à hauteur d\'yeux, on regarde au
   await page.mouse.click(pt.x, pt.y); await page.waitForFunction(i => NetCarto.Carto.sel === i, piece.prise);
   const surPrise = await etat();
   assert.ok(surPrise.dedans && Math.hypot(surPrise.x, surPrise.z) < 0.1, 'la fiche s\'ouvre, on reste au même endroit');
-  await page.evaluate(i => NetCarto.Store.commit('edit', 'Note', db => { db.outlets.find(o => o.id === i).notes = 'vue de l\'intérieur'; }, i), piece.prise); await pretPiece(page); await calme();
+  await page.evaluate(i => NetCarto.Store.commit('edit', 'Note', db => { const o = db.outlets.find(x => x.id === i); o.usage = o.usage === 'data' ? 'voice' : 'data'; }, i), piece.prise); await pretPiece(page); await calme();
   const apresNote = await etat();
   assert.ok(apresNote.dedans && Math.abs(apresNote.cap - surPrise.cap) < 0.05 && Math.hypot(apresNote.x - surPrise.x, apresNote.z - surPrise.z) < 0.05, 'après une modification : même place, même regard');
   // « Recentrer » ramène au milieu ; le bouton « Vue 360 » ressort : vue d'ensemble, coupe comme avant

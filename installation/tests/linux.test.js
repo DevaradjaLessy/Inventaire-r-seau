@@ -102,6 +102,8 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
       assert.strictEqual(dans('id netcarto').code, 1, 'aucun compte créé');
       // Un port qui n'en est pas un est refusé de la même façon
       for (const port of ['abc', '0', '70000']) { const p = dans(`${installer} --port ${port}`); assert.notStrictEqual(p.code, 0); assert.match(p.sortie, /port invalide/); }
+      // Un port inférieur à 1024 : le service ne pourrait pas l'ouvrir ; refusé avant toute modification, et non une fois tout installé
+      for (const port of ['443', '0443']) { const p = dans(`${installer} --port ${port}`); assert.notStrictEqual(p.code, 0); assert.match(p.sortie, /le port 443 est réservé à l'administrateur/); assert.match(p.sortie, /Rien n'a été modifié/); }
     } finally { dans('systemctl stop occupant; rm -rf /tmp/passage'); }
     for (let i = 0; i < 20 && dans('(exec 3<>/dev/tcp/127.0.0.1/8443) 2>/dev/null').code === 0; i++) spawnSync('sleep', ['0.5']);
   });

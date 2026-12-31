@@ -15,7 +15,7 @@
 import { formeObj } from './services/modele-obj.js';
 import { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS, PREFIX_TYPE } from './config.js';
 
-const TEXTE_MAX = 20000;   // même limite que le serveur (schema.js)
+const TEXTE_MAX = 20000, IMAGE_MAX = 8 * 1048576, NOM_MAX = 100;   // mêmes limites que le serveur (schema.js)
 const ID = /^[A-Za-z0-9_-]{1,64}$/, COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, COULEUR_ANCIENNE = /^#[0-9a-fA-F]{3,8}$/, IMAGE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/, DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LISTES = { CABLE_TYPES, CATEGORIES, DEVICE_STATUS, HISTORY_TYPES, INTERV_STATUS, OUTLET_USAGE, PORT_KIND, PORT_ROLE, PORT_STATUS };
 /* Genre attendu pour l'identifiant de chaque collection (celui que donne son préfixe : « dev-… » est un équipement) */
@@ -39,8 +39,8 @@ const FORME = {
     mac: 'txt', connected: 'txt', description: 'txt' },
   outlets: { id: 'id', roomId: 'ref:rooms', label: 'txt!', x: 'num', y: 'num', usage: 'parmi:OUTLET_USAGE' },
   cables: { id: 'id', a: 'ref:ports|outlets', b: 'ref:ports|outlets', type: 'parmi:CABLE_TYPES', length: 'num', color: 'coul', label: 'txt' },
-  interventions: { id: 'id', ref: 'lien?', title: 'txt!', note: 'txt', date: 'date', assignee: 'txt', status: 'parmi:INTERV_STATUS', createdBy: 'txt', createdAt: 'num', doneAt: 'num' },
-  history: { id: 'lien?', ts: 'num', type: 'parmi:HISTORY_TYPES', text: 'txt', ref: 'lien?' },
+  interventions: { id: 'id', ref: 'lien?', title: 'txt!', note: 'txt', date: 'date', assignee: 'txt', status: 'parmi:INTERV_STATUS', createdBy: 'txt', createdAt: 'int', doneAt: 'int' },
+  history: { id: 'lien?', ts: 'int', type: 'parmi:HISTORY_TYPES', text: 'txt', ref: 'lien?' },
 };
 /* Groupes de ports d'un modèle du catalogue */
 const GROUPE = { kind: 'parmi:PORT_KIND', count: 'int', speed: 'num', poe: 'bool', role: 'txt', prefix: 'txt', start: 'int', names: 'textes' };
@@ -72,9 +72,9 @@ function defaut(v, type, existe, ancienne = false) {
     case 'objet': return absent(v) ? '' : typeof v !== 'object' || Array.isArray(v) ? 'objet attendu' : !ancienne && JSON.stringify(v).length > TEXTE_MAX ? 'objet trop volumineux' : '';
     case 'objet!': return v && typeof v === 'object' && !Array.isArray(v) ? '' : 'objet attendu';
     case 'liste': return absent(v) || Array.isArray(v) ? '' : 'liste attendue';
-    case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string')) ? '' : 'liste de textes attendue';
+    case 'textes': return absent(v) || (Array.isArray(v) && v.every(x => typeof x === 'string' && (ancienne || x.length <= NOM_MAX))) ? '' : 'liste de textes attendue';
     case 'coul': return absent(v) || v === '' || (typeof v === 'string' && (ancienne ? COULEUR_ANCIENNE : COULEUR).test(v)) ? '' : 'couleur attendue au format #rrggbb';
-    case 'img': return absent(v) || v === '' || (typeof v === 'string' && IMAGE.test(v)) ? '' : 'image intégrée attendue (jamais une adresse)';
+    case 'img': return absent(v) || v === '' ? '' : typeof v !== 'string' || !IMAGE.test(v) ? 'image intégrée attendue (jamais une adresse)' : !ancienne && v.length > IMAGE_MAX ? 'image trop lourde (8 Mo au plus)' : '';
     // Fichier 3D d'une pièce : du texte au format OBJ, dont chaque ligne a une forme admise (services/modele-obj.js)
     case 'obj': return absent(v) || v === '' || formeObj(v) ? '' : 'fichier 3D attendu au format OBJ';
     // Une vraie date : « 2026-02-31 » a la bonne forme mais n'existe pas (même règle que le serveur)
@@ -122,7 +122,7 @@ function completer(d) {
         for (const c of cles.slice(0, -1)) { if (absent(o[c])) o[c] = {}; o = o[c]; if (!estObjet(o)) break; }
         if (estObjet(o) && absent(o[cles.at(-1)])) o[cles.at(-1)] = VIDE[type]();
       }
-      if (k === 'catalog' && Array.isArray(e.ports)) for (const g of e.ports) if (estObjet(g)) for (const [c, type] of Object.entries(GROUPE_A_COMPLETER)) if (absent(g[c])) g[c] = VIDE[type]();
+      if (k === 'catalog' && Array.isArray(e.ports)) for (const g of e.ports) if (estObjet(g)) { for (const [c, type] of Object.entries(GROUPE_A_COMPLETER)) if (absent(g[c])) g[c] = VIDE[type](); if (g.names === null) delete g.names; }
     }
   }
   // Champs que le serveur omet quand ils sont vides : il ne connaît pas « null » pour eux
@@ -130,6 +130,21 @@ function completer(d) {
     if (!estObjet(e)) continue;
     for (const chemin of chemins) { const cles = chemin.split('.'), o = cles.slice(0, -1).reduce((x, c) => (estObjet(x) ? x[c] : undefined), e); if (estObjet(o) && o[cles.at(-1)] === null) delete o[cles.at(-1)]; }
   }
+}
+/* Propriétés connues de chaque section, et de leurs objets internes (visual, poe) : tirées de FORME, pour n'avoir qu'une liste */
+const CONNUES = Object.fromEntries(Object.entries(FORME).map(([k, forme]) => { const haut = new Set(), dedans = {};
+  for (const chemin of Object.keys(forme)) { const [a, b] = chemin.split('.'); haut.add(a); if (b) (dedans[a] ||= new Set()).add(b); }
+  return [k, { haut, dedans }]; }));
+/* Première propriété qu'un élément venu d'un fichier porte et que NetCarto ne connaît pas : { prop, quoi }, ou null.
+   Le serveur la refuse ; la page la laissait passer, et le même fichier n'avait pas le même sort dans les deux modes. */
+function proprieteInconnue(k, e) {
+  const c = CONNUES[k];
+  for (const p of Object.keys(e)) {
+    if (!c.haut.has(p)) return { prop: p, quoi: 'propriété inconnue' };
+    if (c.dedans[p] && !absent(e[p])) { if (!estObjet(e[p])) return { prop: p, quoi: 'objet attendu' }; for (const q of Object.keys(e[p])) if (!c.dedans[p].has(q)) return { prop: `${p}.${q}`, quoi: 'propriété inconnue' }; }
+  }
+  if (k === 'catalog') for (const g of e.ports || []) for (const p of Object.keys(g)) if (!Object.hasOwn(GROUPE, p)) return { prop: `ports.${p}`, quoi: 'propriété inconnue' };
+  return null;
 }
 /* Premier nombre attendu qui manque dans un élément venu d'un fichier : { prop, quoi }, ou null */
 function nombreManquant(k, e) {
@@ -152,7 +167,7 @@ function defautChamps(k, e, existe, ancienne = false) {
   for (const [prop, type] of Object.entries(FORME[k])) { const m = defaut(lire(e, prop), type, existe, ancienne); if (m) return { prop, quoi: m }; }
   if (k === 'catalog') for (const g of e.ports || []) {
     if (!g || typeof g !== 'object') return { prop: 'ports', quoi: 'groupe de ports invalide' };
-    for (const [prop, type] of Object.entries(GROUPE)) { const m = defaut(g[prop], type, existe); if (m) return { prop: `ports.${prop}`, quoi: m }; }
+    for (const [prop, type] of Object.entries(GROUPE)) { const m = defaut(g[prop], type, existe, ancienne); if (m) return { prop: `ports.${prop}`, quoi: m }; }
   }
   return null;
 }
@@ -186,6 +201,7 @@ function controlerContenu(d, sections, admis = null, ancienne = false) {
       const v = e[cle];
       if (k === 'history') {   // l'historique n'est visé par aucune référence ; à l'entrée d'un fichier, chaque ligne porte quand même son identifiant, comme sur le serveur
         if (!ancienne && defautCle(k, v)) return ou(k, i, cle, defautCle(k, v));
+        if (!ancienne && vus.has(v)) return ou(k, i, cle, 'identifiant en double');
         if (!absent(v)) vus.add(v); continue;
       }
       const m = defautCle(k, v);
@@ -204,7 +220,7 @@ function controlerContenu(d, sections, admis = null, ancienne = false) {
   // 2. Chaque champ a la forme attendue ; chaque référence mène à un élément présent
   for (const k of sections) {
     if (!FORME[k]) continue;
-    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe, ancienne) || (ancienne ? null : nombreManquant(k, d[k][i])); if (m) return ou(k, i, m.prop, m.quoi); }
+    for (let i = 0; i < d[k].length; i++) { const m = defautChamps(k, d[k][i], existe, ancienne) || (ancienne ? null : nombreManquant(k, d[k][i]) || proprieteInconnue(k, d[k][i])); if (m) return ou(k, i, m.prop, m.quoi); }
   }
   return null;
 }

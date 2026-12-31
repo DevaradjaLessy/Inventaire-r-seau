@@ -53,7 +53,9 @@ ports      [{ id, deviceId, idx, name, kind, role, speed, status, vlan, poe:{ ca
 outlets    [{ id, roomId, label, x, y, usage }]
 cables     [{ id, a, b, type, length, color, label }]                       a et b : id d'un port ou d'une prise
 catalog    [{ id, category, brand, model, ref, template, mount, heightU, layer, ports:[…], poeBudgetW, poeDrawW, powerW, firmware, specs, visual, description }]
-stock      [{ catalogId, available, threshold, location }]
+stock      [{ catalogId, available, threshold, location, roomId }]     un nombre par modèle ; roomId : la pièce de rangement
+units      [{ id, catalogId, serial, roomId, location, notes }]        exemplaires en réserve identifiés, jamais plus nombreux que le stock
+interventions [{ id, ref, title, note, date, assignee, status, createdBy, createdAt, doneAt }]
 history    [{ id, ts, type, text, ref }]
 ```
 
@@ -63,7 +65,7 @@ history    [{ id, ts, type, text, ref }]
 
 ## Démarrer sur votre propre réseau
 
-1. Cliquez sur *Réinitialiser* (flèche circulaire, en haut à droite) et choisissez **Base vide**. Le catalogue de modèles est conservé, le stock repart à zéro.
+1. Cliquez sur *Réinitialiser* (flèche circulaire, en haut à droite) et choisissez **Base vide**. Elle n'a ni site, ni équipement, ni modèle : les modèles se prennent dans la bibliothèque (onglet *Matériel*), au fur et à mesure.
 2. Dans la Cartographie, créez le **site**, puis depuis la fiche de droite : *Ajouter un bâtiment*, *Ajouter un étage* (avec ses dimensions en mètres), *Ajouter une pièce*.
 3. Pour aller plus vite, utilisez le bouton **Pièce** du plan : tracez un rectangle à la souris, il s'aligne tous les 50 cm.
 4. Renseignez le stock dans *Matériel disponible*, puis installez les baies et les équipements.

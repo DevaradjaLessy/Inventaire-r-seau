@@ -93,7 +93,7 @@ Actions.reset = () => Modal.open({
     ? 'Toute la base du serveur sera remplacée, pour tous les utilisateurs. Si elle contient déjà des données, le serveur en fait une sauvegarde juste avant : elle se retrouve dans Administration, rubrique Sauvegardes.'
     : 'Les données de ce navigateur seront remplacées. L\'opération reste annulable avec Ctrl+Z, mais pensez à exporter d\'abord ce que vous voulez garder.'}</p>
     <label class="row" style="margin-bottom:8px;align-items:flex-start"><input type="radio" name="kind" value="demo" checked style="margin-top:3px"> <span><b>Jeu de démonstration</b> — un campus fictif complet, pour découvrir l'outil</span></label>
-    <label class="row" style="align-items:flex-start"><input type="radio" name="kind" value="vide" style="margin-top:3px"> <span><b>Base vide</b> — aucun site ni équipement ; le catalogue de modèles est conservé, avec un stock à zéro</span></label>`,
+    <label class="row" style="align-items:flex-start"><input type="radio" name="kind" value="vide" style="margin-top:3px"> <span><b>Base vide</b> — aucun site, aucun équipement, aucun modèle ; les modèles se prennent ensuite dans la bibliothèque</span></label>`,
   onOk() {
     const vide = $('#modal-root input[name=kind]:checked').value === 'vide';
     Carto.sel = null; Carto.floorId = null; Carto.rackId = null; Carto.trace = null; Carto.view = 'plan';
