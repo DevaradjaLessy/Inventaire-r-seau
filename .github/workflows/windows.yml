@@ -1,6 +1,7 @@
 # Essais sous Windows, archive d'installation et installateur .exe pour Windows 10, 11 et Server.
 # Sur deux machines Windows Server de GitHub : suites du serveur et de la supervision, fabrication de l'archive, puis installation
 # réelle avec cette archive (tâche planifiée, pare-feu, droits), mise à jour, retour arrière et désinstallation.
+# Sur deux autres machines : la même installation à côté d'un IIS et de ses sites, pour prouver qu'elle ne change rien d'autre.
 # L'archive et l'installateur essayés sont gardés avec le passage (14 jours). Quand une étiquette de version (v0.23.0…) est posée, ils sont publiés
 # sur la page des versions du dépôt : c'est le fichier à télécharger pour installer ou mettre à jour.
 # Les actions sont désignées par leur commit, tenu à jour par Dependabot.
@@ -75,6 +76,38 @@ jobs:
           path: archive/
           retention-days: 14
           if-no-files-found: error
+
+  # NetCarto sur un serveur qui héberge déjà autre chose : un IIS et trois sites, dont un sur le port par défaut de NetCarto.
+  # L'essai compare l'état du serveur avant l'installation, après, puis après la désinstallation.
+  cohabitation:
+    name: Windows, à côté d'IIS (${{ matrix.systeme }})
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-2022, windows-2025]
+    steps:
+      - name: Fins de ligne
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Dépendances
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix serveur
+          npm ci --ignore-scripts --no-audit --no-fund --prefix connecteurs
+      - name: Archive d'installation
+        run: node installation/windows/fabriquer.js --sortie archive
+      - name: Installation à côté d'IIS
+        env:
+          NETCARTO_TEST_COHABITATION: oui
+        run: |
+          $env:NETCARTO_TEST_ARCHIVE = (Get-ChildItem archive\NetCarto-windows-*.zip).FullName
+          node --test --test-concurrency=1 installation/tests/windows-cohabitation.test.js
 
   publication:
     name: Publication de l'archive Windows
