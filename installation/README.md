@@ -303,6 +303,8 @@ sudo installation/linux/installer.sh --hors-ligne --node /chemin/vers/node-v26.x
 
 Si l'archive ne correspond pas, l'installation s'arrête avant toute écriture. Sans `--somme`, le script affiche la somme de l'archive : comparez-la vous-même.
 
+**Le port.** NetCarto écoute sur le port 8443. Pour en choisir un autre à la première installation : `sudo installation/linux/installer.sh --port 9443`. Ensuite, c'est la ligne `port` de `/etc/netcarto/netcarto.toml` qui compte, et le script le dit si l'option est donnée quand même. À une première installation, le port est contrôlé **avant la moindre écriture** : si un autre programme y écoute, l'installation s'arrête et n'a rien modifié. C'est la même règle que sous Windows.
+
 Les mêmes options valent pour `mettre-a-jour.sh`.
 
 ### À savoir

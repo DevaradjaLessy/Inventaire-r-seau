@@ -9,6 +9,7 @@ FICHIER_SECRETS="$REGLAGES/netcarto.env"
 UNITE=/etc/systemd/system/netcarto.service
 COMMANDE=/usr/local/bin/netcarto
 COMPTE=netcarto
+PORT_PAR_DEFAUT=8443
 TEMOIN=.installation-netcarto      # fichier posé dans /opt/netcarto : prouve que le dossier est bien celui de NetCarto
 NODE_BRANCHE=latest-v26.x          # la dernière version de la branche 26 est téléchargée (branche maintenue jusqu'en avril 2029)
 # Version minimale acceptée : la dernière version de sécurité connue de la branche 26. À relever quand Node.js publie une version
@@ -108,5 +109,25 @@ attendre_sante() {
     if "$COMMANDE" sante >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
+  return 1
+}
+
+# Port écrit dans les réglages : celui de la rubrique [serveur], pas celui d'une autre (le courriel a aussi une ligne « port »). Rien si la ligne manque.
+port_des_reglages() {
+  sed -n '/^\[serveur\]/,/^\[/ s/^port *= *\([0-9][0-9]*\).*/\1/p' "$1" | head -n 1
+}
+
+# Programme qui écoute déjà sur un port TCP : son nom sur la sortie, et code 0. Code 1 si aucun programme n'y écoute.
+# Lecture seule. Sans la commande « ss », un essai de connexion sur cette machine dit seulement que le port répond.
+occupant_du_port() {
+  local port="$1" ligne nom
+  if command -v ss >/dev/null 2>&1; then
+    ligne="$(ss -Hltnp 2>/dev/null | awk -v fin=":$port" '{ n = length($4) - length(fin); if (n >= 0 && substr($4, n + 1) == fin) { print; exit } }')"
+    [ -n "$ligne" ] || return 1
+    nom="$(printf '%s\n' "$ligne" | sed -n 's/.*users:(("\([^"]*\)".*/\1/p')"
+    printf '%s\n' "${nom:-inconnu}"
+    return 0
+  fi
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then printf 'inconnu\n'; return 0; fi
   return 1
 }

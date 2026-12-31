@@ -41,6 +41,12 @@ L'installation a été relue et essayée à côté d'un IIS réel et de ses site
 - **Journal du service** : un journal tenu par un autre programme (antivirus, éditeur) n'efface plus les archives. Auparavant, chaque ligne écrite en effaçait une.
 - Aussi : les variables `NODE_OPTIONS`, `NODE_PATH` et `NODE_TLS_REJECT_UNAUTHORIZED` posées pour toute la machine ne sont plus transmises au serveur ; l'adresse affichée porte le nom complet de la machine ; les lanceurs `.cmd` prennent toujours le PowerShell 64 bits ; l'option `-Port` dit quand elle est ignorée.
 
+**Cohérence**
+
+- **Un fichier importé reçoit le même verdict en démonstration et avec le serveur.** Sans serveur, un fichier pouvait contenir ce que le serveur refuse : stock négatif, deux équipements dans la même U, deux fois le même nom. Les mêmes règles s'appliquent maintenant des deux côtés, avec les mêmes phrases ; un essai compare les deux verdicts sur près de 500 cas. Un texte omis dans un fichier est complété par un texte vide ; un nombre omis est refusé. Une base déjà enregistrée s'ouvre toujours.
+- **Les onglets Inventaire et Matériel disent ce qu'ils contiennent**, sous leur titre : l'Inventaire est le matériel déployé, avec son statut ; Matériel est le stock, le matériel non utilisé qui reste.
+- **Installation Linux : le port est contrôlé avant la moindre écriture**, comme sous Windows, et l'option `--port` choisit le port à la première installation.
+
 **À savoir**
 
 - Sur un serveur partagé, donnez à NetCarto un nom à lui (`netcarto.exemple.interne`) : ouvert par le nom du serveur, il partage ce nom, et son cookie de session, avec les autres sites.

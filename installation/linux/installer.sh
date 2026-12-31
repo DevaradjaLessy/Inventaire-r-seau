@@ -15,6 +15,7 @@
 #   --node <archive>   utilise cette archive Node.js (node-v26.x.y-linux-x64.tar.gz, prise sur nodejs.org) au lieu de la télécharger
 #   --somme <sha256>   somme de contrôle attendue de l'archive donnée par --node (colonne de gauche de SHASUMS256.txt, sur nodejs.org) :
 #                      l'installation s'arrête si l'archive ne lui correspond pas
+#   --port <n>         port d'écoute, à la première installation (8443 par défaut). Ensuite, c'est la ligne « port » des réglages qui compte
 #   --hors-ligne       ne télécharge rien : demande --node, et les dépendances déjà présentes dans la copie du dépôt
 #                      (préparées sur un poste relié à Internet : « npm ci --omit=dev » dans serveur/ et connecteurs/)
 set -euo pipefail
@@ -24,20 +25,25 @@ SOURCE="$(cd "$ICI/../.." && pwd)"
 # shellcheck source=installation/linux/commun.sh
 . "$ICI/commun.sh"
 
-MODE=installation; ARCHIVE_NODE=""; SOMME_NODE=""; HORS_LIGNE=non
+MODE=installation; ARCHIVE_NODE=""; SOMME_NODE=""; HORS_LIGNE=non; PORT_DEMANDE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --mise-a-jour) MODE=mise-a-jour ;;
     --hors-ligne) HORS_LIGNE=oui ;;
     --node) [ $# -ge 2 ] || echec "l'option --node demande le chemin d'une archive."; ARCHIVE_NODE="$2"; shift ;;
     --somme) [ $# -ge 2 ] || echec "l'option --somme demande une somme de contrôle SHA-256."; SOMME_NODE="$2"; shift ;;
-    --aide|-h) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --port) [ $# -ge 2 ] || echec "l'option --port demande un numéro de port."; PORT_DEMANDE="$2"; shift ;;
+    --aide|-h) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echec "option inconnue : $1 (voir --aide)" ;;
   esac
   shift
 done
 if [ -n "$ARCHIVE_NODE" ] && [ ! -f "$ARCHIVE_NODE" ]; then echec "archive Node.js introuvable : $ARCHIVE_NODE"; fi
 if [ -n "$SOMME_NODE" ] && [ -z "$ARCHIVE_NODE" ]; then echec "l'option --somme accompagne l'option --node."; fi
+if [ -n "$PORT_DEMANDE" ]; then
+  case "$PORT_DEMANDE" in ''|*[!0-9]*) echec "port invalide : $PORT_DEMANDE." ;; esac
+  if [ "${#PORT_DEMANDE}" -gt 5 ] || [ "$PORT_DEMANDE" -lt 1 ] || [ "$PORT_DEMANDE" -gt 65535 ]; then echec "port invalide : $PORT_DEMANDE."; fi
+fi
 
 exiger_root
 exiger_debian
@@ -55,6 +61,24 @@ if [ -n "$ARCHIVE_NODE" ]; then
 fi
 DEJA=non; [ -e "$APP/$TEMOIN" ] && DEJA=oui
 if [ "$MODE" = mise-a-jour ] && [ "$DEJA" = non ]; then echec "NetCarto n'est pas installé sur cette machine : lancez installer.sh."; fi
+
+# Le port : celui des réglages s'ils existent déjà, sinon celui de l'option, sinon le port par défaut.
+# À une première installation, il est contrôlé ici, avant la moindre écriture : un port pris ferait échouer le démarrage, tout installé.
+if [ -f "$FICHIER_REGLAGES" ]; then
+  PORT_PREVU="$(port_des_reglages "$FICHIER_REGLAGES")"; PORT_PREVU="${PORT_PREVU:-$PORT_PAR_DEFAUT}"
+  if [ -n "$PORT_DEMANDE" ] && [ "$PORT_DEMANDE" != "$PORT_PREVU" ]; then dire "L'option --port $PORT_DEMANDE est ignorée : des réglages existent déjà ($FICHIER_REGLAGES), et ils disent le port $PORT_PREVU."; fi
+  AUTRE_PORT="Changez la ligne « port » de $FICHIER_REGLAGES, puis relancez."
+else
+  PORT_PREVU="${PORT_DEMANDE:-$PORT_PAR_DEFAUT}"
+  AUTRE_PORT="Choisissez-en un autre : installer.sh --port 9443."
+fi
+if [ "$DEJA" = non ]; then
+  if OCCUPANT="$(occupant_du_port "$PORT_PREVU")"; then
+    # Sans la commande « ss » (système minimal), on sait que le port répond, pas quel programme l'occupe
+    if [ "$OCCUPANT" = inconnu ]; then PAR_QUI=""; else PAR_QUI=" (programme : $OCCUPANT)"; fi
+    echec "le port $PORT_PREVU est déjà utilisé sur cette machine$PAR_QUI. $AUTRE_PORT Rien n'a été modifié."
+  fi
+fi
 
 case "$(uname -m)" in
   x86_64) ARCHI=x64 ;;
@@ -138,6 +162,8 @@ if [ -n "$(find "$DONNEES" ! -user "$COMPTE" -print -quit)" ]; then chown -R "$C
 install -d -m 755 -o root -g root "$REGLAGES"
 if [ ! -f "$FICHIER_REGLAGES" ]; then
   install -m 640 -o root -g "$COMPTE" "$SOURCE/installation/netcarto.toml" "$FICHIER_REGLAGES"
+  # Le port choisi par --port, dans la rubrique [serveur] des réglages neufs
+  if [ "$PORT_PREVU" != "$PORT_PAR_DEFAUT" ]; then sed -i "/^\\[serveur\\]/,/^\\[/ s/^port *= *[0-9][0-9]*/port = $PORT_PREVU/" "$FICHIER_REGLAGES"; fi
   dire "Réglages par défaut posés dans $FICHIER_REGLAGES"
 else
   dire "Réglages existants gardés : $FICHIER_REGLAGES"
@@ -181,7 +207,7 @@ else
 fi
 
 # Le port de la rubrique [serveur], pas celui d'une autre (le courriel a aussi une ligne « port »)
-PORT="$(sed -n '/^\[serveur\]/,/^\[/ s/^port *= *\([0-9][0-9]*\).*/\1/p' "$FICHIER_REGLAGES" | head -n 1)"
+PORT="$(port_des_reglages "$FICHIER_REGLAGES")"
 ADRESSE="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
 etape "NetCarto $VERSION est en service"
 dire "Adresse      : https://${ADRESSE:-<adresse-du-serveur>}:${PORT:-8443}"

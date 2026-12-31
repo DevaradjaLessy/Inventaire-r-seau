@@ -88,6 +88,24 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
     ok('cp /src/libatomic.so.1 "/usr/lib/$(uname -m)-linux-gnu/libatomic.so.1" && ldconfig');
   });
 
+  await t.test('port déjà pris par un autre programme : l\'installation s\'arrête avant la moindre écriture, et le dit', () => {
+    // Même règle que sous Windows : le port est contrôlé avant toute modification. Un autre programme (ici, un Node.js de passage) écoute sur 8443.
+    ok(`mkdir -p /tmp/passage && tar -xzf /src/${archive} -C /tmp/passage --strip-components=1`);
+    ok(`systemd-run --quiet --unit=occupant /tmp/passage/bin/node -e "require('net').createServer().listen(8443, '0.0.0.0'); setInterval(() => {}, 1000)"`);
+    try {
+      for (let i = 0; i < 20 && dans('(exec 3<>/dev/tcp/127.0.0.1/8443) 2>/dev/null').code !== 0; i++) spawnSync('sleep', ['0.5']);
+      const r = dans(installer);
+      assert.notStrictEqual(r.code, 0, r.sortie); assert.match(r.sortie, /le port 8443 est déjà utilisé sur cette machine/); assert.match(r.sortie, /installer\.sh --port 9443/); assert.match(r.sortie, /Rien n'a été modifié/);
+      // Le nom du programme est donné quand le système a la commande « ss » ; une image minimale ne l'a pas
+      if (dans('command -v ss').code === 0) assert.match(r.sortie, /\(programme : node\)/); else assert.doesNotMatch(r.sortie, /programme :/);
+      assert.strictEqual(ok('ls -d /opt/netcarto* /etc/netcarto /var/lib/netcarto 2>/dev/null | wc -l'), '0', 'aucun dossier créé');
+      assert.strictEqual(dans('id netcarto').code, 1, 'aucun compte créé');
+      // Un port qui n'en est pas un est refusé de la même façon
+      for (const port of ['abc', '0', '70000']) { const p = dans(`${installer} --port ${port}`); assert.notStrictEqual(p.code, 0); assert.match(p.sortie, /port invalide/); }
+    } finally { dans('systemctl stop occupant; rm -rf /tmp/passage'); }
+    for (let i = 0; i < 20 && dans('(exec 3<>/dev/tcp/127.0.0.1/8443) 2>/dev/null').code === 0; i++) spawnSync('sleep', ['0.5']);
+  });
+
   await t.test('première installation', () => {
     // La bonne somme est acceptée, en majuscules comme en minuscules
     const somme = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(prep, archive))).digest('hex').toUpperCase();
@@ -170,5 +188,14 @@ test('Installation Linux : service systemd, compte sans privilège, mise à jour
     const oui = ok('bash /src/depot/installation/linux/desinstaller.sh --tout', 'SUPPRIMER\n'); assert.match(oui, /NetCarto est désinstallé/);
     assert.strictEqual(ok('ls -d /opt/netcarto /var/lib/netcarto /etc/netcarto /etc/systemd/system/netcarto.service /usr/local/bin/netcarto 2>/dev/null | wc -l'), '0');
     assert.strictEqual(dans('id netcarto').code, 1, 'le compte système est retiré');
+  });
+
+  await t.test('option --port : le port choisi est écrit dans les réglages neufs ; ensuite, ce sont les réglages qui comptent', () => {
+    const s = ok(`${installer} --port 9443`);
+    assert.match(s, /https:\/\/[^ ]+:9443/); assert.match(ok('netcarto sante'), /:9443/);
+    assert.strictEqual(ok(`sed -n '/^\\[serveur\\]/,/^\\[/ s/^port *= *\\([0-9]*\\).*/\\1/p' /etc/netcarto/netcarto.toml`), '9443');
+    // Relancé avec un autre port : les réglages existent, l'option est ignorée, et le script le dit
+    const m = ok(`${installer} --port 9555`); assert.match(m, /L'option --port 9555 est ignorée/); assert.match(ok('netcarto sante'), /:9443/);
+    ok('bash /src/depot/installation/linux/desinstaller.sh --tout --oui');
   });
 });
