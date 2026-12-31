@@ -393,8 +393,8 @@ function buildDemo() {
   const local = db.rooms.find(r => r.name === 'Local stock IT'), aRanger = db.stock.filter(s => s.available > 0).slice(-2);
   if (local) for (const s of db.stock) { if (aRanger.includes(s)) continue; s.roomId = local.id; s.location = REPERES[db.catalog.find(c => c.id === s.catalogId).category] || ''; }
   // Quelques exemplaires de réserve identifiés par leur numéro de série (fictif), rangés à deux endroits : jamais plus que le stock du modèle
-  const exemplaires = [['cat-c9200l-24p-4g', 'DMO-RES00001', 'Armoire 1 › Étagère 1', 'Reçu avec la commande de septembre'], ['cat-c9200l-24p-4g', 'DMO-RES00002', 'Armoire 3 › Étagère 1', ''],
-    ['cat-u6-pro', 'DMO-RES00003', 'Armoire 1 › Étagère 3', 'Revenu de AP-B1-02, sain']];
+  const exemplaires = [['cat-ap515', 'DMO-RES00001', 'Armoire 1 › Étagère 3', 'Reçu avec la commande de septembre'], ['cat-ap515', 'DMO-RES00002', 'Armoire 3 › Étagère 1', ''],
+    ['cat-ds2cd2143', 'DMO-RES00003', 'Armoire 2 › Étagère 1', 'Revenue d\'un chantier, saine']];
   for (const [catalogId, serial, location, note] of exemplaires) {
     const s = db.stock.find(x => x.catalogId === catalogId);
     if (s && s.available > db.units.filter(u => u.catalogId === catalogId).length) db.units.push({ id: nextId(db, 'ex'), catalogId, serial, roomId: local ? local.id : null, location, note, date: '' });

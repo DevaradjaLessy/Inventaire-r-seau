@@ -158,7 +158,7 @@ Derrière un proxy inverse, mettez `proxyDeConfiance = true` dans la section `[s
 
 Un seul fichier, `netcarto.sqlite`, dans le dossier de données. Ne le copiez pas à la main pendant que le serveur tourne : utilisez les sauvegardes ci-dessous, qui donnent une copie cohérente.
 
-Une table par type d'objet : `sites`, `batiments`, `etages`, `pieces`, `baies`, `equipements`, `ports`, `prises`, `cables`, `catalogue`, `catalogue_ports`, `stock`, `vlans`, `interventions`, `journal`, `meta`, puis `utilisateurs`, `sessions` et `audit`. Le schéma complet est dans `donnees/migrations/sqlite/`.
+Une table par type d'objet : `sites`, `batiments`, `etages`, `pieces`, `baies`, `equipements`, `ports`, `prises`, `cables`, `catalogue`, `catalogue_ports`, `stock`, `exemplaires`, `vlans`, `interventions`, `journal`, `meta`, puis `utilisateurs`, `sessions` et `audit`. Le schéma complet est dans `donnees/migrations/sqlite/`.
 
 Ce que la base garantit :
 
@@ -259,7 +259,7 @@ La session tient dans un cookie `HttpOnly`, `SameSite=Strict` (et `Secure`, avec
 
 La commande `npm run attaques` rejoue la campagne d'attaques de `SECURITE.md` (section 8) contre un serveur de test qu'elle démarre elle-même.
 
-Ressources : `sites`, `batiments`, `etages`, `pieces`, `baies`, `equipements`, `ports`, `prises`, `cables`, `catalogue`, `stock`, `vlans`, `interventions`, `journal`.
+Ressources : `sites`, `batiments`, `etages`, `pieces`, `baies`, `equipements`, `ports`, `prises`, `cables`, `catalogue`, `stock`, `exemplaires`, `vlans`, `interventions`, `journal`.
 
 Exemple :
 
@@ -340,6 +340,7 @@ curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":
 - **Types de pièce.** `type` vaut `office` (bureau), `open` (open space), `meeting` (salle de réunion), `hall` (hall, circulation), `tech` (local technique), `server` (salle serveurs), `storage` (stockage) ou `workshop` (atelier).
 - **Câbles et prises.** Un câble relie deux extrémités, `a` et `b` : l'identifiant d'un port (`p-…`) ou d'une prise (`o-…`). Son `type` vaut `cat6a` (lien permanent), `patch` (cordon RJ45), `om3`, `os2` ou `dac`. Une prise porte un `usage` : `data`, `voice`, `ap`, `camera` ou `printer`.
 - **Stock.** L'API, comme l'import CSV, ne modifie pas le stock : créer un équipement ne retire rien du stock. Pour le tenir, modifiez la ligne `stock` du modèle dans le même lot.
+- **Exemplaires en réserve.** La collection `units` (ressource `exemplaires`) porte les exemplaires dont on connaît le numéro de série : `catalogId`, `serial`, `roomId`, `location`, `note`, `date`. Il n'y en a jamais plus que le stock du modèle, et un numéro de série ne peut pas être à la fois en réserve et en service. Pour installer un exemplaire par l'API : dans le même lot, supprimez-le de `units`, baissez le stock de 1 et créez l'équipement avec son numéro de série.
 - **Libellé de l'opération.** L'entrée `history` du lot donne son libellé à l'opération : elle s'affiche dans « Dernières actions » et titre le lot au journal d'audit. Son `type` vaut `add`, `move`, `remove`, `edit`, `stock`, `import` ou `catalog`.
 - **Refus.** Une réponse `400` signale une forme inattendue, `422` une règle non respectée (adresse IP déjà prise, équipements qui se chevauchent dans une baie…). Le message dit laquelle, et le lot n'a rien écrit : corriger, puis renvoyer.
 - **Modifier.** Lire l'objet, puis envoyer `op: "modifier"` avec `avant` (l'objet lu) et `apres` (l'objet modifié). Si quelqu'un l'a changé entre-temps, la réponse est `409` : relire et recommencer.

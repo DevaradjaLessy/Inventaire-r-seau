@@ -324,31 +324,33 @@ test('Matériel : installation, retrait hors service, glisser-déposer, nouveau 
 });
 test('Exemplaires en réserve : un seul compteur, des numéros de série dessous ; à l\'installation on choisit lequel part et son numéro le suit ; au retour en stock il redevient un exemplaire ; il se cherche et se range', async page => {
   // Décision du 31 décembre : « Oui, il me le faut » (le numéro de série du matériel de réserve). Le stock reste UN nombre par modèle.
-  const SW = 'cat-c9200l-24p-4g';
-  const etat = () => page.evaluate(i => { const d = NetCarto.Store.db; return { stock: d.stock.find(s => s.catalogId === i).available, series: d.units.filter(u => u.catalogId === i).map(u => u.serial) }; }, SW);
+  const AP = 'cat-ap515', SW = 'cat-cx6100-48g';
+  const etatDe = m => page.evaluate(i => { const d = NetCarto.Store.db; return { stock: d.stock.find(s => s.catalogId === i).available, series: d.units.filter(u => u.catalogId === i).map(u => u.serial) }; }, m);
+  const etat = () => etatDe(SW);
   const journal = () => page.evaluate(() => NetCarto.Store.db.history[0].text);
   // La dernière erreur affichée (une notification peut encore être à l'écran depuis l'essai précédent)
   const erreur = async () => { await page.waitForSelector('.toast.err'); await page.waitForTimeout(120); return page.locator('.toast.err').last().innerText(); };
-  await page.click('[data-tab=mat]'); await page.click(`.mcard[data-id=${SW}]`);
-  // 1. La démonstration a trois exemplaires en stock, dont deux identifiés, rangés à deux endroits
-  const depart = await etat();
-  assert.deepStrictEqual(depart, { stock: 3, series: ['DMO-RES00001', 'DMO-RES00002'] });
-  assert.match(await page.locator('#mat-info').innerText(), /dont 2 identifiés/);
-  assert.deepStrictEqual(await page.locator('#mat-info .exemplaire').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim())), ['DMO-RES00001 Local stock IT · Armoire 1 › Étagère 1 Reçu avec la commande de septembre', 'DMO-RES00002 Local stock IT · Armoire 3 › Étagère 1']);
-  // 2. Ajouter au stock reste un clic : le nombre monte, aucun numéro n'est demandé
+  await page.click('[data-tab=mat]'); await page.click(`.mcard[data-id=${AP}]`);
+  // 1. La démonstration : trois bornes en stock, dont deux identifiées, rangées à deux endroits
+  assert.deepStrictEqual(await etatDe(AP), { stock: 3, series: ['DMO-RES00001', 'DMO-RES00002'] });
+  assert.match(await page.locator('#mat-info').innerText(), /3 en stock, dont 2 identifiés par leur numéro de série et 1 sans numéro/);
+  assert.deepStrictEqual(await page.locator('#mat-info .exemplaire').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim())), ['DMO-RES00001 Local stock IT · Armoire 1 › Étagère 3 Reçu avec la commande de septembre', 'DMO-RES00002 Local stock IT · Armoire 3 › Étagère 1']);
+  // 2. Un switch sans aucun exemplaire identifié. Ajouter au stock reste un clic : le nombre monte, aucun numéro n'est demandé
+  await page.click(`.mcard[data-id=${SW}]`);
+  assert.deepStrictEqual(await etat(), { stock: 2, series: [] });
   await page.click('#mat-info [data-act=stock-adj][data-d="1"]');
-  assert.deepStrictEqual(await etat(), { stock: 4, series: depart.series }); assert.strictEqual(await page.locator('.modal').count(), 0);
+  assert.deepStrictEqual(await etat(), { stock: 3, series: [] }); assert.strictEqual(await page.locator('.modal').count(), 0);
   // 3. Identifier un exemplaire déjà compté : le stock ne bouge pas
   const ajouter = async (serie, mode) => { await page.click('#mat-info [data-act=ex-ajouter]'); await page.waitForSelector('.modal [name=serial]'); await page.fill('.modal [name=serial]', serie); if (mode) await page.check(`.modal [name=mode][value=${mode}]`); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200); };
   await page.click('#mat-info [data-act=ex-ajouter]'); await page.waitForSelector('.modal [name=serial]');
-  assert.strictEqual(await page.locator('.modal [name=mode]:checked').getAttribute('value'), 'deja', 'deux exemplaires ne sont pas encore identifiés : on propose d\'en identifier un');
+  assert.strictEqual(await page.locator('.modal [name=mode]:checked').getAttribute('value'), 'deja', 'des exemplaires ne sont pas encore identifiés : on propose d\'en identifier un');
   await page.click('.modal [data-act=modal-close]');
   await ajouter(' foc2451x0ab ', 'deja');
-  assert.deepStrictEqual(await etat(), { stock: 4, series: [...depart.series, 'foc2451x0ab'] });
+  assert.deepStrictEqual(await etat(), { stock: 3, series: ['foc2451x0ab'] });
   // 4. Un nouvel exemplaire qui arrive avec son numéro : le stock monte de 1
   await ajouter('FOC2451X0CD', 'nouveau');
-  assert.deepStrictEqual(await etat(), { stock: 5, series: [...depart.series, 'foc2451x0ab', 'FOC2451X0CD'] });
-  assert.match(await journal(), /Entrée en stock : 1 × Cisco Catalyst 9200L-24P-4G.*FOC2451X0CD/);
+  assert.deepStrictEqual(await etat(), { stock: 4, series: ['foc2451x0ab', 'FOC2451X0CD'] });
+  assert.match(await journal(), /Entrée en stock : 1 × Aruba CX 6100 48G PoE 4SFP\+.*FOC2451X0CD/);
   // 5. Un numéro de série désigne un seul appareil : refusé en double, en réserve (sans tenir compte de la casse) comme en service
   const enService = await page.evaluate(() => NetCarto.Store.db.devices.find(x => x.serial).serial);
   for (const [serie, motif] of [['FOC2451X0AB', /déjà porté par un autre exemplaire/], [enService, /en service/], ['   ', /obligatoire/]]) {
@@ -356,9 +358,9 @@ test('Exemplaires en réserve : un seul compteur, des numéros de série dessous
     assert.match(await erreur(), motif); await page.click('.modal [data-act=modal-close]');
   }
   // 6. Le stock ne descend pas sous le nombre d'exemplaires identifiés : il faut dire lequel sort
-  await page.click('#mat-info [data-act=stock-adj][data-d="-1"]'); assert.strictEqual((await etat()).stock, 4);
+  await page.click('#mat-info [data-act=stock-adj][data-d="-1"]'); await page.click('#mat-info [data-act=stock-adj][data-d="-1"]'); assert.strictEqual((await etat()).stock, 2);
   await page.click('#mat-info [data-act=stock-adj][data-d="-1"]');
-  assert.match(await erreur(), /identifiés.*lequel/); assert.strictEqual((await etat()).stock, 4);
+  assert.match(await erreur(), /identifiés.*lequel/); assert.strictEqual((await etat()).stock, 2);
   // 7. Chaque exemplaire a son rangement : celui-ci part au Magasin, et le filtre de cette pièce retrouve le modèle
   const magasin = await page.evaluate(() => NetCarto.Store.db.rooms.find(r => r.name === 'Magasin').id);
   await page.click('#mat-info .exemplaire:has-text("FOC2451X0CD") [data-act=ex-modifier]'); await page.waitForSelector('.modal [name=roomId]');
@@ -375,34 +377,35 @@ test('Exemplaires en réserve : un seul compteur, des numéros de série dessous
   await page.fill('#gsearch', '');
   // 9. Installer : tous les exemplaires en stock sont identifiés, il faut choisir lequel part ; son numéro de série le suit
   await page.click('#mat-info [data-act=install]'); await page.waitForSelector('#inst-body select[name=unit]');
-  assert.deepStrictEqual(await page.locator('#inst-body select[name=unit] option').evaluateAll(l => l.map(o => o.textContent.split(' — ')[0])), ['— Choisir l\'exemplaire installé —', 'DMO-RES00001', 'DMO-RES00002', 'foc2451x0ab', 'FOC2451X0CD']);
+  assert.deepStrictEqual(await page.locator('#inst-body select[name=unit] option').evaluateAll(l => l.map(o => o.textContent.split(' — ')[0])), ['— Choisir l\'exemplaire installé —', 'foc2451x0ab', 'FOC2451X0CD']);
   await page.click('[data-act=modal-ok]'); assert.match(await erreur(), /Choisissez l'exemplaire/);
   await page.selectOption('#inst-body select[name=unit]', { label: await page.locator('#inst-body select[name=unit] option', { hasText: 'FOC2451X0CD' }).textContent() });
   await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
   const installe = await page.evaluate(() => { const x = NetCarto.Store.db.devices.at(-1); return { id: x.id, nom: x.hostname, serie: x.serial }; });
   assert.strictEqual(installe.serie, 'FOC2451X0CD', 'le numéro de série est repris dans l\'Inventaire');
-  assert.deepStrictEqual(await etat(), { stock: 3, series: [...depart.series, 'foc2451x0ab'] });
+  assert.deepStrictEqual(await etat(), { stock: 1, series: ['foc2451x0ab'] });
   assert.match(await journal(), /n° de série FOC2451X0CD/);
   // L'annulation remet l'exemplaire en réserve
-  await page.keyboard.press('Control+z'); await page.waitForTimeout(200); assert.strictEqual((await etat()).series.includes('FOC2451X0CD'), true);
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(200); assert.deepStrictEqual(await etat(), { stock: 2, series: ['foc2451x0ab', 'FOC2451X0CD'] });
   // 10. Retour en stock : l'équipement redevient un exemplaire identifié, avec son numéro et la mention d'où il vient
   const sw = await page.evaluate(i => { const x = NetCarto.Store.db.devices.find(v => v.catalogId === i && v.serial && v.status === 'active'); return { id: x.id, nom: x.hostname, serie: x.serial }; }, SW);
-  const avant = await etat();
   await page.evaluate(async i => { const inst = await import('/js/services/installation.js'); inst.removeDevice(i, 'stock'); }, sw.id);
   const apres = await etat();
-  assert.strictEqual(apres.stock, avant.stock + 1); assert.ok(apres.series.includes(sw.serie), 'son numéro de série est en réserve');
+  assert.strictEqual(apres.stock, 3); assert.ok(apres.series.includes(sw.serie), 'son numéro de série est en réserve');
   assert.match(await page.evaluate(s => NetCarto.Store.db.units.find(u => u.serial === s).note, sw.serie), new RegExp(`Revenu de ${sw.nom}`));
   // 11. Retirer un exemplaire : il sort du stock (le nombre baisse), ou seul son numéro est retiré (le nombre ne bouge pas)
   await page.click('[data-tab=mat]'); await page.click(`.mcard[data-id=${SW}]`);
-  const n = await etat();
   await page.click('#mat-info .exemplaire:has-text("foc2451x0ab") [data-act=ex-retirer]'); await page.check('.modal [name=mode][value=sortir]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
-  assert.deepStrictEqual([(await etat()).stock, (await etat()).series.includes('foc2451x0ab')], [n.stock - 1, false]); assert.match(await journal(), /Sortie de stock.*foc2451x0ab/);
-  await page.click('#mat-info .exemplaire:has-text("DMO-RES00002") [data-act=ex-retirer]'); await page.check('.modal [name=mode][value=oublier]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
-  assert.deepStrictEqual([(await etat()).stock, (await etat()).series.includes('DMO-RES00002')], [n.stock - 1, false]);
+  assert.deepStrictEqual([(await etat()).stock, (await etat()).series.includes('foc2451x0ab')], [2, false]); assert.match(await journal(), /Sortie de stock.*foc2451x0ab/);
+  await page.click('#mat-info .exemplaire:has-text("FOC2451X0CD") [data-act=ex-retirer]'); await page.check('.modal [name=mode][value=oublier]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.deepStrictEqual([(await etat()).stock, (await etat()).series.includes('FOC2451X0CD')], [2, false]);
+  // Les numéros de série de la réserve ne sortent pas dans le dossier pour une IA, même avec les adresses
+  const dossiers = await page.evaluate(async () => { const m = await import('/js/services/dossier-ia.js'), b = NetCarto.Store.db.buildings.find(x => x.code === 'A').id; return [m.dossierIA(NetCarto.Store.db, b, {}), m.dossierIA(NetCarto.Store.db, b, { adresses: true })]; });
+  for (const texte of dossiers) assert.doesNotMatch(texte, /DMO-RES0000\d/);
   // 12. La feuille de stock donne les numéros de série de chaque modèle
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=mat-csv]')]);
   const csv = fs.readFileSync(await dl.path(), 'utf8');
-  assert.match(csv.split('\r\n')[0], /;repere;numeros_de_serie$/); assert.match(csv, /"Catalyst 9200L-24P-4G";[^\r\n]*"DMO-RES00001[^"\r\n]*"/);
+  assert.match(csv.split('\r\n')[0], /;repere;numeros_de_serie$/); assert.match(csv, /"AP-515";[^\r\n]*"DMO-RES00001, DMO-RES00002"/);
 });
 test('Hors service : l\'équipement libère son nom et son adresse, comme lors d\'un remplacement ; il se remet en stock ou se supprime de l\'inventaire sans fausser le stock ; le journal garde son numéro de série', async page => {
   // Audit du 30 décembre (IM01, IM02, IM03, IM14) : le remplaçant d'un équipement hors service ne pouvait reprendre ni son nom ni son adresse ;

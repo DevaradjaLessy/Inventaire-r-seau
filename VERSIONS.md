@@ -2,6 +2,38 @@
 
 Le numéro de version est le même dans l'interface (affiché à côté du nom), le serveur (ligne de démarrage du journal), le module de supervision et l'image Docker (`docker inspect`). Il change à chaque livraison. Une version qui modifie le schéma de la base le dit ici, avec ce qu'il faut savoir avant de revenir en arrière.
 
+## 0.29.0 — 31 décembre 2026
+
+Le matériel de réserve garde son numéro de série. Le stock reste un nombre par modèle ; sous ce nombre, les exemplaires dont on connaît le numéro de série sont notés un par un.
+
+**Le schéma de la base change** (migration 010 : une table pour les exemplaires en réserve). La mise à jour l'applique seule, après une sauvegarde ; aucune donnée existante ne change. Pour revenir à une version précédente, restaurer cette sauvegarde.
+
+**Ajouté**
+
+- **Exemplaires identifiés, dans l'onglet Matériel.** La fiche d'un modèle dit, par exemple : « 3 en stock, dont 2 identifiés par leur numéro de série et 1 sans numéro ». Chaque exemplaire identifié a son numéro de série, son rangement (la pièce de la carte et un repère) et une note.
+- **Ajouter au stock reste un clic.** Le bouton + ne change pas : il ajoute un exemplaire sans numéro. « Ajouter un exemplaire » note un numéro de série : soit pour un exemplaire qui arrive (le stock monte de 1), soit pour un exemplaire déjà compté (le stock ne bouge pas).
+- **À l'installation, on choisit lequel part.** Quand des exemplaires du modèle sont identifiés, la fenêtre « Installer » demande lequel est installé ; son numéro de série est repris dans l'Inventaire, sans le retaper. Il en va de même pour un remplacement, et pour un ajout depuis l'Inventaire quand l'équipement sort du stock.
+- **Au retour en stock, l'équipement redevient un exemplaire identifié**, avec son numéro de série et la mention d'où il vient. Auparavant, sa fiche disparaissait et son numéro n'était gardé que dans le journal. Vrai aussi pour une baie.
+- **Deux exemplaires du même modèle peuvent être rangés à deux endroits.** Le filtre par pièce de l'onglet Matériel et la fiche d'une pièce tiennent compte du rangement de chaque exemplaire.
+- **La recherche générale trouve un exemplaire en réserve par son numéro de série**, et mène à son modèle.
+- **La feuille de stock** donne les numéros de série de chaque modèle.
+
+**Règles**
+
+- **Un seul compteur.** Le stock d'un modèle reste le nombre de référence. Il n'y a jamais plus d'exemplaires identifiés que ce nombre, et le stock ne descend pas sous le nombre d'exemplaires identifiés : pour en sortir un, on dit lequel.
+- **Un numéro de série désigne un seul appareil**, en réserve comme en service, sans tenir compte de la casse.
+- **Retirer un exemplaire** : il sort du stock (vendu, rendu, perdu : le stock baisse de 1), ou seul son numéro est retiré (il reste compté). Le journal garde son numéro de série dans les deux cas.
+- Une pièce où un exemplaire est rangé se supprime : l'exemplaire reste, sans pièce, avec son repère. Un modèle se supprime avec son stock et ses exemplaires, et la confirmation le dit.
+- Le serveur applique les mêmes règles à ce qui écrit par l'API.
+
+**À savoir**
+
+- Les consommables (cordons, modules) restent un simple nombre : ils n'ont pas d'exemplaires identifiés.
+- Le glisser-déposer d'un modèle depuis la palette prend un exemplaire sans numéro s'il en reste ; si tous sont identifiés, il renvoie vers « Installer », où l'on choisit.
+- Les numéros de série de la réserve ne figurent pas dans le dossier pour une IA.
+- L'Inventaire n'est pas modifié : il reste la liste du matériel en service.
+- Non fait dans cette version : l'affectation à un service ou à une personne, les sous-catégories, les étiquettes à imprimer.
+
 ## 0.28.0 — 30 décembre 2026
 
 Audit des onglets Inventaire et Matériel, et relecture indépendante de la solution (défauts de fonctionnement, sécurité). Cette version ne change pas la façon de compter le stock : elle corrige ce que l'audit a trouvé.

@@ -21,7 +21,7 @@ RUN --mount=type=secret,id=ca,required=false \
 # --- Étape 2 : image finale ---
 FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 # Le numéro de version est celui de js/config.js (un essai vérifie qu'ils sont identiques) : « docker inspect » dit ce qui tourne
-LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.28.0"
+LABEL org.opencontainers.image.title="NetCarto" org.opencontainers.image.version="0.29.0"
 ENV NODE_ENV=production \
     NETCARTO_CONFIG=/etc/netcarto/netcarto.toml
 # Compte du service, sans privilège ni interpréteur de commandes
