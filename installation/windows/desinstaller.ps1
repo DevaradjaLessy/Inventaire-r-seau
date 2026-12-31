@@ -19,11 +19,12 @@ function Desinstaller {
   }
 
   Etape "Service"
-  if (Tache-NetCarto) {
+  if (Tache-EstLaNotre (Tache-NetCarto)) {
     Arreter-Service
     Unregister-ScheduledTask -TaskName $NetCarto.Tache -Confirm:$false
     Dire "Tâche planifiée arrêtée et retirée."
-  } else { Arreter-Service; Dire "Aucune tâche planifiée à retirer." }
+  } elseif (Tache-NetCarto) { Arreter-Service; Dire "Une tâche planifiée « $($NetCarto.Tache) » existe, mais elle ne vient pas de NetCarto : elle est laissée telle quelle." }
+  else { Arreter-Service; Dire "Aucune tâche planifiée à retirer." }
   Fermer-PareFeu
   Desinscrire-Programme
   Retirer-Raccourci

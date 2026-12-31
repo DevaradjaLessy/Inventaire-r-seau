@@ -54,6 +54,8 @@ function Installer {
   if ((Test-Path -LiteralPath $programme) -and -not (Test-Path -LiteralPath (Join-Path $programme $NetCarto.Temoin))) { Echec "le dossier $programme existe déjà et n'a pas été créé par ce script. Rien n'a été modifié." }
   $deja = Test-Path -LiteralPath (Join-Path $programme $NetCarto.Temoin)
   if ($MiseAJour -and -not $deja) { Echec "NetCarto n'est pas installé sur cette machine : lancez Installer.cmd." }
+  # Un nom de NetCarto déjà porté par autre chose (tâche planifiée, fiche de programme) : jamais écrasé
+  foreach ($dit in @(Noms-DejaPris)) { Echec "$dit Rien n'a été modifié." }
 
   Etape "Contrôle de l'archive"
   Verifier-Archive $source
@@ -74,7 +76,15 @@ function Installer {
     if ($ecoute) {
       $processus = Get-Process -Id $ecoute.OwningProcess -ErrorAction SilentlyContinue
       $occupant = if ($processus) { $processus.ProcessName } else { 'inconnu' }
+      # Un site d'IIS écoute par le noyau de Windows : le programme affiché est alors « System »
+      if ($occupant -ieq 'System') { $occupant = 'System, c''est-à-dire Windows lui-même : le plus souvent un site d''IIS' }
       Echec "le port $Port est déjà utilisé sur cette machine (programme : $occupant). Choisissez-en un autre : Installer.cmd -Port 9443. Rien n'a été modifié."
+    }
+    # La liste des écoutes ne dit pas tout : Windows réserve des plages de ports où personne n'écoute. Seul un essai réel le montre.
+    $essai = Lancer-Programme (Join-Path $source 'noeud\node.exe') @((Join-Path $source 'installation\windows\port-libre.js'), [string]$Port)
+    if ($essai.Code -ne 0) {
+      $motif = if ($essai.Sortie -match 'EACCES') { "il est réservé par Windows (plage de ports exclue : netsh int ipv4 show excludedportrange protocol=tcp)" } elseif ($essai.Sortie -match 'EADDRINUSE') { "un autre programme l'utilise déjà" } else { "réponse de Windows : $($essai.Sortie)" }
+      Echec "le port $Port ne peut pas être ouvert sur cette machine : $motif. Choisissez-en un autre : Installer.cmd -Port 9443. Rien n'a été modifié."
     }
   }
 
@@ -119,7 +129,15 @@ function Installer {
     try { Deplacer-Dossier $programme $ancien }
     catch { Enable-ScheduledTask -TaskName $NetCarto.Tache -ErrorAction SilentlyContinue | Out-Null; Demarrer-Service; Supprimer-DossierNetCarto $nouveau $NetCarto.Temoin; throw }
   }
-  Deplacer-Dossier $nouveau $programme
+  try { Deplacer-Dossier $nouveau $programme }
+  catch {
+    # La nouvelle version n'a pas pu prendre sa place : l'ancienne, mise de côté à l'instant, est remise en service
+    if ($deja -and (Test-Path -LiteralPath (Join-Path $ancien $NetCarto.Temoin)) -and -not (Test-Path -LiteralPath $programme)) {
+      Deplacer-Dossier $ancien $programme
+      Enable-ScheduledTask -TaskName $NetCarto.Tache -ErrorAction SilentlyContinue | Out-Null; Demarrer-Service
+    }
+    throw
+  }
   Enregistrer-Tache
   Inscrire-Programme $version
   $raccourci = Poser-Raccourci $Port

@@ -109,7 +109,25 @@ function Version-Suffisante([string]$version, [string]$minimum) {
 
 # --- Service : une tâche planifiée, lancée au démarrage de Windows ---
 function Tache-NetCarto { return Get-ScheduledTask -TaskName $NetCarto.Tache -ErrorAction SilentlyContinue }
-function Service-EnMarche { $t = Tache-NetCarto; return [bool]($t -and $t.State -eq 'Running') }
+# Vrai si cette tâche lance bien le Node.js de NetCarto. Une tâche du même nom créée par un autre programme n'est ni écrasée, ni arrêtée, ni retirée.
+function Tache-EstLaNotre($tache) {
+  if (-not $tache) { return $false }
+  foreach ($a in @($tache.Actions)) { if ($a.PSObject.Properties['Execute'] -and ([string]$a.Execute).Trim('"') -ieq $NetCarto.Noeud) { return $true } }
+  return $false
+}
+function Service-EnMarche { $t = Tache-NetCarto; return [bool]($t -and (Tache-EstLaNotre $t) -and $t.State -eq 'Running') }
+# Ce qui porte déjà le nom de NetCarto sur cette machine sans venir de lui : une phrase par cas, rien si la voie est libre.
+# L'installation s'arrête alors avant toute modification : elle n'écrase jamais ce qu'elle n'a pas créé.
+function Noms-DejaPris {
+  $dits = @()
+  $t = Tache-NetCarto
+  if ($t -and -not (Tache-EstLaNotre $t)) { $dits += "une tâche planifiée « $($NetCarto.Tache) » existe déjà sur cette machine et ne vient pas de NetCarto (elle lance : $(@($t.Actions | ForEach-Object { if ($_.PSObject.Properties['Execute']) { $_.Execute } }) -join ', ')). Renommez-la ou retirez-la, puis relancez." }
+  if (Test-Path -LiteralPath $NetCarto.Registre) {
+    $lieu = [string](Get-ItemProperty -LiteralPath $NetCarto.Registre -ErrorAction SilentlyContinue | ForEach-Object { if ($_.PSObject.Properties['InstallLocation']) { $_.InstallLocation } })
+    if ($lieu -ine $NetCarto.Programme) { $dits += "la liste des programmes de Windows contient déjà une fiche « NetCarto » qui désigne un autre dossier ($lieu). Désinstallez d'abord ce programme, puis relancez." }
+  }
+  return $dits
+}
 # Processus Node.js de NetCarto encore en vie (ceux du dossier du programme, pendant une mise à jour compris)
 function Processus-NetCarto {
   $racine = $NetCarto.Programme
@@ -128,7 +146,7 @@ function Enregistrer-Tache {
 }
 
 function Demarrer-Service {
-  if (-not (Tache-NetCarto)) { Echec "la tâche planifiée « $($NetCarto.Tache) » n'existe pas : NetCarto n'est pas installé." }
+  if (-not (Tache-EstLaNotre (Tache-NetCarto))) { Echec "la tâche planifiée « $($NetCarto.Tache) » n'existe pas : NetCarto n'est pas installé." }
   Remove-Item -LiteralPath (Join-Path $NetCarto.Journal 'arret.demande') -Force -ErrorAction SilentlyContinue
   if (-not (Service-EnMarche)) { Start-ScheduledTask -TaskName $NetCarto.Tache }
 }
@@ -173,11 +191,25 @@ function Port-DesReglages {
 }
 
 # --- Pare-feu : le port, pour les réseaux « domaine » et « privé » seulement, et pour le seul Node.js de NetCarto ---
-function Fermer-PareFeu {
-  try { Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue } catch { }
+# Les règles de NetCarto : celles qui portent son nom ET visent son Node.js. Une règle du même nom posée pour un autre programme n'est pas à lui.
+function Regles-NetCarto {
+  return @(Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Where-Object {
+    $programme = [string]($_ | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue).Program
+    [Environment]::ExpandEnvironmentVariables($programme) -ieq $NetCarto.Noeud
+  })
 }
+function Fermer-PareFeu {
+  try { Regles-NetCarto | Remove-NetFirewallRule -ErrorAction SilentlyContinue } catch { }
+}
+# Une règle de NetCarto déjà là est gardée telle quelle : seul son port suit. Ce qu'un administrateur y a réglé
+# (adresses autorisées, profils, règle désactivée) survit donc à une mise à jour et à un changement de port.
 function Ouvrir-PareFeu([int]$port) {
   try {
+    $regles = @(Regles-NetCarto)
+    if ($regles.Count -eq 1) {
+      if ([string]($regles[0] | Get-NetFirewallPortFilter).LocalPort -ne [string]$port) { $regles[0] | Set-NetFirewallRule -LocalPort $port }
+      return $true
+    }
     Fermer-PareFeu
     New-NetFirewallRule -DisplayName $NetCarto.Regle -Description 'Accès à NetCarto depuis le réseau interne (réseaux de domaine et privés).' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -Profile Domain, Private -Program $NetCarto.Noeud | Out-Null
     return $true
@@ -187,7 +219,7 @@ function Ouvrir-PareFeu([int]$port) {
 # Après un changement de port dans les réglages : la règle suit. Renvoie la phrase à afficher, ou rien s'il n'y a rien à dire.
 # Sans règle (installation faite avec -SansPareFeu, ou règle retirée à la main), on n'en crée pas : c'était un choix.
 function Accorder-PareFeu {
-  $regle = Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Select-Object -First 1
+  $regle = Regles-NetCarto | Select-Object -First 1
   if (-not $regle) { return $null }
   $port = Port-DesReglages
   $actuel = [string]($regle | Get-NetFirewallPortFilter).LocalPort
@@ -197,7 +229,7 @@ function Accorder-PareFeu {
 }
 # Ce que le pare-feu laisse entrer, en une phrase, pour la commande « etat »
 function Etat-PareFeu {
-  $regle = Get-NetFirewallRule -DisplayName $NetCarto.Regle -ErrorAction SilentlyContinue | Select-Object -First 1
+  $regle = Regles-NetCarto | Select-Object -First 1
   if (-not $regle) { return "Pare-feu : aucune règle « $($NetCarto.Regle) ». NetCarto ne s'ouvre que depuis cette machine, sauf si vous avez ouvert le port vous-même." }
   $actuel = [string]($regle | Get-NetFirewallPortFilter).LocalPort; $port = Port-DesReglages
   if ($actuel -ne [string]$port) { return "Pare-feu : la règle ouvre le port $actuel, mais NetCarto est réglé sur le port $port. Lancez : netcarto.cmd redemarrer" }
@@ -219,8 +251,11 @@ function Inscrire-Programme([string]$version) {
   Set-ItemProperty -Path $NetCarto.Registre -Name NoRepair -Value 1 -Type DWord
   if (Test-Path -LiteralPath $NetCarto.Icone) { Set-ItemProperty -Path $NetCarto.Registre -Name DisplayIcon -Value $NetCarto.Icone }
 }
+# La fiche n'est retirée que si elle désigne le dossier de NetCarto
 function Desinscrire-Programme {
-  if (Test-Path -LiteralPath $NetCarto.Registre) { Remove-Item -LiteralPath $NetCarto.Registre -Force }
+  if (-not (Test-Path -LiteralPath $NetCarto.Registre)) { return }
+  $lieu = [string](Get-ItemProperty -LiteralPath $NetCarto.Registre -ErrorAction SilentlyContinue | ForEach-Object { if ($_.PSObject.Properties['InstallLocation']) { $_.InstallLocation } })
+  if ($lieu -ieq $NetCarto.Programme) { Remove-Item -LiteralPath $NetCarto.Registre -Force }
 }
 
 # --- Menu Démarrer ---
@@ -247,7 +282,13 @@ function Retirer-Raccourci {
 
 # Dossier des données : le système (S-1-5-18), le groupe d'administration (S-1-5-32-544) et le compte du service, personne d'autre.
 # Les droits hérités du dossier parent (lecture pour tous les utilisateurs) sont retirés : la base contient les comptes.
+# Le compte du service LIT ses réglages, ses secrets et un certificat fourni ; il n'ÉCRIT que là où le serveur écrit : « donnees »
+# (base, sauvegardes, certificat créé par NetCarto) et « journal ». Un serveur détourné ne peut donc pas réécrire ses propres réglages.
 function Proteger-Donnees {
-  $r = Lancer-Programme 'icacls.exe' @($NetCarto.Donnees, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-19:(OI)(CI)M')
+  $r = Lancer-Programme 'icacls.exe' @($NetCarto.Donnees, '/inheritance:r', '/grant:r', '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-19:(OI)(CI)RX')
   if ($r.Code -ne 0) { Echec "les droits du dossier $($NetCarto.Donnees) n'ont pas pu être réglés : $($r.Sortie)" }
+  foreach ($d in @($NetCarto.Base, $NetCarto.Journal)) {
+    $r = Lancer-Programme 'icacls.exe' @($d, '/grant:r', '*S-1-5-19:(OI)(CI)M')
+    if ($r.Code -ne 0) { Echec "les droits du dossier $d n'ont pas pu être réglés : $($r.Sortie)" }
+  }
 }

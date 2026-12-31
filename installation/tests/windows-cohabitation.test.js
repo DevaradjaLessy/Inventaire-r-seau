@@ -129,13 +129,22 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
     assert.deepStrictEqual(ecart(depart, empreinte()), {}); assert.deepStrictEqual(await sitesIIS(), ATTENDU_IIS);
   });
 
-  await t.test('port réservé par Windows (plage exclue), sans programme à l\'écoute : refus avant toute modification', async () => {
-    commande('netsh int ipv4 add excludedportrange protocol=tcp startport=19443 numberofports=1 | Out-Null');
+  await t.test('port réservé par Windows (comme le font Hyper-V et les conteneurs), sans programme à l\'écoute : refus avant toute modification', async () => {
+    /* Une réservation du système : le port n'apparaît dans aucune liste d'écoute, et pourtant aucun programme ne peut l'ouvrir.
+       (Une exclusion ajoutée à la main par « netsh … add excludedportrange » ne bloque pas un programme qui demande ce port : essayé.) */
+    const reserver = quoi => commande(`
+      Add-Type -Namespace Essai -Name Ports -MemberDefinition '[DllImport("iphlpapi.dll")] public static extern uint CreatePersistentTcpPortReservation(ushort debut, ushort nombre, out ulong jeton); [DllImport("iphlpapi.dll")] public static extern uint DeletePersistentTcpPortReservation(ushort debut, ushort nombre);'
+      $port = [uint16][System.Net.IPAddress]::HostToNetworkOrder([int16]19443)
+      $jeton = [uint64]0
+      $r = ${quoi === 'poser' ? '[Essai.Ports]::CreatePersistentTcpPortReservation($port, 1, [ref]$jeton)' : '[Essai.Ports]::DeletePersistentTcpPortReservation($port, 1)'}
+      if ($r -ne 0) { throw "réservation du port : code $r" }`);
+    reserver('poser');
     try {
+      assert.ok(!empreinte().ecoutes.some(l => l.startsWith('19443 | ')), 'aucun programme n\'écoute sur ce port');
       const avant = empreinte(), r = installer('-Port', '19443'); assert.strictEqual(r.code, 1, r.sortie);
-      assert.match(r.sortie, /port 19443/); assert.match(r.sortie, /réservé|ne peut pas être ouvert/); assert.match(r.sortie, /Rien n'a été modifié/);
+      assert.match(r.sortie, /port 19443 ne peut pas être ouvert/); assert.match(r.sortie, /réservé par Windows/); assert.match(r.sortie, /Rien n'a été modifié/);
       assert.deepStrictEqual(ecart(avant, empreinte()), {});
-    } finally { commande('netsh int ipv4 delete excludedportrange protocol=tcp startport=19443 numberofports=1 | Out-Null'); }
+    } finally { reserver('lever'); if (fs.existsSync(PROGRAMME)) desinstaller('-Tout'); }
   });
 
   await t.test('une tâche planifiée, une règle de pare-feu ou une fiche de programme « NetCarto » qui ne sont pas les siennes : jamais écrasées', async () => {
@@ -163,6 +172,7 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
   await t.test('installation sur un autre port : l\'empreinte ne change que de ce que NetCarto annonce', async () => {
     // Une règle de pare-feu du même nom, pour un autre programme, existe déjà : elle doit rester, à l'installation comme à la désinstallation
     commande(`New-NetFirewallRule -Name 'regle-d-un-autre' -DisplayName NetCarto -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9999 -Program 'C:\\autre\\programme.exe' | Out-Null`);
+    assert.ok(!fs.existsSync(PROGRAMME) && !fs.existsSync(DONNEES), 'aucun essai précédent n\'a laissé NetCarto installé');
     depart = empreinte();
     const r = installer('-Port', String(PORT)); assert.strictEqual(r.code, 0, r.sortie);
     assert.match(r.sortie, new RegExp(`NetCarto ${VERSION.replace(/\./g, '\\.')} est en service`));
@@ -229,8 +239,13 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
 
   await t.test('une seconde installation par-dessus la première est une mise à jour : le port, les réglages et les données restent', async () => {
     const reglages = fs.readFileSync(path.join(DONNEES, 'netcarto.toml'), 'utf8');
+    // L'administrateur a restreint la règle de pare-feu de NetCarto à son réseau : la mise à jour ne doit pas défaire ce réglage
+    const REGLE = `Get-NetFirewallRule -DisplayName NetCarto | Where-Object { $_.Name -ne 'regle-d-un-autre' }`;
+    commande(`${REGLE} | Set-NetFirewallRule -RemoteAddress 10.20.0.0/16`);
     const r = installer(); assert.strictEqual(r.code, 0, r.sortie);          // sans -Port : le port des réglages est gardé, le 8443 d'IIS n'est pas demandé
     assert.strictEqual(fs.readFileSync(path.join(DONNEES, 'netcarto.toml'), 'utf8'), reglages);
+    assert.strictEqual(commande(`(${REGLE} | Get-NetFirewallAddressFilter).RemoteAddress`), '10.20.0.0/255.255.0.0');
+    assert.strictEqual(commande(`(${REGLE} | Get-NetFirewallPortFilter).LocalPort`), String(PORT));
     await pause(4000);
     assert.deepStrictEqual(ecart(installe, empreinte()), {}); assert.deepStrictEqual(await sitesIIS(), ATTENDU_IIS);
   });
