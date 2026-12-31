@@ -310,7 +310,16 @@ Un script, ou un agent comme Claude Code, peut remplir l'inventaire sans navigat
 curl -k -c cookies.txt -H "Content-Type: application/json" -d "{\"identifiant\":\"agent-saisie\",\"motDePasse\":\"$NETCARTO_AGENT_MDP\"}" https://netcarto.exemple.interne:8443/api/v1/session
 ```
 
-**Lire avant d'écrire.** `GET /catalogue` donne les modèles et leur identifiant ; `GET /sites`, `/batiments`, `/etages`, `/pieces`, `/baies`, `/equipements`, `/prises` donnent l'existant.
+**Lire avant d'écrire.** `GET /catalogue` donne les modèles de votre matériel et leur identifiant ; `GET /sites`, `/batiments`, `/etages`, `/pieces`, `/baies`, `/equipements`, `/prises` donnent l'existant.
+
+**Les modèles se prennent dans la bibliothèque.** Une base neuve n'a aucun modèle. `GET /bibliotheque` donne ceux qui sont fournis avec NetCarto ; pour vous servir de l'un d'eux, créez-le tel quel dans `catalog`, avec sa ligne de stock. Exemple, pour une baie et une borne (`apres` est l'objet rendu par `GET /bibliotheque`, sans y toucher) :
+
+```json
+{ "type": "catalog", "changements": [
+  { "collection": "catalog", "op": "creer", "cle": "cat-rack42", "apres": { "id": "cat-rack42", "…": "l'objet de la bibliothèque, entier" } },
+  { "collection": "stock", "op": "creer", "cle": "cat-rack42", "apres": { "catalogId": "cat-rack42", "available": 0, "threshold": 0, "location": "", "roomId": null } }
+] }
+```
 
 **Écrire par lots.** Un lot crée en une fois tout ce qui va ensemble ; s'il contient une erreur, rien n'est écrit. Exemple : un site, son bâtiment, un étage, une pièce, une baie, une borne Wi-Fi et son port, la prise murale et le cordon qui les relie.
 

@@ -6,6 +6,7 @@ import { byId, cablesOf, catOf, locOf, portsOf, rackUsage } from '../../services
 import { isPassiveNode, otherEnd, outletInfo, STATE_LABEL } from '../../services/cablage.js';
 import { exemplairesDe, rangementDeLExemplaire, sansNumero } from '../../services/exemplaires.js';
 import { cablesOfDevice, freeSlots, installFromStock, moveDevice, removeDevice, removeRack, seDessine, stockOf, suggestName } from '../../services/installation.js';
+import { aPrendre, modeleConnu } from '../../services/bibliotheque.js';
 import { Actions, Changes, Inputs, Modal, showTab, toast, UI, undoAction } from '../socle.js';
 import { Carto, select } from '../carto/carto.js';
 import { opt } from '../carto/fiches.js';
@@ -20,7 +21,8 @@ import { placeLibre } from '../../services/structure.js';
 let Inst = null;
 const MODES = { baie: 'Dans une baie', piece: 'Dans une pièce', aucun: 'Sans emplacement' };
 /* Modèles que l'on peut ajouter à l'inventaire : tout sauf les consommables */
-const modelesAjoutables = () => Store.db.catalog.filter(c => c.mount !== 'none');
+/* Mon matériel d'abord, puis la bibliothèque : un modèle qui n'est pas encore chez moi y entre quand l'équipement est ajouté */
+const modelesAjoutables = () => [...Store.db.catalog, ...aPrendre()].filter(c => c.mount !== 'none');
 /* Emplacements possibles pour un modèle : une baie s'il s'y monte ; une pièce ; aucun, sauf pour ce qui se dessine sur le plan */
 const modesDe = cat => (seDessine(cat) ? ['piece'] : [...(cat.mount === 'rack' ? ['baie'] : []), 'piece', 'aucun']);
 /* Emplacement proposé d'abord : un vrai lieu tant que la carte en a un */
@@ -91,8 +93,10 @@ function instBody() {
   // L'équipement sort-il du stock ? Toujours depuis l'onglet Matériel ; depuis l'Inventaire, si la case est cochée
   const duStock = !I.dev && (!I.ajout || (I.duStock && stock > 0)), identifies = duStock && !seDessine(cat) ? exemplairesDe(cat.id) : [];
   // Depuis l'Inventaire : le modèle se choisit ici, rangé par catégorie
-  const parCategorie = Object.keys(CATEGORIES).map(k => [k, modelesAjoutables().filter(c => c.category === k).sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, 'fr'))]).filter(([, l]) => l.length);
-  const modele = I.ajout ? s('modele', 'Modèle', parCategorie.map(([k, l]) => `<optgroup label="${esc(CATEGORIES[k].label)}">${l.map(c => opt(c.id, `${c.brand} ${c.model}`, cat.id)).join('')}</optgroup>`).join(''), true) : '';
+  const tries = miens => Object.keys(CATEGORIES).map(k => [k, modelesAjoutables().filter(c => c.category === k && X.cat.has(c.id) === miens).sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, 'fr'))]).filter(([, l]) => l.length);
+  const groupes = (liste, prefixe) => liste.map(([k, l]) => `<optgroup label="${prefixe}${esc(CATEGORIES[k].label)}">${l.map(c => opt(c.id, `${c.brand} ${c.model}`, cat.id)).join('')}</optgroup>`).join('');
+  const modele = I.ajout ? s('modele', 'Modèle', groupes(tries(true), '') + groupes(tries(false), 'Bibliothèque — '), true)
+    + (X.cat.has(cat.id) ? '' : `<p class="muted full" style="margin:-4px 0 0">Ce modèle vient de la bibliothèque : il sera ajouté à votre matériel.</p>`) : '';
   const choixLieu = modes.length > 1 ? s('ou', 'Emplacement', modes.map(k => opt(k, k === 'piece' && cat.mount === 'rack' ? 'Dans une pièce, hors baie' : MODES[k], I.ou)).join(''), true) : '';
   const lieu = I.ou === 'aucun'
     ? `<div class="avert sans-lieu full"><b>Cet équipement n'aura pas d'emplacement.</b><span>Il sera plus difficile à retrouver. Il apparaîtra dans la liste « Sans emplacement » de l'Inventaire, pour le compléter plus tard.</span><span>Matériel de réserve ? Ajoutez-le plutôt au stock, dans l'onglet Matériel : il n'a pas besoin d'emplacement.</span>
@@ -134,7 +138,7 @@ Changes.inst = el => {
   if (el.name === 'duStock') { Inst.duStock = el.checked; Inst.unit = ''; redessiner(); return; }   // le choix de l'exemplaire apparaît quand l'équipement sort du stock
   if (el.name === 'precis') { Inst.precis = el.checked; redessiner(); return; }
   // Un autre modèle : l'emplacement et le nom proposés repartent de ce que ce modèle appelle
-  if (el.name === 'modele') { const c = Store.idx.cat.get(el.value); if (!c) return; Object.assign(Inst, { cat: c, ou: modeParDefaut(c), precis: seDessine(c) || c.mount !== 'rack', duStock: false, unit: '', x: '', y: '', outlet: '' }); redessiner(); return; }
+  if (el.name === 'modele') { const c = modeleConnu(el.value); if (!c) return; Object.assign(Inst, { cat: c, ou: modeParDefaut(c), precis: seDessine(c) || c.mount !== 'rack', duStock: false, unit: '', x: '', y: '', outlet: '' }); redessiner(); return; }
   if (el.name === 'ou') { Inst.ou = el.value; Inst.precis = seDessine(Inst.cat) || (el.value === 'piece' && Inst.cat.mount !== 'rack'); Inst.x = Inst.y = ''; Inst.outlet = ''; redessiner(); return; }
   Inst[el.name] = el.value; if (el.name === 'room' || el.name === 'floor' || el.name === 'bld') { Inst.x = Inst.y = ''; Inst.outlet = ''; } redessiner(); };
 /* Avertissement « sans emplacement », premier choix : revenir au choix d'un lieu */

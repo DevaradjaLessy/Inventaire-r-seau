@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert'), path = require('path');
 const { ouvrirBase, ErreurMetier } = require('../donnees');
-const { demo, dossierTemporaire, requete, serveurDeTest } = require('./aide');
+const { demo, dossierTemporaire, lotDeModeles, requete, serveurDeTest } = require('./aide');
 
 const copie = o => JSON.parse(JSON.stringify(o));
 async function base(t) { const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'r.sqlite') }); t.after(() => depot.fermer()); depot.remplacerBase(copie(await demo())); return { depot, d: depot.lireBase() }; }
@@ -12,7 +12,10 @@ const refuse = (depot, changements, motif) => assert.throws(() => depot.applique
 
 test('D4 — une base sans site qui contient du stock ou un équipement n\'est pas « vide » : elle est sauvegardée avant d\'être remplacée', async t => {
   const s = await serveurDeTest(t), jeu = await demo();
-  assert.strictEqual(s.app.depot.estVide(), true, 'au départ : le catalogue seul, rien à perdre');
+  assert.strictEqual(s.app.depot.estVide(), true, 'au départ : rien à perdre');
+  // Un modèle pris dans la bibliothèque, sans stock : toujours rien à perdre
+  s.app.depot.appliquerLot(await lotDeModeles(['cat-u6-pro']));
+  assert.strictEqual(s.app.depot.estVide(), true, 'un modèle sans stock ni équipement : rien à perdre');
   // Depuis la version 0.27.0, on peut saisir du stock et un équipement sans emplacement avant d'avoir créé le moindre site
   const ligne = s.app.depot.lireBase().stock[0];
   s.app.depot.appliquerLot({ changements: [changer('stock', ligne, { available: 5 }, 'catalogId')] });

@@ -11,6 +11,7 @@
    Cette fonction ne touche ni à la page ni au magasin : elle reçoit la base et se lance aussi hors du navigateur. */
 import { CATEGORIES, DEVICE_STATUS, OUTLET_USAGE, PORT_KIND, ROOM_TYPES, sansHeritage } from '../config.js';
 import { regleCablage, regleEquipements, regleImport, regleModele } from './regle-import.js';
+import { aPrendre } from './bibliotheque.js';
 
 /* Une cellule de tableau : jamais de barre verticale ni de retour à la ligne, qui casseraient le tableau */
 /* Un texte de la base, prêt à entrer dans le dossier. Il est écrit par un technicien, pas par l'auteur du dossier : il ne doit pas pouvoir
@@ -70,7 +71,8 @@ function dossierIA(db, id, { adresses = false, version = '', date = new Date() }
     if (ports[0].role === 'pp') return [d.hostname, 'panneau ou tiroir', resumer(ports.filter(p => !cote(p.id, true)).map(p => p.name)) || 'aucun', resumer(ports.filter(p => !cote(p.id, false)).map(p => p.name)) || 'aucun'];
     return [d.hostname, 'équipement actif', '—', resumer(ports.filter(p => !(voisins.get(p.id) || []).length).map(p => p.name)) || 'aucun'];
   }).filter(Boolean);
-  const catalogue = db.catalog.filter(k => k.category !== 'consumable' && k.template !== 'outlet').sort((a, b) => tri(a.category, b.category) || tri(modele(a), modele(b)));
+  // Mon matériel et la bibliothèque : l'import sait prendre un modèle dans l'un comme dans l'autre
+  const catalogue = [...db.catalog, ...aPrendre(db)].filter(k => k.category !== 'consumable' && k.template !== 'outlet').sort((a, b) => tri(a.category, b.category) || tri(modele(a), modele(b)));
 
   const etat = [
     `### 3.1 Le bâtiment et ses étages

@@ -3,7 +3,7 @@
 'use strict';
 const crypto = require('crypto'), fs = require('fs'), http = require('http'), https = require('https'), os = require('os'), path = require('path');
 const { ouvrirBase } = require('./donnees');
-const { modeleDeDepart, jeuDeDemonstration } = require('./depart');
+const { modeleDeDepart, jeuDeDemonstration, bibliotheque } = require('./depart');
 const { creerApi, VERSION } = require('./api/routes');
 const { creerStatique } = require('./api/statique');
 const { creerReleveur } = require('../connecteurs/lib/releveur');
@@ -125,7 +125,7 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   // HTTPS par défaut : certificat fourni, ou certificat auto-signé créé dans le dossier de données
   const tls = preparerHttps(cfg.https, cfg.donnees.dossier, { hote: cfg.serveur.hote });
   const hsts = !!tls && cfg.https.hsts;   // sans HTTPS, l'en-tête n'a pas de sens
-  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, hsts, certificat: tls, horloge }), statique = creerStatique(cfg.web.dossier, PREFIXE, { hsts });
+  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, hsts, certificat: tls, bibliotheque: await bibliotheque(cfg.web.dossier), horloge }), statique = creerStatique(cfg.web.dossier, PREFIXE, { hsts });
   // connectionsCheckingInterval : fréquence à laquelle les liaisons trop lentes sont repérées et coupées
   const serveur = (tls ? https.createServer.bind(https, { cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2', connectionsCheckingInterval: 2000 }) : http.createServer.bind(http, { connectionsCheckingInterval: 2000 }))((req, res) => {
     let url;

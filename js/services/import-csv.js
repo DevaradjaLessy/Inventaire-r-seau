@@ -5,6 +5,7 @@ import { DEVICE_STATUS, OUTLET_USAGE } from '../config.js';
 import { nextId, norm, plural } from '../utils.js';
 import { mkDevice } from '../demo.js';
 import { Store } from '../store.js';
+import { aPrendre, prendre } from './bibliotheque.js';
 import { cle, ipValide, normMac, REGLES, valeursPrises } from './doublons.js';
 import { freeSlots } from './installation.js';
 
@@ -94,7 +95,7 @@ function ligneEquipement(c, n, ctx) {
   const err = [], d = { hostname: c.nom, ip: c.ip, serial: c.serie, firmware: c.firmware || undefined, notes: c.notes };
   // Un nom démesuré passait l'aperçu, puis le serveur refusait tout l'import, lignes saines comprises
   if (!c.nom) err.push('Nom obligatoire'); else if (c.nom.length > 100) err.push('Nom trop long (100 caractères au plus)'); else unique('hostname', c.nom, ctx, n, err);
-  const m = cle(c.modele), cat = m && Store.db.catalog.find(k => [k.model, `${k.brand} ${k.model}`, k.ref, k.id].some(v => cle(v) === m));
+  const m = cle(c.modele), cat = m && [...Store.db.catalog, ...aPrendre()].find(k => [k.model, `${k.brand} ${k.model}`, k.ref, k.id].some(v => cle(v) === m));   // mon matériel, sinon la bibliothèque
   if (!c.modele) err.push('Modèle obligatoire');
   else if (!cat) err.push(`Modèle introuvable dans le catalogue : ${c.modele}`);
   else if (cat.category === 'rack' || cat.template === 'outlet' || cat.mount === 'none') err.push(`${c.modele} n'est pas un équipement (baie, prise ou consommable)`);
@@ -179,7 +180,7 @@ function importerCsv(analyse) {
   Store.commit('import', `Import CSV : ${prises ? plural(ok.length, 'prise') : plural(ok.length, 'équipement')}`, db => {
     for (const { donnees: { cat, d } } of ok) {
       if (prises) db.outlets.push({ id: nextId(db, 'o'), roomId: d.roomId, label: d.label, x: d.x, y: d.y, usage: d.usage });
-      else mkDevice(db, cat, d);
+      else mkDevice(db, prendre(db, cat.id) || cat, d);   // un modèle de la bibliothèque entre dans mon matériel avec son premier équipement
     }
   });
   return ok.length;

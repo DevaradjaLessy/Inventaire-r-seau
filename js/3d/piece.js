@@ -5,6 +5,7 @@
    C'est le repère du fichier 3D (services/modele-obj.js) et celui des positions du plan : aucun calcul ne les sépare. */
 import { DEVICE_STATUS, OUTLET_USAGE, sansHeritage } from '../config.js';
 import { Store } from '../store.js';
+import { fourni } from '../services/bibliotheque.js';
 import { byId, catOf } from '../services/requetes.js';
 import { outletInfo, STATE_COL, STATE_LABEL } from '../services/cablage.js';
 import { lireObj } from '../services/modele-obj.js';
@@ -77,7 +78,8 @@ function montrerPiece(v, roomId, keepCam = false) {
     const large = Math.abs(Math.sin(tourne)) > 0.5 ? [geo.D, geo.W] : [geo.W, geo.D];
     zone(rk.id, x, geo.yTop / 2, z, large[0] + 0.04, geo.yTop + 0.04, large[1] + 0.04, `${rk.name}|Baie · ${rk.heightU} U|${(I.devByRack.get(rk.id) || []).length} équipement(s)`);
   }
-  const catPrise = I.cat.get('cat-outlet') || Store.db.catalog.find(c => c.template === 'outlet');
+  // Une prise créée par un fichier n'a pas forcément son modèle dans mon matériel : son dessin vient alors de la bibliothèque
+  const catPrise = I.cat.get('cat-outlet') || Store.db.catalog.find(c => c.template === 'outlet') || fourni('cat-outlet');
   for (const ot of I.outByRoom.get(roomId) || []) {
     const x = ot.x - room.x, z = ot.y - room.y, inf = outletInfo(ot.id);
     if (catPrise) { const o = OBJECTS.outlet(v, catPrise); o.g.position.set(x, 0.3, z); o.g.rotation.y = versInterieur(x, z, W, D); g.add(o.g); }

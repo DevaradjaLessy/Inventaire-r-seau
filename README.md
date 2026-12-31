@@ -73,11 +73,13 @@ Chaque étape est annulable avec `Ctrl+Z`. Pensez à *Exporter* régulièrement 
 
 ## Ajouter un modèle d'équipement
 
+**Depuis la bibliothèque :** onglet *Matériel* → *Modèles fournis*. NetCarto est livré avec une bibliothèque de modèles, rangés par catégorie. Une base neuve n'en contient aucun : ouvrez une catégorie, puis ajoutez à votre matériel ceux dont vous avez besoin. Les catégories de la colonne de gauche suivent votre matériel. La bibliothèque est dans l'application : elle ne demande aucune connexion, et grandit avec les versions.
+
 **Depuis l'interface :** onglet *Matériel disponible* → *Nouveau modèle*. Choisissez la catégorie, le gabarit 3D, les groupes de ports, la couleur de façade, le stock de départ.
 
 **Avec une photo réelle :** dans le même formulaire, renseignez *Photo de façade* (URL ou data URI). La photo remplace la façade générée dans la vue 3D.
 
-**Dans le code :** ajoutez une entrée dans `defaultCatalog()` (fichier `js/catalogue.js`). Exemple :
+**Dans le code :** pour ajouter un modèle à la bibliothèque, ajoutez une entrée dans `defaultCatalog()` (fichier `js/catalogue.js`). Exemple :
 
 ```js
 C('cat-mon-switch', 'switch', 'Marque', 'Modèle 24P', 'REF-24P', 'switch', 'rack', 1, {
@@ -169,7 +171,7 @@ css/style.css         thème et mise en page
 js/main.js            point d'entrée
 js/config.js          constantes
 js/utils.js, icones.js
-js/catalogue.js       catalogue par défaut
+js/catalogue.js       bibliothèque : les modèles fournis avec NetCarto
 js/demo.js            jeu de données fictif
 js/store.js           état, annulation, sauvegarde
 js/forme.js           forme imposée à chaque donnée (contrôle d'un fichier importé)

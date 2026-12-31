@@ -6,6 +6,7 @@ import { Store } from '../../store.js';
 import { byId, labelOf } from '../../services/requetes.js';
 import { roomAt } from '../../services/cablage.js';
 import { freeSlots, installFromStock, stockMove, stockOf } from '../../services/installation.js';
+import { aPrendre, assurer, modeleConnu } from '../../services/bibliotheque.js';
 import { Actions, Modal, run, Tip, toast, undoAction } from '../socle.js';
 import { Carto, K, renderCarto, select } from '../carto/carto.js';
 import { svgPoint } from '../carto/plan.js';
@@ -28,15 +29,19 @@ function renderPalette(kind) {
 /* Entrée en stock sans quitter la vue : le modèle choisi est armé, prêt à être posé.
    suite(cat) : action à enchaîner à la place (clic sur une U libre alors que rien n'est en stock). */
 function entreeRapide(kind, suite = null) {
-  const liste = Store.db.catalog.filter(c => (kind === 'rack' ? c.mount === 'rack' : !['rack', 'none'].includes(c.mount))).sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`));
+  // Mon matériel d'abord, puis la bibliothèque : une base neuve n'a aucun modèle, et l'on doit pouvoir entrer du stock sans quitter cette vue
+  const convient = c => (kind === 'rack' ? c.mount === 'rack' : !['rack', 'none'].includes(c.mount)), tri = (a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`);
+  const liste = Store.db.catalog.filter(convient).sort(tri), fournis = aPrendre().filter(convient).sort(tri);
+  const choix = c => `<option value="${c.id}">${esc(c.brand)} ${esc(c.model)}${c.mount === 'rack' ? ` — ${c.heightU || 1} U` : ''}${Store.idx.cat.has(c.id) ? ` — ${stockOf(c.id).available} en stock` : ''}</option>`;
   Modal.open({ title: 'Entrée en stock', ok: 'Ajouter au stock',
     body: `<p class="muted" style="margin:0 0 12px">${suite ? 'Aucun modèle en stock ne tient à cet emplacement. ' : ''}Un équipement s'installe depuis le stock : enregistrez d'abord le matériel reçu.</p>
-      <div class="form-grid"><label class="f"><span>Modèle</span><select name="cat" autofocus>${liste.map(c => `<option value="${c.id}">${esc(c.brand)} ${esc(c.model)}${c.mount === 'rack' ? ` — ${c.heightU || 1} U` : ''} — ${stockOf(c.id).available} en stock</option>`).join('')}</select></label>
+      <div class="form-grid"><label class="f"><span>Modèle</span><select name="cat" autofocus>${liste.length && fournis.length ? `<optgroup label="Mon matériel">${liste.map(choix).join('')}</optgroup><optgroup label="Bibliothèque">${fournis.map(choix).join('')}</optgroup>` : [...liste, ...fournis].map(choix).join('')}</select></label>
       <label class="f"><span>Quantité reçue</span><input type="number" name="qty" min="1" max="999" value="1"></label></div>`,
     onOk(v) {
-      const c = Store.idx.cat.get(v.cat), n = Math.floor(+v.qty);
-      if (!c) throw new Error('Choisissez un modèle.');
+      const n = Math.floor(+v.qty);
+      if (!modeleConnu(v.cat)) throw new Error('Choisissez un modèle.');
       if (!(n >= 1 && n <= 999)) throw new Error('Quantité invalide (1 à 999).');
+      const c = assurer(v.cat);   // un modèle de la bibliothèque entre d'abord dans mon matériel
       stockMove(c.id, n, 'entrée rapide');
       Carto.palette = true; Carto.arme = c.id; renderCarto();
       toast(`${n} × ${c.model} en stock`, 'ok', undoAction);

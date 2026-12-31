@@ -10,6 +10,7 @@
    L'import ne supprime jamais rien : une pièce, une prise ou une baie absente du fichier reste où elle est. */
 import { OUTLET_USAGE, ROOM_TYPES } from '../config.js';
 import { nextId, today } from '../utils.js';
+import { aPrendre, prendre } from './bibliotheque.js';
 
 const TAILLE_MAX = 2e6, PIECES_MAX = 2000, PRISES_MAX = 20000, BAIES_MAX = 500, NOM_MAX = 100, T = 0.05;   // T : tolérance de chevauchement entre deux pièces (m), la même qu'à la saisie
 const CLES = { racine: ['format', 'version', 'etage', 'pieces', 'prises', 'baies'], etage: ['site', 'batiment', 'niveau', 'nom', 'largeur', 'profondeur', 'hauteur'],
@@ -23,7 +24,8 @@ const arrondi = n => Math.round(n * 100) / 100;
 /* Un modèle se reconnaît par son nom, avec ou sans la marque : les majuscules et les espaces en trop ne comptent pas, « x » vaut « × » */
 const cleModele = s => String(s ?? '').trim().toLowerCase().replace(/×/g, 'x').replace(/\s+/g, ' ');
 const nomsDuModele = k => [k.model, `${k.brand} ${k.model}`, k.ref, k.id].filter(Boolean);
-const trouverModele = (db, ecrit) => db.catalog.find(k => nomsDuModele(k).some(v => cleModele(v) === cleModele(ecrit))) || null;
+/* Dans mon matériel d'abord, sinon dans la bibliothèque : le modèle entre alors dans mon matériel à l'import */
+const trouverModele = (db, ecrit) => [...db.catalog, ...aPrendre(db)].find(k => nomsDuModele(k).some(v => cleModele(v) === cleModele(ecrit))) || null;
 const nomComplet = k => `${k.brand} ${k.model}`.trim();
 const dans = (o, r) => o.x >= r.x - 0.001 && o.x <= r.x + r.w + 0.001 && o.y >= r.y - 0.001 && o.y <= r.y + r.h + 0.001;
 
@@ -126,7 +128,7 @@ function lire(source, db) {
   });
 
   /* --- Les baies : une baie qui existe à cet étage est placée ; une baie inconnue est créée, si le fichier donne son modèle --- */
-  const baies = [], noms = new Set(), lues2 = liste(f.baies, 'baies'), modelesDeBaie = db.catalog.filter(k => k.category === 'rack');
+  const baies = [], noms = new Set(), lues2 = liste(f.baies, 'baies'), modelesDeBaie = [...db.catalog, ...aPrendre(db)].filter(k => k.category === 'rack');
   if (lues2.length > BAIES_MAX) refus(`Fichier trop long : ${BAIES_MAX} baies au plus par étage.`);
   lues2.forEach((k, i) => {
     let ou = `Baie n° ${i + 1}`;
@@ -188,7 +190,7 @@ function ecrireEtage(db, plan) {
   for (const k of plan.baies) {
     if (k.action === 'deplacer') Object.assign(trouver('racks', k.id), { roomId: ids.get(cle(k.piece)), x: k.v.x, y: k.v.y });
     // Une baie créée décrit du matériel déjà en place : comme pour l'import CSV, le stock n'est pas modifié
-    else if (k.action === 'creer') db.racks.push({ id: nextId(db, 'rack'), roomId: ids.get(cle(k.piece)), catalogId: k.catalogId, name: k.nom, heightU: k.heightU, x: k.v.x, y: k.v.y, serial: '', installDate: today(), status: 'active' });
+    else if (k.action === 'creer') { prendre(db, k.catalogId); db.racks.push({ id: nextId(db, 'rack'), roomId: ids.get(cle(k.piece)), catalogId: k.catalogId, name: k.nom, heightU: k.heightU, x: k.v.x, y: k.v.y, serial: '', installDate: today(), status: 'active' }); }
   }
   return etage.id;
 }

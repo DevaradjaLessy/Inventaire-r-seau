@@ -18,6 +18,12 @@ function dossierTemporaire(t) {
 const module_ = f => import(pathToFileURL(path.join(RACINE, 'js', f)).href);
 async function demo() { return JSON.parse(JSON.stringify((await module_('demo.js')).buildDemo())); }
 async function depart() { const { modeleDeDepart } = require('../depart'); return modeleDeDepart(RACINE); }
+/* Une base neuve n'a aucun modèle : ils se prennent dans la bibliothèque. Lot qui crée ces modèles (tous, sans liste), avec leur ligne de stock à zéro. */
+async function lotDeModeles(ids = null) {
+  const fournis = await require('../depart').bibliotheque(RACINE), choisis = ids ? ids.map(id => fournis.find(c => c.id === id)) : fournis;
+  if (choisis.some(c => !c)) throw new Error('modèle absent de la bibliothèque : ' + ids.join(', '));
+  return { type: 'catalog', changements: choisis.flatMap(c => [{ collection: 'catalog', op: 'creer', cle: c.id, apres: c }, { collection: 'stock', op: 'creer', cle: c.id, apres: { catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null } }]) };
+}
 /* Requête HTTP ou HTTPS : renvoie { code, entetes, json, texte }. options : { ca } pour un certificat auto-signé */
 function requete(methode, url, corps, entetes = {}, options = {}) {
   return new Promise((ok, ko) => {
@@ -56,4 +62,4 @@ function portsDuModele(modele, deviceId, prefixe, regler = {}) {
   for (const g of modele.ports || []) for (let i = 0; i < g.count; i++) { ports.push({ id: `${prefixe}${idx}`, deviceId, idx, name: g.names ? g.names[i] : (g.prefix || '') + ((g.start ?? 1) + i), kind: g.kind, role: g.role, speed: g.speed, status: 'down', vlan: g.role === 'access' ? 1 : null, poe: { capable: !!g.poe, watts: 0 }, mac: '', connected: '', description: '', ...regler }); idx++; }
   return ports;
 }
-module.exports = { RACINE, MDP, dossierTemporaire, demo, depart, requete, cookieDe, serveurDeTest, parCle, portsDuModele };
+module.exports = { RACINE, MDP, dossierTemporaire, demo, depart, lotDeModeles, requete, cookieDe, serveurDeTest, parCle, portsDuModele };

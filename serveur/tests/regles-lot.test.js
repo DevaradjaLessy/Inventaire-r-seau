@@ -129,12 +129,17 @@ test('Messages : une adresse déjà prise nomme l\'équipement qui la tient ; su
 });
 
 /* L'exemple du guide de l'API (README.md, « Remplir NetCarto depuis un script ou un agent ») : il doit pouvoir être envoyé tel quel */
-test('Guide de l\'API : l\'exemple de lot s\'applique tel quel sur une base neuve, prise et câble compris', async t => {
-  const fs = require('fs'), { depart, RACINE } = require('./aide');
+test('Guide de l\'API : sur une base neuve, les modèles se prennent dans la bibliothèque, puis l\'exemple de lot s\'applique tel quel, prise et câble compris', async t => {
+  const fs = require('fs'), { depart, lotDeModeles, RACINE } = require('./aide');
   const guide = fs.readFileSync(path.join(RACINE, 'serveur', 'README.md'), 'utf8'), bloc = /```json\n(\{ "type": "add", "changements": \[[\s\S]*?\n\] \})\n```/.exec(guide);
   assert.ok(bloc, 'exemple trouvé dans le guide');
   const lot = JSON.parse(bloc[1].replace('<identifiant d\'un modèle de baie>', 'cat-rack42'));
   const depot = ouvrirBase({ fichier: path.join(dossierTemporaire(t), 'g.sqlite'), depart: await depart() }); t.after(() => depot.fermer());
+  // Une base neuve n'a aucun modèle : sans eux, le lot est refusé, et le refus nomme le modèle
+  assert.throws(() => depot.appliquerLot(lot), /catalogue|modèle|catalog/i);
+  // Le guide dit de les prendre d'abord dans la bibliothèque : son exemple de lot « catalog » est celui-ci
+  assert.match(guide, /GET \/bibliotheque/); assert.match(guide, /"collection": "catalog", "op": "creer"/);
+  depot.appliquerLot(await lotDeModeles(['cat-rack42', 'cat-u6-pro']));
   assert.doesNotThrow(() => depot.appliquerLot(lot));
   const b = depot.lireBase();
   assert.deepStrictEqual([b.sites.length, b.racks.length, b.devices.length, b.ports.length, b.outlets.length, b.cables.length], [1, 1, 1, 1, 1, 1]);

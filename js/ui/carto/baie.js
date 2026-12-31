@@ -3,6 +3,7 @@ import { CATEGORIES, DEVICE_STATUS, POE_STEPS } from '../../config.js';
 import { $, esc, typeOf } from '../../utils.js';
 import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
+import { fourni } from '../../services/bibliotheque.js';
 import { byId, cablesOf, catOf, deviceIcon, labelOf, locLabel, locOf, portsOf, rackMap, rackUsage, vlanOf } from '../../services/requetes.js';
 import { connectedLabel, effStatus, farEnd, outletInfo, STATE_COL, STATE_LABEL } from '../../services/cablage.js';
 import { Viewer3D } from '../../3d/viewer.js';
@@ -29,7 +30,7 @@ function renderRackView() {
     + `<button data-act="palette" class="${Carto.palette ? 'on' : ''}">${ico('box')}Stock</button>`;
   const racksOpt = cur => Store.db.buildings.map(b => `<optgroup label="${esc(b.name)}">${Store.db.racks.filter(r => locOf(r.id).building?.id === b.id).map(r => opt(r.id, `${r.name} — ${locOf(r.id).floor.name}`, cur)).join('')}</optgroup>`).join('');
   const objDev = l.device && !l.rack && l.device.roomId ? l.device : null;
-  const objCat = objDev ? catOf(objDev) : t === 'outlet' ? Store.idx.cat.get('cat-outlet') || Store.db.catalog.find(c => c.template === 'outlet') : null;
+  const objCat = objDev ? catOf(objDev) : t === 'outlet' ? Store.idx.cat.get('cat-outlet') || Store.db.catalog.find(c => c.template === 'outlet') || fourni('cat-outlet') : null;
   let legend = '';
   if (objCat) {
     // Objet seul : équipement hors baie ou prise murale

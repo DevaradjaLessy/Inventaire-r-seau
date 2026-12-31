@@ -16,7 +16,7 @@ test('informations, santé et base de départ', async t => {
   assert.match(info.entetes['content-type'], /application\/json/); assert.strictEqual(info.entetes['cache-control'], 'no-store');
   assert.deepStrictEqual((await requete('GET', api + '/sante')).json, { ok: true, base: 'ok' });
   const b = (await appel('GET', api + '/base')).json;
-  assert.deepStrictEqual([b.sites.length, b.catalog.length, b.vlans.length, b.meta.demo], [0, 38, 8, false]);
+  assert.deepStrictEqual([b.sites.length, b.catalog.length, b.stock.length, b.vlans.length, b.meta.demo], [0, 0, 0, 8, false]);   // aucun modèle d'office : ils se prennent dans la bibliothèque
 });
 
 test('remplacer la base, puis appliquer un lot ; refus sans effet en cas de doublon', async t => {
@@ -104,10 +104,16 @@ test('client automatisé : connexion par un compte dédié, création d\'un site
   // 1. Connexion : le cookie de session rendu sert aux requêtes suivantes. Aucun en-tête de navigateur n'est nécessaire.
   const session = await requete('POST', s.api + '/session', { identifiant: 'agent-saisie', motDePasse: MDP });
   assert.strictEqual(session.code, 200); const moi = cookieDe(session);
-  // 2. Lecture du catalogue pour choisir les modèles
-  const catalogue = (await requete('GET', s.api + '/catalogue', undefined, moi)).json;
-  const baie = catalogue.find(c => c.category === 'rack'), sw = catalogue.find(c => c.model === 'EX4000-48P');
-  assert.ok(baie && sw, 'le catalogue de départ contient une baie et le switch EX4000-48P');
+  // 2. Une base neuve n'a aucun modèle : l'agent lit la bibliothèque fournie avec NetCarto, et crée ceux dont il a besoin
+  assert.deepStrictEqual((await requete('GET', s.api + '/catalogue', undefined, moi)).json, []);
+  assert.strictEqual((await requete('GET', s.api + '/bibliotheque')).code, 401, 'la bibliothèque se lit avec une session');
+  const fournis = (await requete('GET', s.api + '/bibliotheque', undefined, moi)).json;
+  assert.ok(fournis.length >= 38 && fournis.every(c => /^cat-/.test(c.id) && c.model && Array.isArray(c.ports)));
+  const baie = fournis.find(c => c.category === 'rack'), sw = fournis.find(c => c.model === 'EX4000-48P');
+  assert.ok(baie && sw, 'la bibliothèque contient une baie et le switch EX4000-48P');
+  const pris = await requete('POST', s.api + '/lots', { type: 'catalog', changements: [baie, sw].flatMap(c => [{ collection: 'catalog', op: 'creer', cle: c.id, apres: c }, { collection: 'stock', op: 'creer', cle: c.id, apres: { catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null } }]) }, moi);
+  assert.strictEqual(pris.code, 200, JSON.stringify(pris.json));
+  assert.deepStrictEqual((await requete('GET', s.api + '/catalogue', undefined, moi)).json.map(c => c.id).sort(), [baie.id, sw.id].sort());
   // 3. Un site entier en un seul lot : tout passe, ou rien
   const creer = (collection, apres) => ({ collection, op: 'creer', cle: apres.id, apres });
   const port = i => ({ id: 'p-agent-' + i, deviceId: 'dev-agent-1', idx: i, name: 'ge-0/0/' + i, kind: 'rj45', role: 'access', speed: 1000, status: 'down', vlan: 1, poe: { capable: true, watts: 0 }, mac: '', connected: '', description: '' });

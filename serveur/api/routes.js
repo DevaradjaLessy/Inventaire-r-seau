@@ -13,6 +13,7 @@
      PUT    /session/mot-de-passe       changer son mot de passe  { actuel, nouveau }
      PUT    /session/preferences        régler son propre affichage  { preferences } ; permis à tout rôle
      GET    /revision, /base, /{ressource}[/{id}], /supervision/etat|sante
+     GET    /bibliotheque               les modèles fournis avec NetCarto, à créer dans « catalog » pour s'en servir
    Technicien et administrateur
      POST   /lots                       lot de modifications, tout ou rien
    Administrateur
@@ -58,7 +59,7 @@ function lireJson(req, maxOctets) {
 const nomCookie = https => (https ? '__Host-' : '') + COOKIE;
 const jetonDe = (req, https) => (req.headers.cookie || '').split(';').map(x => x.trim().split('=')).find(([k]) => k === nomCookie(https))?.[1] || '';
 
-function creerApi({ depot, sauvegardes, releveur, securite, config, https, hsts = false, certificat = null, horloge = () => Date.now() }) {
+function creerApi({ depot, sauvegardes, releveur, securite, config, https, hsts = false, certificat = null, bibliotheque = [], horloge = () => Date.now() }) {
   /* Contrôle de santé : une écriture réelle dans la base, refaite au plus toutes les dix secondes (la route est ouverte à tous).
      Renvoie '' si tout va bien, sinon la cause en clair. Un changement d'état est écrit au journal. */
   const CAUSES = [[/full/i, 'disque plein'], [/readonly|read-only/i, 'base ou disque en lecture seule'], [/locked|busy/i, 'base verrouillée par un autre programme'], [/I\/O|malformed|corrupt|not a database/i, 'disque ou fichier de base en défaut']];
@@ -127,6 +128,8 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, hsts 
     if (a === 'session' && b === 'mot-de-passe') { methode(req, 'PUT'); const v = await lireJson(req, max); await sensible(() => securite.changerMotDePasse(moi, jeton, v.actuel, v.nouveau, { ip })); return { ok: true }; }
     if (a === 'session' && b === 'preferences') { methode(req, 'PUT'); const v = await lireJson(req, max); return { ok: true, preferences: securite.changerPreferences(moi, v.preferences) }; }
     // La version accompagne la révision : une page restée ouverte pendant une mise à jour du serveur le voit à son prochain passage
+    // Les modèles fournis avec NetCarto : un script y prend ceux dont il a besoin, puis les crée dans « catalog » (une base neuve n'en a aucun)
+    if (a === 'bibliotheque' && !b) { methode(req, 'GET'); return bibliotheque; }
     if (a === 'revision' && !b) { methode(req, 'GET'); return { revision: depot.revision(), version: VERSION }; }
     if (a === 'base' && !b) {
       methode(req, 'GET', 'PUT');

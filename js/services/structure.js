@@ -2,19 +2,16 @@
    Chaque fonction contrôle les valeurs, puis enregistre la modification (annulable). */
 import { VLAN_GREY, VLANS_DEF } from '../config.js';
 import { nextId, typeOf } from '../utils.js';
-import { defaultCatalog } from '../catalogue.js';
 import { emptyDb } from '../demo.js';
 import { retirer, Store } from '../store.js';
 import { byId, labelOf } from './requetes.js';
 import { reseau } from './adressage.js';
 
-/* Base vide pour démarrer sur un vrai réseau : aucun site, catalogue de départ, stock à zéro, VLAN usuels.
+/* Base vide pour démarrer sur un vrai réseau : aucun site, aucun modèle (ils se prennent dans la bibliothèque), VLAN usuels.
    Les VLAN gardent leur numéro, leur nom et leur couleur ; leurs sous-réseaux, ceux de la démonstration, sont laissés vides (même règle que serveur/depart.js). */
 function emptyBase() {
   const db = emptyDb();
   db.vlans = VLANS_DEF.map(v => ({ ...v, subnet: '' }));
-  db.catalog = defaultCatalog();
-  db.stock = db.catalog.map(c => ({ catalogId: c.id, available: 0, threshold: 0, location: '', roomId: null }));
   db.meta.seq = 100;
   return db;
 }

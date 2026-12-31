@@ -26,6 +26,17 @@ Le matériel de réserve garde son numéro de série. Le stock reste un nombre p
 - Une pièce où un exemplaire est rangé se supprime : l'exemplaire reste, sans pièce, avec son repère. Un modèle se supprime avec son stock et ses exemplaires, et la confirmation le dit.
 - Le serveur applique les mêmes règles à ce qui écrit par l'API.
 
+**Bibliothèque de modèles**
+
+- **Une base neuve démarre sans aucun modèle.** Auparavant, elle recevait d'office les 38 modèles fournis, tous à zéro : on ne voyait pas ce qui était à soi.
+- **Les modèles fournis forment une bibliothèque**, dans l'onglet Matériel : « Modèles fournis ». Elle se parcourt par catégorie, à déplier comme une arborescence. « Ajouter » fait entrer un modèle dans son matériel, avec un stock à zéro ; « Tout ajouter » prend une catégorie entière. La recherche parcourt la bibliothèque.
+- **Les catégories suivent le matériel** : la colonne de gauche ne montre que celles qui ont au moins un modèle chez soi. Ajouter un switch fait apparaître « Switchs ».
+- **Un modèle supprimé de son matériel retourne dans la bibliothèque**, où il se reprend.
+- **Depuis l'Inventaire, « Ajouter un équipement » propose aussi la bibliothèque** : un équipement d'un modèle qui n'est pas encore dans son matériel l'y fait entrer, dans la même opération. L'import d'un étage et l'import d'équipements font de même.
+- **Une base d'avant cette version garde ses modèles.** Si cinq modèles fournis ou plus ne servent à rien (ni stock, ni équipement, ni rangement, et restés tels que fournis), « Ranger N non utilisés » les rend à la bibliothèque, d'un geste annulable. La démonstration garde tous les siens.
+- **La bibliothèque est dans l'application** : aucune connexion n'est demandée. Elle grandit avec les versions ; un modèle déjà pris est une copie, qu'une mise à jour ne modifie pas.
+- Pour un script qui écrit par l'API : `GET /bibliotheque` donne les modèles fournis ; il crée dans `catalog` ceux dont il a besoin.
+
 **Installation sous Windows, sur un serveur qui héberge déjà autre chose**
 
 L'installation a été relue et essayée à côté d'un IIS réel et de ses sites, sur Windows Server 2022 et 2025 : l'état du serveur est comparé avant l'installation, après, puis après la désinstallation.

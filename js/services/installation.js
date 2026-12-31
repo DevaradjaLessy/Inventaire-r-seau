@@ -3,6 +3,7 @@ import { sansHeritage } from '../config.js';
 import { fmtDate, nextId, pad2, plural, today } from '../utils.js';
 import { mkDevice } from '../demo.js';
 import { retirer, Store } from '../store.js';
+import { fourni, prendre } from './bibliotheque.js';
 import { byId, cablesOf, catOf, locLabel, locOf, portsOf, rackMap } from './requetes.js';
 import { farEnd, outletInfo } from './cablage.js';
 import { canAccept } from './connexion.js';
@@ -61,7 +62,8 @@ function placeDe(cat, o) {
 /* Ajoute un équipement à l'inventaire. o : son emplacement (voir lieuDe), plus name, ip, serial, outletId.
    Par défaut il sort du stock ; o.horsStock : il est déjà en place, le stock ne bouge pas. */
 function installFromStock(catId, o) {
-  const cat = Store.idx.cat.get(catId), st = stockOf(catId);
+  // Un équipement déjà en place peut être d'un modèle qui n'est encore que dans la bibliothèque : le modèle entre alors dans mon matériel, dans la même opération
+  const cat = Store.idx.cat.get(catId) || (o.horsStock ? fourni(catId) : null), st = stockOf(catId);
   if (!cat) throw new Error('Modèle inconnu.');
   if (cat.mount === 'none') throw new Error('Ce modèle est un consommable : utilisez « Sortie de stock ».');
   if (!o.horsStock && st.available < 1) throw new Error(`Stock épuisé pour ${cat.brand} ${cat.model}.`);
@@ -76,11 +78,12 @@ function installFromStock(catId, o) {
   const serial = exemplaire ? exemplaire.serial : (o.serial || '').trim();
   if (!exemplaire && enReserve(serial)) throw new Error(`Le numéro de série ${serial} est celui d'un exemplaire en réserve : installez cet exemplaire depuis le stock, il gardera son numéro.`);
   return Store.commit('add', `${o.horsStock ? 'Ajout à l\'inventaire' : 'Installation'} de ${name} — ${cat.brand} ${cat.model} (${place.clair})${exemplaire ? `, n° de série ${serial}` : ''}`, db => {
+    const modele = prendre(db, catId);
     if (!o.horsStock) db.stock.find(s => s.catalogId === catId).available--;
     if (exemplaire) retirer(db.units, exemplaire);
     if (cat.category === 'rack') { const r = { id: nextId(db, 'rack'), roomId: o.roomId, catalogId: catId, name, heightU: cat.heightU, x: o.x, y: o.y, serial: exemplaire ? serial : '', installDate: today(), status: 'active' }; db.racks.push(r); return r.id; }
     if (cat.template === 'outlet') { const ot = { id: nextId(db, 'o'), roomId: o.roomId, label: name, x: o.x, y: o.y, usage: o.usage || 'data' }; db.outlets.push(ot); return ot.id; }
-    const { dev, ports } = mkDevice(db, cat, { hostname: name, ip, serial, ...place.champs });
+    const { dev, ports } = mkDevice(db, modele, { hostname: name, ip, serial, ...place.champs });
     if (o.outletId && place.champs.roomId && ports[0] && canAccept(o.outletId, ports[0].id)) {
       db.cables.push({ id: nextId(db, 'cab'), a: ports[0].id, b: o.outletId, type: 'patch', length: 2, color: '#8b9bb0', label: '' });
       const net = outletInfo(o.outletId).net;

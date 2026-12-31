@@ -6,6 +6,7 @@ import { Store } from '../../store.js';
 import { locLabel } from '../../services/requetes.js';
 import { installedCount, stockMove, stockOf } from '../../services/installation.js';
 import { bilanRangement, nonRange, pieceDe, piecesDeRangement, rangeDans, ranger, rangementDe, reperesDe } from '../../services/rangement.js';
+import { ajouterAuMateriel, aPrendre, bibliotheque, fourni, inutilises, parCategorie, rangerInutilises } from '../../services/bibliotheque.js';
 import { ajouterExemplaire, exemplairesDe, modifierExemplaire, rangementDeLExemplaire, retirerExemplaire, sansNumero } from '../../services/exemplaires.js';
 import { openAdd } from '../carto/structure.js';
 import { placeLibre } from '../../services/structure.js';
@@ -19,7 +20,9 @@ const MONTAGES = { rack: 'Baie 19"', ceiling: 'Plafond', desk: 'Bureau', wall: '
 sansHeritage(MONTAGES);
 
 /* rang : filtre de la colonne de gauche — '' (tout), l'identifiant d'une pièce, 'aucun' (en stock, rangé nulle part) ou 'bas' (stock sous son seuil) */
-const Mat = { cat: '', rang: '', sel: null, q: '', built: false, shown: '' };
+/* vue : « materiel » (mon matériel : ce que j'ai choisi ou créé) ou « biblio » (la bibliothèque : les modèles fournis avec NetCarto).
+   bibSel : le modèle de la bibliothèque dont la fiche est montrée ; bibOuvertes : les catégories dépliées de la bibliothèque. */
+const Mat = { cat: '', rang: '', sel: null, q: '', built: false, shown: '', vue: 'materiel', bibSel: null, bibOuvertes: new Set() };
 const stockChip = c => { const s = stockOf(c.id), low = s.threshold > 0 && s.available <= s.threshold; return `<span class="chip" style="${low ? `border-color:${s.available ? COL.warn : COL.serious}` : ''}" data-tip="${low ? (s.available ? 'Stock bas' : 'Stock épuisé') : 'Stock disponible'}|Seuil d'alerte : ${s.threshold}">${low ? `<span style="color:${s.available ? COL.warn : COL.serious};display:flex">${ico('alert')}</span>` : ''}${s.available} en stock</span>`; };
 Views.mat = {
   render() {
@@ -32,10 +35,19 @@ Views.mat = {
       Views3D.preview = new Viewer3D($('#mat-3d'));
     }
     if (!Mat.sel || !Store.idx.cat.has(Mat.sel)) Mat.sel = d.catalog[0]?.id || null;
-    const n = k => d.catalog.filter(c => c.category === k).length;
-    $('#mat-cats').innerHTML = `<div class="sec-t" style="padding:12px 12px 6px">Catégories</div>
-      <div class="li ${Mat.cat === '' ? 'on' : ''}" data-act="mat-cat" data-c="">${ico('box')}<span>Tout le catalogue</span><small>${d.catalog.length}</small></div>
-      ${Object.entries(CATEGORIES).map(([k, v]) => `<div class="li ${Mat.cat === k ? 'on' : ''}" data-act="mat-cat" data-c="${k}">${ico(v.icon)}<span>${v.label}</span><small>${n(k)}</small></div>`).join('')}${rangements()}`;
+    if (Mat.bibSel && !fourni(Mat.bibSel)) Mat.bibSel = null;
+    // Les catégories suivent mon matériel : seules celles qui ont au moins un modèle chez moi s'affichent
+    const n = k => d.catalog.filter(c => c.category === k).length, mien = Mat.vue === 'materiel';
+    if (Mat.cat && !n(Mat.cat)) Mat.cat = '';
+    // Une base d'avant la bibliothèque affiche des modèles fournis dont on ne se sert pas : on propose de les y ranger (pas dans la démonstration)
+    // À partir de cinq : quelques modèles que l'on vient de prendre ne sont pas « à ranger »
+    const nonUtilises = d.meta.demo ? 0 : inutilises().length, aRanger = nonUtilises >= 5 ? nonUtilises : 0;
+    $('#mat-cats').innerHTML = `<div class="sec-t" style="padding:12px 12px 6px">Mon matériel</div>
+      <div class="li ${mien && Mat.cat === '' ? 'on' : ''}" data-act="mat-cat" data-c="">${ico('box')}<span>Tout mon matériel</span><small>${d.catalog.length}</small></div>
+      ${Object.entries(CATEGORIES).filter(([k]) => n(k)).map(([k, v]) => `<div class="li ${mien && Mat.cat === k ? 'on' : ''}" data-act="mat-cat" data-c="${k}">${ico(v.icon)}<span>${v.label}</span><small>${n(k)}</small></div>`).join('')}${rangements()}
+      <div class="sec-t" style="padding:16px 12px 6px">Bibliothèque</div>
+      <div class="li ${mien ? '' : 'on'}" data-act="mat-biblio" data-tip="Bibliothèque|Les modèles fournis avec NetCarto, rangés par catégorie. Prenez ceux dont vous avez besoin : ils entrent dans votre matériel.">${ico('cube')}<span>Modèles fournis</span><small>${aPrendre().length}</small></div>
+      ${aRanger ? `<div class="li" data-act="bib-ranger" data-tip="Ranger dans la bibliothèque|${plural(aRanger, 'modèle fourni')} de votre matériel ${aRanger > 1 ? 'ne servent' : 'ne sert'} à rien : ni stock, ni équipement. Les ranger allège la liste ; ils restent disponibles dans la bibliothèque.">${ico('undo')}<span>Ranger ${aRanger} non utilisé${aRanger > 1 ? 's' : ''}</span></div>` : ''}`;
     renderMatGrid(); renderMatInfo();
   },
 };
@@ -64,7 +76,25 @@ function listeAffichee() {
   return Store.db.catalog.filter(c => (!Mat.cat || c.category === Mat.cat) && (!Mat.rang || (Mat.rang === 'aucun' ? nonRange(c.id) : Mat.rang === 'bas' ? stockBas(c.id) : rangeDans(c.id, Mat.rang)))
     && (!q || norm(`${c.brand} ${c.model} ${c.ref} ${CATEGORIES[c.category].label} ${rangementDe(c.id)} ${exemplairesDe(c.id).map(u => `${u.serial} ${rangementDeLExemplaire(u)}`).join(' ')}`).includes(q)));
 }
+/* --- La bibliothèque : les modèles fournis avec NetCarto, par catégorie, à déplier comme une arborescence --- */
+const texteDuModele = c => norm(`${c.brand} ${c.model} ${c.ref} ${CATEGORIES[c.category].label} ${c.description}`);
+function renderBiblio() {
+  const q = norm(Mat.q), miens = new Set(Store.db.catalog.map(c => c.id));
+  const groupes = parCategorie(bibliotheque().filter(c => !q || texteDuModele(c).includes(q)));
+  $('#mat-count').textContent = `${plural(groupes.reduce((s, [, l]) => s + l.length, 0), 'modèle')} dans la bibliothèque`;
+  const carteBib = c => { const cc = CATEGORIES[c.category];
+    return `<div class="mcard bib ${Mat.bibSel === c.id ? 'on' : ''}" data-act="bib-sel" data-id="${c.id}">
+      <div class="row"><div class="dico" style="color:${cc.color}">${ico(cc.icon)}</div><div style="min-width:0"><div class="muted" style="font-size:11.5px">${esc(c.brand)} · ${cc.one}</div><b>${esc(c.model)}</b></div></div>
+      <div class="muted" style="font-size:12px;min-height:34px">${esc(c.description)}</div>
+      <div class="row wrap" style="gap:5px">${miens.has(c.id) ? `<span class="chip pris">${ico('check')}Dans mon matériel</span>`
+        : `<button class="btn sm pri" data-act="bib-ajouter" data-id="${c.id}" data-tip="Ajouter à mon matériel|Le modèle entre dans votre matériel, avec un stock à zéro">${ico('plus')}Ajouter</button>`}${c.heightU && c.mount === 'rack' ? `<span class="chip">${c.heightU} U</span>` : ''}</div></div>`; };
+  $('#mat-grid').innerHTML = `<div class="bib-intro">Les modèles fournis avec NetCarto. Ouvrez une catégorie, puis ajoutez à votre matériel ceux dont vous avez besoin. Un modèle qui n'est pas ici se crée par « Nouveau modèle ».</div>`
+    + (groupes.map(([k, l]) => { const ouvert = !!q || Mat.bibOuvertes.has(k), restants = l.filter(c => !miens.has(c.id)).length, pris = l.length - restants;
+      return `<div class="bib-cat ${ouvert ? 'ouvert' : ''}" data-act="bib-cat" data-c="${k}">${ico(ouvert ? 'chevd' : 'chevr')}<span class="bib-ico" style="color:${CATEGORIES[k].color}">${ico(CATEGORIES[k].icon)}</span><b>${CATEGORIES[k].label}</b><small>${plural(l.length, 'modèle')}${pris ? ` · ${pris} dans mon matériel` : ''}</small><span class="grow"></span>${restants && ouvert ? `<button class="btn sm" data-act="bib-tout" data-c="${k}" data-tip="Tout ajouter|Ajouter à mon matériel les ${restants} modèles de cette catégorie qui n'y sont pas">${ico('plus')}Tout ajouter</button>` : ''}</div>${ouvert ? l.map(carteBib).join('') : ''}`; }).join('')
+      || '<div class="empty">Aucun modèle de la bibliothèque ne correspond.</div>');
+}
 function renderMatGrid() {
+  if (Mat.vue === 'biblio') { renderBiblio(); return; }
   const list = listeAffichee();
   $('#mat-count').textContent = plural(list.length, 'modèle');
   // Dans une pièce : les modèles se regroupent par repère, comme sur les étagères
@@ -72,7 +102,10 @@ function renderMatGrid() {
   if (Mat.rang && !['aucun', 'bas'].includes(Mat.rang)) for (const c of list) { const k = stockOf(c.id).location || ''; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(c); }
   const parRepere = [...groupes].sort((a, b) => (!a[0]) - (!b[0]) || a[0].localeCompare(b[0], 'fr', { numeric: true, sensitivity: 'base' }));
   $('#mat-grid').innerHTML = (parRepere.length ? parRepere.map(([k, l]) => `<div class="mat-groupe">${ico('box')}<b>${esc(k || 'Sans repère')}</b><small>${plural(l.length, 'modèle')}</small></div>${l.map(carte).join('')}`).join('') : list.map(carte).join(''))
-    || `<div class="empty">${Mat.rang === 'aucun' ? 'Tout le stock est rangé.' : 'Aucun modèle'}</div>`;
+    || (Store.db.catalog.length ? `<div class="empty">${Mat.rang === 'aucun' ? 'Tout le stock est rangé.' : 'Aucun modèle'}</div>`
+      // Mon matériel est vide : on y met ce dont on a besoin, depuis la bibliothèque ou par un modèle à soi
+      : `<div class="empty mat-vide"><b>Votre matériel est vide.</b><span>Prenez dans la bibliothèque les modèles dont vous avez besoin : switchs, bornes, baies, prises… Ils s'ajoutent ici, avec leur stock.</span>
+          <div class="btns"><button class="btn pri" data-act="mat-biblio">${ico('cube')}Ouvrir la bibliothèque</button></div></div>`);
 }
 /* Exemplaires identifiés d'un modèle : sous le compteur du stock, ceux dont on connaît le numéro de série.
    Chacun a son rangement et sa note ; il n'y en a jamais plus que le stock. Les consommables n'en ont pas. */
@@ -125,9 +158,25 @@ function champsRangement(c, s) {
     <datalist id="reperes-connus">${reperesDe(piece?.id).map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist>`;
 }
 const portSummary = c => (c.ports || []).map(g => `${g.names ? g.names.length : g.count} × ${PORT_KIND[g.kind]} ${fmtSpeed(g.speed)}${g.poe ? ' PoE' : ''}`).join(', ');
+const ficheTechnique = c => sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
+  c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],
+  ...Object.entries(c.specs || {}).map(([k, v]) => [esc(k), esc(v)])]) + (c.description ? `<p class="muted" style="margin:10px 0 0">${esc(c.description)}</p>` : ''));
+/* Fiche d'un modèle de la bibliothèque : son aperçu, sa fiche technique, et le bouton qui le fait entrer dans mon matériel */
+function infoBiblio() {
+  const c = fourni(Mat.bibSel), host = $('#mat-info');
+  if (!c) { host.innerHTML = '<div class="empty">Ouvrez une catégorie, puis choisissez un modèle pour voir sa fiche.</div>'; return; }
+  const key = JSON.stringify(['bib', c.id]);
+  if (Mat.shown !== key) { Mat.shown = key; Views3D.preview.showObject(c); }
+  const cc = CATEGORIES[c.category], pris = Store.idx.cat.has(c.id);
+  host.innerHTML = dHead(cc.icon, c.model, `${esc(c.brand)} · ${cc.one} · réf. ${esc(c.ref)}`)
+    + sec('', pris ? `<p class="muted" style="margin:0 0 8px">Ce modèle est déjà dans votre matériel.</p><div class="btns"><button class="btn sm" data-act="bib-voir" data-id="${c.id}">${ico('box')}Voir dans mon matériel</button></div>`
+      : `<div class="btns"><button class="btn sm pri" data-act="bib-ajouter" data-id="${c.id}" data-tip="Ajouter à mon matériel|Le modèle entre dans votre matériel, avec un stock à zéro">${ico('plus')}Ajouter à mon matériel</button></div>`)
+    + ficheTechnique(c);
+}
 function renderMatInfo() {
+  if (Mat.vue === 'biblio') { infoBiblio(); return; }
   const c = Store.idx.cat.get(Mat.sel), host = $('#mat-info');
-  if (!c) { host.innerHTML = '<div class="empty">Sélectionnez un modèle.</div>'; return; }
+  if (!c) { host.innerHTML = `<div class="empty">${Store.db.catalog.length ? 'Sélectionnez un modèle.' : 'Aucun modèle pour l\'instant.'}</div>`; return; }
   const key = JSON.stringify([c.id, c.template, c.heightU, c.ports, c.visual]);
   if (Mat.shown !== key) { Mat.shown = key; Views3D.preview.showObject(c); }
   const s = stockOf(c.id), cc = CATEGORIES[c.category], inst = Store.idx.devByCat.get(c.id) || [], consumable = c.mount === 'none';
@@ -139,14 +188,22 @@ function renderMatInfo() {
       <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}" ${lectureSeule() ? 'disabled' : ''}>
       ${champsRangement(c, s)}</div>`) +
     (consumable ? '' : exemplaires(c, s)) +
-    sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
-      c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],
-      ...Object.entries(c.specs || {}).map(([k, v]) => [esc(k), esc(v)])]) + (c.description ? `<p class="muted" style="margin:10px 0 0">${esc(c.description)}</p>` : '')) +
+    ficheTechnique(c) +
     (inst.length ? sec(`Installés (${inst.length})`, inst.slice(0, 12).map(x => li(x.id, x.hostname || x.name, esc(locLabel(x.id, { short: true })))).join('') + (inst.length > 12 ? `<div class="dim" style="padding:4px 7px">… et ${inst.length - 12} autres</div>` : '')
       + `<div class="btns" style="margin-top:8px"><button class="btn sm" data-act="mat-vers-inv" data-id="${c.id}" data-tip="Voir dans l'Inventaire|La liste des équipements de ce modèle, avec leurs filtres et leurs exports">${ico('list')}Voir dans l'Inventaire</button></div>`) : '');
 }
 Inputs['mat-q'] = el => { Mat.q = el.value; renderMatGrid(); };
-Actions['mat-cat'] = el => { Mat.cat = el.dataset.c; Views.mat.render(); };
+Actions['mat-cat'] = el => { Mat.vue = 'materiel'; Mat.cat = el.dataset.c; Views.mat.render(); };
+/* --- Bibliothèque --- */
+Actions['mat-biblio'] = () => { Mat.vue = 'biblio'; Views.mat.render(); };
+Actions['bib-cat'] = el => { const k = el.dataset.c; if (Mat.bibOuvertes.has(k)) Mat.bibOuvertes.delete(k); else Mat.bibOuvertes.add(k); renderMatGrid(); };
+Actions['bib-sel'] = el => { Mat.bibSel = el.dataset.id; renderMatGrid(); renderMatInfo(); if (isMobile()) $('.mat-side').scrollIntoView({ behavior: 'smooth' }); };
+Actions['bib-ajouter'] = el => { const c = fourni(el.dataset.id); if (!c || !ajouterAuMateriel([c.id]).length) return; Mat.bibSel = c.id; Mat.sel = c.id; toast(`${c.brand} ${c.model} ajouté à votre matériel`, 'ok', undoAction); };
+Actions['bib-tout'] = el => { const k = el.dataset.c, n = ajouterAuMateriel(bibliotheque().filter(c => c.category === k).map(c => c.id)).length; if (n) toast(`${plural(n, 'modèle')} ajouté${n > 1 ? 's' : ''} à votre matériel`, 'ok', undoAction); };
+Actions['bib-voir'] = el => { Mat.vue = 'materiel'; Mat.cat = ''; Mat.rang = ''; Mat.q = ''; const q = $('[data-inp=mat-q]'); if (q) q.value = ''; Mat.sel = el.dataset.id; Views.mat.render(); };
+Actions['bib-ranger'] = () => { const l = inutilises(); if (!l.length) return;
+  Modal.confirm('Ranger les modèles non utilisés', `${plural(l.length, 'modèle fourni')} de votre matériel ${l.length > 1 ? 'n\'ont' : 'n\'a'} ni stock, ni équipement, ni rangement, et ${l.length > 1 ? 'sont restés tels' : 'est resté tel'} que NetCarto ${l.length > 1 ? 'les' : 'le'} fournit.<br><span class="muted">${l.length > 1 ? 'Ils quittent' : 'Il quitte'} votre matériel et ${l.length > 1 ? 'restent disponibles' : 'reste disponible'} dans la bibliothèque. Rien d'autre ne change, et l'opération s'annule.</span>`,
+    () => { const n = rangerInutilises(); toast(`${plural(n, 'modèle')} rangé${n > 1 ? 's' : ''} dans la bibliothèque`, 'ok', undoAction); return true; }, 'Ranger'); };
 /* Feuille de stock : une ligne par modèle affiché. Chaque valeur passe par csvCell (un tableur ne doit pas l'exécuter comme une formule). */
 Actions['mat-csv'] = () => {
   const lignes = listeAffichee().map(c => { const s = stockOf(c.id), p = pieceDe(s);
@@ -154,7 +211,7 @@ Actions['mat-csv'] = () => {
   download(`netcarto-stock-${today()}.csv`, '\uFEFF' + ['categorie;marque;modele;reference;en_stock;installes;seuil;piece;repere;numeros_de_serie', ...lignes.map(l => l.map(csvCell).join(';'))].join('\r\n'), 'text/csv');
   toast(`${plural(lignes.length, 'modèle')} exporté(s) en CSV`);
 };
-Actions['mat-rang'] = el => { Mat.rang = Mat.rang === el.dataset.r ? '' : el.dataset.r; Views.mat.render(); };
+Actions['mat-rang'] = el => { Mat.vue = 'materiel'; Mat.rang = Mat.rang === el.dataset.r ? '' : el.dataset.r; Views.mat.render(); };
 Changes['stock-piece'] = el => ranger(el.dataset.id, { roomId: el.value || null });
 Changes['stock-repere'] = el => ranger(el.dataset.id, { location: el.value });
 /* La pièce de rangement n'est pas encore sur la carte : on la crée d'ici (type Stockage), et le stock y est rangé aussitôt */
@@ -169,7 +226,7 @@ Actions['stock-creer-piece'] = el => {
       ${etages.length < Store.db.floors.length ? '<p class="muted" style="margin:8px 0 0">Les étages entièrement occupés ne sont pas proposés.</p>' : ''}`,
     onOk(v) { setTimeout(() => creer(v.etage), 0); } });
 };
-Actions['mat-sel'] = el => { Mat.sel = el.dataset.id; renderMatGrid(); renderMatInfo(); if (isMobile()) $('.mat-side').scrollIntoView({ behavior: 'smooth' }); };
+Actions['mat-sel'] = el => { Mat.vue = 'materiel'; Mat.sel = el.dataset.id; renderMatGrid(); renderMatInfo(); if (isMobile()) $('.mat-side').scrollIntoView({ behavior: 'smooth' }); };
 Actions['stock-adj'] = el => stockMove(el.dataset.id, +el.dataset.d, 'ajustement manuel');
 Changes['stock-f'] = el => {
   // La valeur n'est pas arrondie : un seuil à virgule est refusé par le contrôle des données, avec un message (audit d'exploitation, M08)

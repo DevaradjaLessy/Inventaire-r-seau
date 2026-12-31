@@ -7,7 +7,7 @@ import { familleDapresNom } from './services/detection.js';
 import { trace } from './services/tracage.js';
 import { connect, disconnect } from './services/connexion.js';
 import { installFromStock, removeDevice } from './services/installation.js';
-import { showTab, toast, UI, Views } from './ui/socle.js';
+import { ongletDeLAdresse, showTab, toast, UI, Views } from './ui/socle.js';
 import { Carto, select, Views3D } from './ui/carto/carto.js';
 import { APP } from './config.js';
 import './utils.js';
@@ -73,8 +73,12 @@ catch (e) {
   document.querySelector('#boot-retry').addEventListener('click', () => location.reload());
   throw e;
 }
+// L'onglet demandé par l'adresse (« #materiel ») : après une actualisation, on revient où l'on était
+UI.tab = ongletDeLAdresse() || UI.tab;
 if (api && /^\/admin\/?$/.test(location.pathname)) UI.tab = 'admin';   // adresse de la page d'administration
 showTab(UI.tab);
+// Adresse saisie, favori ou retour arrière : l'onglet suit. Une adresse inconnue mène à la Cartographie.
+window.addEventListener('hashchange', () => { const voulu = ongletDeLAdresse() || 'carto'; if (voulu !== UI.tab && UI.tab !== 'admin') showTab(voulu); else if (UI.tab !== 'admin' && !ongletDeLAdresse() && location.hash) showTab('carto'); });
 document.querySelector('#version').textContent = 'v' + APP.version;
 if (!api) prevenirBaseRefusee();   // démonstration : la base enregistrée dans le navigateur n'a pas passé le contrôle
 // Administrateur : l'état de sécurité du serveur alimente les alertes, puis se rafraîchit toutes les cinq minutes

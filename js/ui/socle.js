@@ -65,11 +65,17 @@ function renderShell() {
     ${Store.mode === 'serveur' ? '' : `<button class="btn icon" data-act="copies" data-tip="Copies de secours|États précédents de la base, gardés dans ce navigateur">${ico('history')}</button>`}
     ${remplacementPermis() ? `<button class="btn icon" data-act="reset" data-tip="Réinitialiser|Recharger la démonstration ou repartir d'une base vide">${ico('reset')}</button>` : ''}`;
 }
+/* L'onglet courant s'écrit dans l'adresse (« #materiel ») : actualiser la page y ramène, et l'adresse se met en favori.
+   La Cartographie, onglet d'arrivée, n'ajoute rien. L'administration a sa propre adresse (/admin, en mode serveur). */
+const ANCRES = { inv: 'inventaire', mat: 'materiel', dash: 'tableau' };
+const ongletDeLAdresse = () => { const a = location.hash.slice(1); return Object.keys(ANCRES).find(k => ANCRES[k] === a) || null; };
 function showTab(id) {
   if (TABS.find(t => t.id === id)?.admin && !estAdmin()) { if (Store.mode === 'serveur') toast('La page d\'administration est réservée aux administrateurs.', 'err'); id = 'carto'; }
   UI.tab = id;
   // En mode serveur, l'adresse suit : /admin pour l'administration, / pour le reste
-  if (Store.mode === 'serveur') { const chemin = id === 'admin' ? '/admin' : '/'; if (location.pathname !== chemin) history.replaceState(null, '', chemin); }
+  // replaceState : l'adresse suit sans remplir l'historique du navigateur
+  const chemin = Store.mode === 'serveur' ? (id === 'admin' ? '/admin' : '/') : location.pathname + location.search, ancre = ANCRES[id] ? '#' + ANCRES[id] : '';
+  if ((Store.mode === 'serveur' ? location.pathname : location.pathname + location.search) !== chemin || location.hash !== ancre) history.replaceState(null, '', chemin + ancre);
   for (const t of TABS) $('#tab-' + t.id).classList.toggle('on', t.id === id);
   renderShell();
   renderActive();
@@ -218,4 +224,4 @@ $('#file-import').addEventListener('change', async e => {
     }, 'Importer');
   } catch (err) { toast(`Import impossible : ${err.message}`, 'err'); }
 });
-export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, tactile, levelColor, Modal, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip, lectureSeule };
+export { Actions, Changes, estAdmin, remplacementPermis, Inputs, isMobile, tactile, levelColor, Modal, ongletDeLAdresse, renderActive, renderShell, run, showTab, stDev, stPort, TABS, Tip, toast, UI, undoAction, Views, vlanChip, lectureSeule };

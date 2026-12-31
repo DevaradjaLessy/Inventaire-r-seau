@@ -24,15 +24,15 @@ test('une base neuve reçoit le schéma et le modèle de départ, sans aucun sit
   const depot = ouvrirBase({ fichier, depart: await depart() });
   const b = depot.lireBase();
   assert.deepStrictEqual([b.meta.app, b.meta.demo, b.sites.length, b.devices.length], ['NetCarto', false, 0, 0]);
-  assert.strictEqual(b.catalog.length, 38); assert.strictEqual(b.vlans.length, 8);
+  assert.strictEqual(b.catalog.length, 0, 'aucun modèle d\'office : ils se prennent dans la bibliothèque'); assert.strictEqual(b.vlans.length, 8);
   // Les VLAN usuels sont proposés par leur numéro et leur nom, sans sous-réseau : ceux de l'entreprise ne sont pas ceux de la démonstration
   assert.ok(b.vlans.every(v => v.subnet === '' && v.name && v.color), JSON.stringify(b.vlans.map(v => v.subnet)));
-  assert.ok(b.stock.length === 38 && b.stock.every(s => s.available === 0));
+  assert.deepStrictEqual(b.stock, []);
   assert.strictEqual(depot.versionSchema(), 10);
   depot.fermer();
   // Réouverture : rien n'est recréé ni perdu, les migrations ne sont pas rejouées
   const d2 = ouvrirBase({ fichier, depart: await depart() });
-  assert.strictEqual(d2.lireBase().catalog.length, 38); assert.strictEqual(d2.versionSchema(), 10);
+  assert.strictEqual(d2.lireBase().vlans.length, 8); assert.strictEqual(d2.versionSchema(), 10);
   d2.fermer();
 });
 

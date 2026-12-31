@@ -164,6 +164,7 @@ a.btn{text-decoration:none}
 .adm-corps>h2{font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:14px}
 .adm-corps #audit-list,.adm-corps #sv-list{max-height:none}
 /* Compte en lecture seule : les boutons d'action ne sont pas proposés */
+.role-lecture :is([data-act=bib-ajouter],[data-act=bib-tout],[data-act=bib-ranger]){display:none!important}
 .role-lecture :is([data-act=dev-edit],[data-act=dev-move],[data-act=dev-replace],[data-act=dev-remove],[data-act=dev-restock],[data-act=dev-rebut],[data-act=ex-ajouter],[data-act=ex-modifier],[data-act=ex-retirer],[data-act=inv-ajouter],[data-act=stock-creer-piece],[data-act=model-grp-add],[data-act=rack-edit],[data-act=rack-del],[data-act=connect],[data-act=disconnect],[data-act=port-couper],[data-act=port-retablir],[data-act=outlet-del],[data-act=install],[data-act=palette],[data-act=plan-edit],[data-act=plan-draw],[data-act=plan-img],[data-act=csv-import],[data-act=etage-import],[data-act=piece-modele],[data-act=import],[data-act=reset],[data-act=undo],[data-act=st-add],[data-act=st-edit],[data-act=st-del],[data-act=hist-retour],[data-act=stock-adj],[data-act=model-del],[data-act=stock-out],[data-act=interv-new],[data-act=interv-edit],[data-act=interv-etat],[data-act=interv-del],[data-act=model-new],[data-act=model-edit]){display:none!important}
 .cp-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .sv-row{display:grid;grid-template-columns:130px minmax(0,1fr) 80px auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
@@ -547,6 +548,19 @@ table.it td.c-acts{padding:3px 8px 3px 0;overflow:visible}
 .mat-groupe{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:6px 2px 0;color:var(--txt2);font-size:12.5px}
 .mat-groupe b{color:var(--txt);font-size:13px}
 .mat-groupe .ico{width:15px;height:15px}
+/* Bibliothèque de modèles : une ligne par catégorie, à déplier ; ses modèles dessous */
+.bib-intro{grid-column:1/-1;color:var(--txt2);font-size:12.5px;line-height:1.4}
+.bib-cat{grid-column:1/-1;display:flex;align-items:center;gap:9px;padding:9px 12px;background:var(--panel);border:1px solid var(--line);border-radius:11px;cursor:pointer;min-height:44px}
+.bib-cat.ouvert{background:var(--panel2)}
+.bib-cat b{font-size:13.5px}
+.bib-cat small{color:var(--txt2);font-size:12px}
+.bib-cat .ico{width:16px;height:16px;flex:none}
+.bib-cat .bib-ico{display:flex}
+.mcard.bib .chip.pris{color:var(--accent);border-color:var(--accent);display:inline-flex;align-items:center;gap:4px}
+.mcard.bib .chip.pris .ico{width:13px;height:13px}
+.mat-vide{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:36px 16px}
+.mat-vide b{font-size:15px;color:var(--txt)}
+.mat-vide span{max-width:520px;color:var(--txt2)}
 .rangement-choix{display:flex;gap:6px;min-width:0}
 .rangement-choix select{flex:1;min-width:0}
 .d-sec .repere{font-size:11.5px;font-weight:600;color:var(--txt2);padding:8px 7px 2px}

@@ -271,7 +271,8 @@ test('Inventaire : ajouter un équipement — dans une pièce de la carte, dans 
 
 test('Base sans étage : on peut tout de même ajouter un équipement, sans emplacement, et l\'écran dit comment créer le lieu', async page => {
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]');
-  await page.evaluate(() => NetCarto.Store.commit('edit', 'Stock d\'essai', db => { db.stock.find(s => s.catalogId === 'cat-c9200l-24p-4g').available = 2; }));
+  // Une base neuve n'a aucun modèle : celui de l'essai est pris dans la bibliothèque, avec deux unités en stock
+  await page.evaluate(async () => { const b = await import('/js/services/bibliotheque.js'); b.ajouterAuMateriel(['cat-c9200l-24p-4g']); NetCarto.Store.commit('edit', 'Stock d\'essai', db => { db.stock.find(s => s.catalogId === 'cat-c9200l-24p-4g').available = 2; }); });
   await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]');
   await page.selectOption('#inst-body select[name=modele]', 'cat-c9200l-24p-4g');
   assert.strictEqual(await page.inputValue('#inst-body select[name=ou]'), 'aucun', 'sans étage sur la carte, le seul choix est « sans emplacement »');
@@ -579,8 +580,8 @@ test('Catalogue : les catégories Imprimantes et Autres — un modèle s\'y cré
   const erreurs = []; page.on('pageerror', e => erreurs.push(e.message));
   await page.click('[data-tab=mat]');
   const categories = await page.locator('#mat-cats [data-act=mat-cat]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
-  assert.ok(categories.includes('Imprimantes 0') && categories.includes('Autres 0'), categories.join(' | '));
-  assert.ok(categories.indexOf('Imprimantes 0') < categories.indexOf('Autres 0') && categories.indexOf('Autres 0') < categories.findIndex(t => /^Consommables/.test(t)), 'avant les consommables');
+  // Les catégories suivent mon matériel : sans modèle chez soi, Imprimantes et Autres ne s'affichent pas
+  assert.ok(!categories.some(c => /^(Imprimantes|Autres) /.test(c)), categories.join(' | '));
   // Une imprimante multifonction : la catégorie propose ses gabarits, et le port réseau est gardé
   const creer = async (categorie, gabarit, marque, modele) => {
     await page.click('[data-act=model-new]'); await page.waitForSelector('#model-groups');
@@ -600,7 +601,10 @@ test('Catalogue : les catégories Imprimantes et Autres — un modèle s\'y cré
   assert.deepStrictEqual([bureau.gabarit, bureau.montage, bureau.ports], ['deskprinter', 'desk', [1]]);
   const autre = await creer('other', '', 'Fictibox', 'Passerelle K1');
   assert.deepStrictEqual([autre.categorie, autre.gabarit, autre.montage, autre.ports], ['other', 'box', 'desk', [1]]);
-  assert.ok((await page.locator('#mat-cats [data-act=mat-cat]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()))).includes('Imprimantes 2'));
+  // Elles apparaissent avec leur premier modèle, à leur place : avant les consommables
+  const apres = await page.locator('#mat-cats [data-act=mat-cat]').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  assert.ok(apres.includes('Imprimantes 2') && apres.includes('Autres 1'), apres.join(' | '));
+  assert.ok(apres.indexOf('Imprimantes 2') < apres.indexOf('Autres 1') && apres.indexOf('Autres 1') < apres.findIndex(c => /^Consommables/.test(c)), 'avant les consommables');
   // Aperçu 3D de chaque modèle : l'objet est construit, sans erreur
   for (const m of [mfp, bureau, autre]) {
     await page.click(`.mcard[data-id=${m.id}]`); await page.waitForTimeout(300);
@@ -893,9 +897,116 @@ test('Tableau de bord et alertes cliquables', async page => {
   await page.click('.al'); await page.waitForTimeout(200);
   assert.strictEqual(await page.$eval('.tab.on', e => e.id), 'tab-carto');
 });
+test('Actualiser la page : on reste sur l\'onglet où l\'on était ; l\'adresse le dit, et se met en favori', async page => {
+  // Demande du 31 décembre : « quand j'actualise sur la page matériel il repasse sur la page cartographie… il peut pas rester sur le menu en question ? »
+  const onglet = () => page.$eval('.tab.on', e => e.id), ancre = () => page.evaluate(() => location.hash);
+  assert.deepStrictEqual([await onglet(), await ancre()], ['tab-carto', '']);
+  for (const [bouton, id, attendu] of [['mat', 'tab-mat', '#materiel'], ['inv', 'tab-inv', '#inventaire'], ['dash', 'tab-dash', '#tableau']]) {
+    await page.click(`[data-tab=${bouton}]`);
+    assert.deepStrictEqual([await onglet(), await ancre()], [id, attendu]);
+    await page.reload(); await page.waitForFunction(() => window.NetCarto?.Store.db);
+    assert.deepStrictEqual([await onglet(), await ancre()], [id, attendu], `après actualisation, on est toujours sur ${attendu}`);
+    assert.ok(await page.locator(`[data-tab=${bouton}]`).evaluate(e => e.classList.contains('on')), 'le bouton de l\'onglet est allumé');
+  }
+  // La Cartographie n'ajoute rien à l'adresse ; y revenir l'efface
+  await page.click('[data-tab=carto]'); assert.deepStrictEqual([await onglet(), await ancre()], ['tab-carto', '']);
+  // Une adresse saisie ou mise en favori mène à l'onglet ; une adresse inconnue mène à la Cartographie, sans erreur
+  await page.evaluate(() => { location.hash = '#materiel'; }); await page.waitForTimeout(150); assert.strictEqual(await onglet(), 'tab-mat');
+  await page.evaluate(() => { location.hash = '#nimporte-quoi<img>'; }); await page.waitForTimeout(150); assert.strictEqual(await onglet(), 'tab-carto');
+  // L'historique du navigateur n'est pas rempli par les changements d'onglet : « Précédent » ne fait pas défiler les onglets
+  const avant = await page.evaluate(() => history.length);
+  for (const b of ['inv', 'mat', 'dash', 'carto']) await page.click(`[data-tab=${b}]`);
+  assert.strictEqual(await page.evaluate(() => history.length), avant);
+});
+
+test('Bibliothèque de modèles : une base vide n\'a aucun modèle ; on prend ce qu\'on veut dans la bibliothèque, par catégorie ; les catégories suivent mon matériel ; un modèle retiré y retourne', async page => {
+  /* Demande du 31 décembre : « même en base vide tout ça apparaît… pourquoi ne pas regrouper tout dans un genre de shop, dispo dans l'app…
+     les catégories s'ajoutent automatiquement par rapport à la catégorie des équipements ». Validé : « appliquons cela ». */
+  const etat = () => page.evaluate(() => { const d = NetCarto.Store.db; return { modeles: d.catalog.map(c => c.id).sort(), stock: d.stock.map(s => `${s.catalogId}=${s.available}`).sort() }; });
+  const gauche = () => page.locator('#mat-cats .li').evaluateAll(l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  const fournis = await page.evaluate(async () => { const b = await import('/js/services/bibliotheque.js'); return { n: b.bibliotheque().length, categories: b.parCategorie().map(([k, l]) => [k, l.length]) }; });
+  assert.ok(fournis.n >= 38);
+  await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]');
+  await page.click('[data-tab=mat]');
+  // 1. Mon matériel est vide : aucun modèle, aucune catégorie, et une invitation à ouvrir la bibliothèque
+  assert.deepStrictEqual(await etat(), { modeles: [], stock: [] });
+  assert.deepStrictEqual(await gauche(), ['Tout mon matériel 0', `Modèles fournis ${fournis.n}`]);
+  assert.match(await page.locator('#mat-grid .mat-vide').innerText(), /Votre matériel est vide/);
+  // 2. La bibliothèque : une ligne par catégorie, repliée, avec son nombre de modèles
+  await page.click('#mat-grid [data-act=mat-biblio]');
+  assert.deepStrictEqual(await page.locator('#mat-grid .bib-cat').evaluateAll(l => l.map(e => [e.dataset.c, +/(\d+) modèle/.exec(e.innerText)[1]])), fournis.categories);
+  assert.strictEqual(await page.locator('#mat-grid .mcard').count(), 0, 'tant qu\'aucune catégorie n\'est ouverte, aucun modèle n\'est déroulé');
+  assert.match(await page.locator('#mat-count').innerText(), new RegExp(`^${fournis.n} modèles dans la bibliothèque$`));
+  // 3. Une catégorie s'ouvre : ses modèles, chacun avec « Ajouter »
+  await page.click('.bib-cat[data-c=switch]');
+  assert.strictEqual(await page.locator('#mat-grid .mcard').count(), fournis.categories.find(c => c[0] === 'switch')[1]);
+  await page.click('.mcard[data-id=cat-ex4000-48p]');
+  assert.match(await page.locator('#mat-info').innerText(), /EX4000-48P[\s\S]*Ajouter à mon matériel[\s\S]*Fiche technique/i);
+  // 4. Ajouter : le modèle entre dans mon matériel avec un stock à zéro, et sa catégorie apparaît
+  await page.click('.mcard[data-id=cat-ex4000-48p] [data-act=bib-ajouter]'); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await etat(), { modeles: ['cat-ex4000-48p'], stock: ['cat-ex4000-48p=0'] });
+  assert.deepStrictEqual(await gauche(), ['Tout mon matériel 1', 'Switchs 1', `Modèles fournis ${fournis.n - 1}`]);
+  assert.match(await page.locator('.mcard[data-id=cat-ex4000-48p]').innerText(), /Dans mon matériel/);
+  assert.strictEqual(await page.locator('.mcard[data-id=cat-ex4000-48p] [data-act=bib-ajouter]').count(), 0);
+  assert.match(await page.evaluate(() => NetCarto.Store.db.history[0].text), /Modèle pris dans la bibliothèque : Juniper EX4000-48P/);
+  // L'annulation le rend à la bibliothèque, et la catégorie disparaît
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await etat(), { modeles: [], stock: [] }); assert.deepStrictEqual(await gauche(), ['Tout mon matériel 0', `Modèles fournis ${fournis.n}`]);
+  // 5. Toute une catégorie d'un coup
+  await page.click('.bib-cat[data-c=ap]'); await page.click('.bib-cat[data-c=ap] [data-act=bib-tout]'); await page.waitForTimeout(200);
+  const bornes = fournis.categories.find(c => c[0] === 'ap')[1];
+  assert.strictEqual((await etat()).modeles.length, bornes); assert.deepStrictEqual(await gauche(), [`Tout mon matériel ${bornes}`, `Bornes Wi-Fi ${bornes}`, `Modèles fournis ${fournis.n - bornes}`]);
+  // 6. La recherche parcourt la bibliothèque, et déplie ce qu'elle trouve
+  await page.fill('[data-inp=mat-q]', '42U'); await page.waitForTimeout(150);
+  assert.deepStrictEqual(await page.locator('#mat-grid .mcard').evaluateAll(l => l.map(e => e.dataset.id)), ['cat-rack42']);
+  await page.fill('[data-inp=mat-q]', ''); await page.waitForTimeout(150);
+  // 7. Mon matériel : mes modèles, avec leur stock ; un modèle supprimé retourne dans la bibliothèque
+  await page.click('#mat-cats [data-act=mat-cat][data-c=ap]');
+  assert.strictEqual(await page.locator('#mat-grid .mcard').count(), bornes);
+  await page.click('.mcard[data-id=cat-u6-pro]'); await page.click('#mat-info [data-act=model-del]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(200);
+  assert.ok(!(await etat()).modeles.includes('cat-u6-pro'));
+  await page.click('#mat-cats [data-act=mat-biblio]');
+  assert.strictEqual(await page.locator('.mcard[data-id=cat-u6-pro] [data-act=bib-ajouter]').count(), 1, 'le modèle supprimé se reprend dans la bibliothèque');
+  // 8. Depuis l'Inventaire : un équipement d'un modèle qui n'est que dans la bibliothèque — le modèle entre dans mon matériel avec lui
+  await page.click('[data-tab=inv]'); await page.click('[data-act=inv-ajouter]'); await page.waitForSelector('#inst-body select[name=modele]');
+  const groupes = await page.locator('#inst-body select[name=modele] optgroup').evaluateAll(l => l.map(g => g.label));
+  assert.strictEqual(groupes[0], 'Bornes Wi-Fi', 'mon matériel d\'abord'); assert.ok(groupes.includes('Bibliothèque — Switchs') && groupes.includes('Bibliothèque — Bornes Wi-Fi'));
+  await page.selectOption('#inst-body select[name=modele]', 'cat-c9200l-24p-4g');
+  assert.match(await page.locator('#inst-body').innerText(), /vient de la bibliothèque : il sera ajouté à votre matériel/);
+  await page.fill('#inst-body [name=name]', 'SW-BIB-01'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(300);
+  const pose = await page.evaluate(() => { const d = NetCarto.Store.db, x = d.devices.find(v => v.hostname === 'SW-BIB-01'); return { modele: x?.catalogId, ports: d.ports.filter(p => p.deviceId === x?.id).length, auMateriel: d.catalog.some(c => c.id === 'cat-c9200l-24p-4g'), stock: d.stock.find(s => s.catalogId === 'cat-c9200l-24p-4g')?.available }; });
+  assert.deepStrictEqual(pose, { modele: 'cat-c9200l-24p-4g', ports: 28, auMateriel: true, stock: 0 });
+  // Une seule annulation retire l'équipement et le modèle : c'était une seule opération
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(200);
+  assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db; return [d.devices.length, d.catalog.some(c => c.id === 'cat-c9200l-24p-4g')]; }), [0, false]);
+  // 9. Un compte en lecture seule voit la bibliothèque, sans pouvoir rien y prendre
+  await page.click('[data-tab=mat]'); await page.click('#mat-cats [data-act=mat-biblio]'); await page.click('.bib-cat[data-c=switch]');
+  await page.evaluate(() => document.body.classList.add('role-lecture'));
+  assert.strictEqual(await page.locator('[data-act=bib-ajouter]:visible, [data-act=bib-tout]:visible, [data-act=bib-ranger]:visible').count(), 0);
+  await page.evaluate(() => document.body.classList.remove('role-lecture'));
+  // 10. Une base d'avant la bibliothèque : tous les modèles fournis y sont, à zéro. Un seul sert. Les autres se rangent d'un geste, annulable.
+  await page.evaluate(async () => {
+    const st = await import('/js/services/structure.js'), b = await import('/js/services/bibliotheque.js'), d = st.emptyBase();
+    d.catalog = JSON.parse(JSON.stringify(b.bibliotheque())); d.stock = d.catalog.map(c => ({ catalogId: c.id, available: c.id === 'cat-mr46' ? 3 : 0, threshold: 0, location: '', roomId: null }));
+    d.catalog.find(c => c.id === 'cat-rack42').description = 'Baie de notre local, modifiée par nous';   // un modèle retouché n'est pas « tel que fourni » : il reste
+    NetCarto.Store.replace(d, 'Base d\'avant la bibliothèque');
+  });
+  await page.click('[data-tab=mat]');
+  assert.ok((await gauche()).includes(`Ranger ${fournis.n - 2} non utilisés`), (await gauche()).join(' | '));
+  await page.click('#mat-cats [data-act=bib-ranger]'); assert.match(await page.locator('.modal').innerText(), /restent disponibles dans la bibliothèque/); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(250);
+  assert.deepStrictEqual((await etat()).modeles, ['cat-mr46', 'cat-rack42']);
+  assert.deepStrictEqual(await gauche(), ['Tout mon matériel 2', 'Bornes Wi-Fi 1', 'Baies 1', 'Non rangé 1', `Modèles fournis ${fournis.n - 2}`]);   // « Non rangé » : les trois bornes en stock n'ont pas de pièce
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(250); assert.strictEqual((await etat()).modeles.length, fournis.n);
+  // 11. La démonstration garde tous ses modèles, et ne propose pas de les ranger
+  await page.click('[data-act=reset]'); await page.click('[data-act=modal-ok]'); await page.waitForTimeout(300);
+  await page.click('[data-tab=mat]');
+  assert.strictEqual((await etat()).modeles.length, fournis.n); assert.ok(!(await gauche()).some(l => /^Ranger/.test(l)));
+  assert.ok((await gauche()).includes('Modèles fournis 0'), 'en démonstration, tout est déjà pris');
+});
+
 test('Base vide : site, bâtiment, étage, pièces (formulaire et tracé), baie, VLAN', async page => {
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]');
-  assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db; return [d.sites.length, d.devices.length, d.catalog.length, d.meta.demo, d.stock.every(s => s.available === 0)]; }), [0, 0, 38, false, true]);
+  assert.deepStrictEqual(await page.evaluate(() => { const d = NetCarto.Store.db; return [d.sites.length, d.devices.length, d.catalog.length, d.stock.length, d.meta.demo]; }), [0, 0, 0, 0, false]);   // aucun modèle d'office : ils se prennent dans la bibliothèque
   assert.ok(await page.isVisible('.empty-state')); assert.ok(await page.isHidden('.demo-tag'));
   // Les VLAN usuels sont proposés sans sous-réseau : ceux de la démonstration ne sont pas ceux de l'entreprise
   assert.deepStrictEqual(await page.evaluate(() => { const v = NetCarto.Store.db.vlans; return [v.length, v.every(x => x.subnet === '' && x.name)]; }), [8, true]);
@@ -917,7 +1028,9 @@ test('Base vide : site, bâtiment, étage, pièces (formulaire et tracé), baie,
   await page.waitForSelector('.modal'); await page.fill('.modal [name=name]', 'Open space'); await page.click('[data-act=modal-ok]');
   assert.deepStrictEqual(await page.evaluate(() => { const r = NetCarto.Store.db.rooms.at(-1); return [r.name, r.x, r.y, r.w, r.h]; }), ['Open space', 10, 8, 8, 6]);
   // Une baie puis un switch s'installent dans la nouvelle structure
-  const r = await page.evaluate(() => { const S = NetCarto.Store, d = S.db; S.commit('stock', '', db => { for (const s of db.stock) s.available = 2; });
+  const r = await page.evaluate(async () => { const S = NetCarto.Store, d = S.db;
+    (await import('/js/services/bibliotheque.js')).ajouterAuMateriel(['cat-rack42', 'cat-c9200l-24p-4g']);   // une base neuve n'a aucun modèle : ils se prennent dans la bibliothèque
+    S.commit('stock', '', db => { for (const s of db.stock) s.available = 2; });
     const room = d.rooms[0], rk = NetCarto.installFromStock('cat-rack42', { roomId: room.id, x: 2, y: 2 }), sw = NetCarto.installFromStock('cat-c9200l-24p-4g', { rackId: rk, u: 40 });
     return [S.idx.id.get(rk).name, S.idx.id.get(sw).hostname]; });
   assert.deepStrictEqual(r, ['BAIE-P0-01', 'SW-P0-01']);
@@ -1292,7 +1405,7 @@ test('Déplacer un équipement câblé : le brassage est signalé, et peut être
 
 /* ---------- Audit par profils : technicien ---------- */
 test('Stock vide : la palette et une U libre proposent l\'entrée en stock, sans quitter la baie', async page => {
-  await page.evaluate(() => NetCarto.Store.commit('stock', 'Stock remis à zéro', db => { for (const s of db.stock) s.available = 0; }));
+  await page.evaluate(() => NetCarto.Store.commit('stock', 'Stock remis à zéro', db => { for (const s of db.stock) s.available = 0; db.units = []; }));   // sans stock, aucun exemplaire identifié
   await choisir(page, 'BAIE-A1-01'); await pret3D(page);
   await page.click('#r3d-tools [data-act=palette]');
   assert.match(await page.locator('#palette-host-r .palette').innerText(), /Rien en stock/);
@@ -1708,6 +1821,8 @@ test('Sécurité : aucun texte saisi n\'est interprété comme du code, où qu\'
     for (const x of d.rooms) T(x, ['name']);
     for (const x of d.racks) T(x, ['name', 'serial']);
     for (const x of d.devices) T(x, ['hostname', 'serial', 'ip', 'mac', 'firmware', 'notes']);
+    // Une adresse vide devient la charge seule : rendue unique par le rang, puisque deux équipements ne partagent ni adresse IP ni adresse MAC
+    d.devices.forEach((x, i) => { for (const k of ['ip', 'mac']) if (x[k] === charge) x[k] = charge + i; });
     for (const x of d.ports) T(x, ['name', 'mac', 'connected', 'description']);
     for (const x of d.outlets) T(x, ['label']);
     for (const x of d.cables) T(x, ['label']);
@@ -2424,7 +2539,7 @@ test('Premier lancement (serveur) : un technicien peut créer le site, mais ne s
 test('Serveur : base vide, puis création d\'un site, enregistrés sur le serveur', async page => {
   await page.click('[data-act=reset]'); await page.check('input[value=vide]'); await page.click('[data-act=modal-ok]'); await synchro(page);
   let b = (await api(page, '/base')).json;
-  assert.deepStrictEqual([b.sites.length, b.devices.length, b.catalog.length, b.meta.demo], [0, 0, 38, false]);
+  assert.deepStrictEqual([b.sites.length, b.devices.length, b.catalog.length, b.meta.demo], [0, 0, 0, false]);
   await page.click('.empty-state [data-kind=site]'); await page.waitForSelector('.modal'); await page.fill('.modal [name=name]', 'Siège'); await page.click('[data-act=modal-ok]'); await synchro(page);
   b = (await api(page, '/base')).json;
   assert.deepStrictEqual(b.sites.map(s => s.name), ['Siège']);
