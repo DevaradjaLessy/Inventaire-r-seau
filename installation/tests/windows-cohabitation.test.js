@@ -1,7 +1,8 @@
 /* NetCarto sur un serveur Windows qui héberge déjà autre chose : un IIS et ses sites.
    L'essai prend une « empreinte » du serveur (IIS, ports, services, tâches, pare-feu, registre, certificats, variables, dossiers),
    installe NetCarto, puis vérifie que l'empreinte n'a changé que de ce que NetCarto annonce ; après désinstallation, elle est revenue
-   à ce qu'elle était. Il essaie aussi les conflits : un port déjà pris par IIS, un port réservé par Windows, un nom déjà utilisé.
+   à ce qu'elle était. Il essaie aussi les conflits : un port déjà pris par IIS, un port lié à un site arrêté, un port réservé par Windows,
+   un nom déjà utilisé, un dossier de données posé d'avance par un autre compte.
 
    Il modifie la machine (il y installe IIS) : il ne tourne que sur une machine jetable, celles de GitHub.
      NETCARTO_TEST_COHABITATION=oui   sous Windows, en administrateur
@@ -134,7 +135,7 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
        (Une exclusion ajoutée à la main par « netsh … add excludedportrange » ne bloque pas un programme qui demande ce port : essayé.) */
     const reserver = quoi => commande(`
       Add-Type -Namespace Essai -Name Ports -MemberDefinition '[DllImport("iphlpapi.dll")] public static extern uint CreatePersistentTcpPortReservation(ushort debut, ushort nombre, out ulong jeton); [DllImport("iphlpapi.dll")] public static extern uint DeletePersistentTcpPortReservation(ushort debut, ushort nombre);'
-      $port = [uint16][System.Net.IPAddress]::HostToNetworkOrder([int16]19443)
+      $port = [uint16]${((19443 & 0xff) << 8) | (19443 >> 8)}   # 19443, octets dans l'ordre du réseau
       $jeton = [uint64]0
       $r = ${quoi === 'poser' ? '[Essai.Ports]::CreatePersistentTcpPortReservation($port, 1, [ref]$jeton)' : '[Essai.Ports]::DeletePersistentTcpPortReservation($port, 1)'}
       if ($r -ne 0) { throw "réservation du port : code $r" }`);
@@ -145,6 +146,38 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
       assert.match(r.sortie, /port 19443 ne peut pas être ouvert/); assert.match(r.sortie, /réservé par Windows/); assert.match(r.sortie, /Rien n'a été modifié/);
       assert.deepStrictEqual(ecart(avant, empreinte()), {});
     } finally { reserver('lever'); if (fs.existsSync(PROGRAMME)) desinstaller('-Tout'); }
+  });
+
+  await t.test('un site d\'IIS ARRÊTÉ est lié au port : plus rien n\'écoute, et pourtant l\'installation refuse de lui prendre son port', async () => {
+    commande(`Import-Module WebAdministration; Stop-Website -Name 'site-autre'`);
+    try {
+      await pause(2000);
+      const avant = empreinte();
+      assert.ok(!avant.ecoutes.some(l => l.startsWith(`${SITES.surLePortDeNetCarto} | `)), `plus aucune écoute sur ${SITES.surLePortDeNetCarto}`);
+      const r = installer(); assert.strictEqual(r.code, 1, r.sortie);
+      assert.match(r.sortie, /port 8443 est retenu/); assert.match(r.sortie, /site d'IIS est lié au port 8443/); assert.match(r.sortie, /Rien n'a été modifié/);
+      assert.deepStrictEqual(ecart(avant, empreinte()), {});
+    } finally { commande(`Import-Module WebAdministration; Start-Website -Name 'site-autre'`); if (fs.existsSync(PROGRAMME)) desinstaller('-Tout'); }
+    await pause(2000);
+    assert.deepStrictEqual(await sitesIIS(), ATTENDU_IIS, 'le site redémarre : son port est resté le sien');
+  });
+
+  await t.test('un dossier de données posé d\'avance par un autre compte, avec une base dedans : jamais adopté', async () => {
+    // Tout compte du serveur peut créer un dossier dans ProgramData. S'il y posait sa propre base, il aurait son compte administrateur dans NetCarto.
+    fs.mkdirSync(path.join(DONNEES, 'donnees'), { recursive: true });
+    fs.writeFileSync(path.join(DONNEES, '.donnees-netcarto'), 'imitation du témoin'); fs.writeFileSync(path.join(DONNEES, 'donnees', 'netcarto.sqlite'), 'base posée par un autre');
+    commande(`icacls.exe '${DONNEES}' /setowner '*S-1-5-32-545' | Out-Null`);        // propriétaire : le groupe des utilisateurs ordinaires
+    try {
+      const r = installer('-Port', String(PORT)); assert.strictEqual(r.code, 1, r.sortie);
+      assert.match(r.sortie, /appartient à un compte qui n'est ni le système ni un administrateur/); assert.match(r.sortie, /Rien n'a été modifié/);
+      assert.strictEqual(fs.readFileSync(path.join(DONNEES, 'donnees', 'netcarto.sqlite'), 'utf8'), 'base posée par un autre');
+      assert.ok(!fs.existsSync(PROGRAMME));
+      // Le même dossier, cette fois à un administrateur mais sans le témoin de NetCarto et avec des fichiers : refusé aussi
+      commande(`icacls.exe '${DONNEES}' /setowner '*S-1-5-32-544' | Out-Null`); fs.rmSync(path.join(DONNEES, '.donnees-netcarto'));
+      const r2 = installer('-Port', String(PORT)); assert.strictEqual(r2.code, 1, r2.sortie); assert.match(r2.sortie, /n'a pas été créé par NetCarto/);
+      assert.ok(!fs.existsSync(PROGRAMME));
+    } finally { fs.rmSync(DONNEES, { recursive: true, force: true }); }
+    assert.deepStrictEqual(ecart(depart, empreinte()), {});
   });
 
   await t.test('une tâche planifiée, une règle de pare-feu ou une fiche de programme « NetCarto » qui ne sont pas les siennes : jamais écrasées', async () => {
@@ -196,15 +229,16 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
 
   await t.test('droits : le service lit ses réglages et ses secrets sans pouvoir les modifier ; il n\'écrit que dans ses données et son journal', async () => {
     // Droits du compte du service (S-1-5-19) sur chaque objet, lus par Windows. « Modify » contient l'écriture ; « ReadAndExecute » non.
-    const droits = cible => commande(`((Get-Acl -LiteralPath '${cible}').Access | Where-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-19' } | ForEach-Object { $_.AccessControlType.ToString() + ':' + $_.FileSystemRights.ToString() }) -join ';'`);
+    const droits = cible => commande(`((Get-Acl -LiteralPath '${cible}').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-19' } | ForEach-Object { $_.AccessControlType.ToString() + ':' + $_.FileSystemRights.ToString() }) -join ';'`);
     for (const f of ['netcarto.toml', 'netcarto.env', '.donnees-netcarto']) {
       const d = droits(path.join(DONNEES, f)); assert.match(d, /Allow:.*Read/, `${f} : ${d}`); assert.doesNotMatch(d, /Modify|Write|FullControl|Delete/, `${f} ne doit pas être modifiable par le service : ${d}`);
     }
     assert.doesNotMatch(droits(DONNEES), /Modify|Write|FullControl|Delete/, 'le service ne crée rien à la racine du dossier');
     for (const d of ['donnees', 'journal']) assert.match(droits(path.join(DONNEES, d)), /Allow:.*Modify/, `${d} : le service y écrit`);
     // Personne d'autre que le système, les administrateurs et le service
-    const qui = commande(`((Get-Acl -LiteralPath '${DONNEES}').Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique) -join ','`);
+    const qui = commande(`((Get-Acl -LiteralPath '${DONNEES}').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique) -join ','`);
     assert.strictEqual(qui, 'S-1-5-18,S-1-5-19,S-1-5-32-544');
+    assert.strictEqual(commande(`(Get-Acl -LiteralPath '${DONNEES}').GetOwner([Security.Principal.SecurityIdentifier]).Value`), 'S-1-5-32-544', 'le dossier appartient au groupe d\'administration');
     // Le programme : le service ne peut pas le modifier
     assert.strictEqual(droits(PROGRAMME), '', 'aucun droit propre au service sur le dossier du programme : il le lit comme tout utilisateur');
     // Le serveur tourne toujours avec ces droits : il a écrit sa base et son journal, et il répond
@@ -248,6 +282,11 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
     assert.strictEqual(commande(`(${REGLE} | Get-NetFirewallPortFilter).LocalPort`), String(PORT));
     await pause(4000);
     assert.deepStrictEqual(ecart(installe, empreinte()), {}); assert.deepStrictEqual(await sitesIIS(), ATTENDU_IIS);
+    // L'administrateur a retiré la règle de NetCarto (il ouvre le port autrement, ou pas du tout) : une mise à jour ne la recrée pas
+    commande(`${REGLE} | Remove-NetFirewallRule`);
+    const r2 = installer(); assert.strictEqual(r2.code, 0, r2.sortie); assert.match(r2.sortie, /aucune règle « NetCarto » n'existait, la mise à jour n'en crée pas/);
+    assert.strictEqual(commande(`@(${REGLE}).Count`), '0');
+    assert.strictEqual((await page(`https://127.0.0.1:${PORT}/`)).code, 200);
   });
 
   await t.test('désinstallation complète : le serveur est revenu à son empreinte de départ', async () => {
@@ -256,8 +295,8 @@ test('Windows : NetCarto à côté d\'un IIS et de ses sites — rien d\'autre n
     assert.deepStrictEqual(ecart(depart, empreinte()), {});
     assert.ok(!fs.existsSync(PROGRAMME) && !fs.existsSync(DONNEES));
     assert.deepStrictEqual(await sitesIIS(), ATTENDU_IIS);
-    // Rien n'est resté dans le dossier temporaire du système ni dans celui de l'utilisateur
-    const restes = commande(`@(Get-ChildItem -LiteralPath $env:TEMP, (Join-Path $env:windir 'Temp') -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'netcarto' -and $_.Name -notmatch '^netcarto-(cohabitation|archive)-' } | ForEach-Object { $_.FullName }) -join ';'`);
+    // Rien n'est resté dans le dossier temporaire du système, ni dans celui de l'utilisateur, ni dans celui du compte du service
+    const restes = commande(`@(Get-ChildItem -LiteralPath $env:TEMP, (Join-Path $env:windir 'Temp'), (Join-Path $env:windir 'ServiceProfiles\\LocalService\\AppData\\Local\\Temp') -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'netcarto' -and $_.Name -notmatch '^netcarto-(cohabitation|archive)-' } | ForEach-Object { $_.FullName }) -join ';'`);
     assert.strictEqual(restes, '', `restes dans les dossiers temporaires : ${restes}`);
     assert.strictEqual(commande(`@(Get-NetFirewallRule -DisplayName NetCarto).Count`), '1', 'la règle de pare-feu d\'un autre programme, du même nom, est toujours là');
     commande(`Remove-NetFirewallRule -Name 'regle-d-un-autre'`);

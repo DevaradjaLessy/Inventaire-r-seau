@@ -119,9 +119,9 @@ test('Réglages Windows : mêmes rubriques et mêmes clés que les réglages Lin
 });
 
 /* --- Lanceur du service : ce que la tâche planifiée de Windows lance. Écrit en Node.js, il s'essaie partout. --- */
-function lancerService(t, d, programme, options = []) {
+function lancerService(t, d, programme, options = [], env = {}) {
   const journal = path.join(d, 'journal'), fichier = path.join(journal, 'netcarto.log');
-  const p = spawn(process.execPath, [path.join(WIN, 'service.js'), '--reglages', path.join(d, 'netcarto.toml'), '--journal', journal, '--programme', programme, '--relance-ms', '120', '--stable-ms', '3000', ...options], { stdio: 'ignore' });
+  const p = spawn(process.execPath, [path.join(WIN, 'service.js'), '--reglages', path.join(d, 'netcarto.toml'), '--journal', journal, '--programme', programme, '--relance-ms', '120', '--stable-ms', '3000', ...options], { stdio: 'ignore', env: { ...process.env, ...env } });
   const fin = new Promise(ok => p.on('exit', code => ok(code)));
   t.after(() => { try { p.kill('SIGKILL'); } catch { /* déjà arrêté */ } });
   return { p, fin, journal, fichier, texte: () => { try { return lire(fichier); } catch { return ''; } }, arret: () => fs.writeFileSync(path.join(journal, 'arret.demande'), '') };
@@ -181,6 +181,35 @@ test('Service : le journal tourne quand il grossit, cinq anciens fichiers au plu
   const tout = ['netcarto.5.log', 'netcarto.4.log', 'netcarto.3.log', 'netcarto.2.log', 'netcarto.1.log', 'netcarto.log'].map(f => lire(path.join(s.journal, f))).join('');
   const numeros = tout.split(/\r?\n/).filter(l => / ligne \d+ x+$/.test(l)).map(l => +/ ligne (\d+) /.exec(l)[1]);
   assert.ok(numeros.length > 500); assert.strictEqual(numeros.at(-1), 2400); assert.ok(numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1), 'lignes consécutives, entières');
+});
+
+test('Service : un journal tenu par un autre programme n\'efface aucune archive ; la rotation reprend quand il est rendu', async t => {
+  /* Relecture du 31 décembre : les archives étaient décalées avant le renommage du journal courant. Tenu par un éditeur ou un antivirus,
+     il ne se renommait pas, et chaque ligne écrite effaçait une archive. Le blocage est imité ici : sous Linux, un fichier ouvert se renomme. */
+  const d = temp(t), journal = path.join(d, 'journal'), blocage = path.join(d, 'blocage'), suite = path.join(d, 'suite');
+  fs.writeFileSync(path.join(d, 'netcarto.toml'), ''); fs.mkdirSync(journal); fs.writeFileSync(blocage, '');
+  for (let i = 1; i <= 5; i++) fs.writeFileSync(path.join(journal, `netcarto.${i}.log`), `archive ${i}\n`);
+  const imitation = path.join(d, 'imitation.js');
+  fs.writeFileSync(imitation, `const fs = require('fs'), vrai = fs.renameSync;
+    fs.renameSync = (de, vers) => { if (/netcarto\\.log$/.test(de) && fs.existsSync(${JSON.stringify(blocage)})) { const e = new Error('EBUSY: fichier tenu par un autre programme'); e.code = 'EBUSY'; throw e; } return vrai(de, vers); };`);
+  const prog = faux(d, `const fs = require('fs'); let n = 0;
+    const salve = (jusqua, puis) => { const i = setInterval(() => { for (let k = 0; k < 40; k++) console.log('ligne ' + (++n) + ' ' + 'x'.repeat(80)); if (n >= jusqua) { clearInterval(i); puis(); } }, 5); };
+    salve(1200, () => { console.log('premiere salve finie'); const a = setInterval(() => { if (fs.existsSync(${JSON.stringify(suite)})) { clearInterval(a); salve(2400, () => console.log('fini')); } }, 50); });
+    process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);`);
+  const s = lancerService(t, d, prog, ['--taille-max', '20000', '--attente-rotation-ms', '200'], { NODE_OPTIONS: `--require=${imitation}` });
+  await attendre(() => /premiere salve finie/.test(s.texte()), 20000, 'première salve écrite');
+  // Journal tenu : les cinq archives sont intactes, et tout est dans le journal courant, qui a grossi faute de mieux
+  for (let i = 1; i <= 5; i++) assert.strictEqual(lire(path.join(journal, `netcarto.${i}.log`)), `archive ${i}\n`, `l'archive ${i} a été touchée`);
+  assert.ok(fs.statSync(s.fichier).size > 100000, 'les lignes sont toutes dans le journal courant');
+  // Le serveur n'a pas reçu la variable posée pour toute la machine : le lanceur le dit
+  assert.match(s.texte(), /Variables de la machine écartées de l'environnement du serveur : NODE_OPTIONS/);
+  // Le journal est rendu : la rotation reprend, sans rien perdre de ce qui a été écrit pendant le blocage
+  fs.rmSync(blocage); fs.writeFileSync(suite, '');
+  await attendre(() => /fini/.test(s.texte()), 20000, 'seconde salve écrite');
+  s.arret(); await s.fin;
+  assert.ok(!fs.existsSync(path.join(journal, 'netcarto.rotation.log')), 'aucun journal laissé en attente');
+  assert.ok(fs.statSync(s.fichier).size < 24000, 'le journal courant est revenu à sa taille');
+  assert.match(lire(path.join(journal, 'netcarto.1.log')), / ligne \d+ x+/, 'la première archive est maintenant un journal récent');
 });
 
 test('Service et vrai serveur : démarrage, santé, arrêt propre (le témoin « serveur en marche » est rendu)', async t => {

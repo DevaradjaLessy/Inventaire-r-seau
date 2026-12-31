@@ -129,7 +129,7 @@ node netcarto.js --config netcarto.toml
 | Dossier de la base | `donnees.dossier` | `NETCARTO_DONNEES` | `--donnees` |
 | Dossier de l'interface | `web.dossier` | | |
 | Taille maximale d'une requête | `limites.corpsMaxMo` | | |
-| HTTPS | `https.actif`, `https.noms`, `https.certificat`, `https.cle` | | `--http` |
+| HTTPS | `https.actif`, `https.noms`, `https.certificat`, `https.cle`, `https.hsts` (éteint par défaut : cet en-tête vaut pour le nom de la machine, tous ports confondus ; à allumer si ce nom ne sert qu'à NetCarto) | | `--http` |
 | Sécurité | `securite.echecsMax`, `securite.verrouillageMinutes`, `securite.sessionHeures`, `securite.inactiviteMinutes`, `securite.tentativesParAdresse`, `securite.fenetreMinutes`, `securite.coutMotDePasse` | | |
 | Proxy inverse | `serveur.proxyDeConfiance` | | |
 | Courriel (facultatif) | `courriel.hote`, `courriel.port`, `courriel.securite`, `courriel.utilisateur`, `courriel.motDePasse`, `courriel.expediteur`, `courriel.adresse`, `courriel.autorite` | | |

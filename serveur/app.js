@@ -75,7 +75,7 @@ async function poserTemoin(dossier, periode, journal) {
   // Création exclusive : si deux serveurs se lancent en même temps, un seul obtient le témoin
   for (let essai = 0; ; essai++) {
     try { fs.writeFileSync(f, contenu(), { flag: 'wx', mode: 0o600 }); break; }
-    catch (e) { if (e.code !== 'EEXIST') throw e; if (essai > 0) throw refus(); fs.rmSync(f, { force: true }); }
+    catch (e) { if (e.code !== 'EEXIST') throw e; if (essai > 0) throw refus(); const laisse = lireTemoin(dossier); if (laisse?.jeton) fs.rmSync(marqueTemoin(laisse.jeton), { force: true }); fs.rmSync(f, { force: true }); }
   }
   try { fs.writeFileSync(marqueTemoin(jeton), '', { mode: 0o600 }); } catch { /* dossier temporaire fermé à l'écriture : pas de marque, donc l'attente habituelle */ }
   const ecrire = () => { const tmp = `${f}.${jeton}`; try { fs.writeFileSync(tmp, contenu(), { mode: 0o600 }); fs.renameSync(tmp, f); } catch { fs.rmSync(tmp, { force: true }); } };
@@ -95,6 +95,7 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   try { process.umask(0o077); } catch { /* sans effet sur ce système */ }
   const cfg = { serveur: { ...DEFAUTS.serveur, ...config.serveur }, donnees: { ...config.donnees }, web: { ...config.web }, supervision: { ...DEFAUTS.supervision, ...config.supervision }, limites: { ...DEFAUTS.limites, ...config.limites }, https: { ...DEFAUTS.https, ...config.https }, securite: { ...DEFAUTS.securite, ...config.securite }, sauvegardes: { ...DEFAUTS.sauvegardes, ...config.sauvegardes }, courriel: { ...DEFAUTS.courriel, ...config.courriel }, demo: !!config.demo, journal };
   controlerSauvegardes(cfg.sauvegardes); controlerCourriel(cfg.courriel);
+  if (typeof cfg.https.hsts !== 'boolean') throw new Error('Réglage « https.hsts » invalide : true ou false attendu.');
   // Un seul serveur par dossier de données : le témoin est pris avant d'ouvrir la base, et rendu si la suite échoue
   const periode = Math.max(20, temoinMs), temoin = await poserTemoin(cfg.donnees.dossier, periode, journal), aDefaire = [() => temoin.retirer()];
   let app = null;
@@ -123,7 +124,8 @@ async function demarrer(config, { journal = console.log, horloge = () => Date.no
   const securite = creerSecurite({ depot, config: cfg.securite, horloge, courrier, journal });
   // HTTPS par défaut : certificat fourni, ou certificat auto-signé créé dans le dossier de données
   const tls = preparerHttps(cfg.https, cfg.donnees.dossier, { hote: cfg.serveur.hote });
-  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, certificat: tls, horloge }), statique = creerStatique(cfg.web.dossier, PREFIXE, { https: !!tls });
+  const hsts = !!tls && cfg.https.hsts;   // sans HTTPS, l'en-tête n'a pas de sens
+  const api = creerApi({ depot, sauvegardes, releveur, securite, config: cfg, https: !!tls, hsts, certificat: tls, horloge }), statique = creerStatique(cfg.web.dossier, PREFIXE, { hsts });
   // connectionsCheckingInterval : fréquence à laquelle les liaisons trop lentes sont repérées et coupées
   const serveur = (tls ? https.createServer.bind(https, { cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2', connectionsCheckingInterval: 2000 }) : http.createServer.bind(http, { connectionsCheckingInterval: 2000 }))((req, res) => {
     let url;

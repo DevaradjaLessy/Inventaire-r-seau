@@ -6,7 +6,8 @@
    Sortie : code 0 si le port s'ouvre ; sinon code 1 et, sur la sortie, le motif donné par Windows (EADDRINUSE : déjà utilisé ; EACCES : réservé). */
 'use strict';
 const net = require('net');
-const port = Number(process.argv[2]), adresse = process.argv[3] || '0.0.0.0';
+// Sur 127.0.0.1 par défaut : une réservation de Windows vaut pour toutes les adresses, et une écoute locale ne fait pas réagir le pare-feu
+const port = Number(process.argv[2]), adresse = process.argv[3] || '127.0.0.1';
 if (!Number.isInteger(port) || port < 1 || port > 65535) { console.log('PORT_INVALIDE'); process.exit(2); }
 const essai = net.createServer();
 essai.once('error', e => { console.log(e.code || e.message); process.exit(1); });

@@ -334,15 +334,43 @@ Double-cliquez sur `Installer.cmd` et acceptez la demande de droits d'administra
 |---|---|
 | Contrôle de l'archive | chaque fichier est comparé à sa somme de contrôle ; une archive incomplète ou modifiée est refusée avant toute écriture |
 | Programme | `C:\Program Files\NetCarto`, modifiable par un administrateur seulement |
-| Données | `C:\ProgramData\NetCarto` : réglages, base, sauvegardes, journal. Seuls le système, un administrateur et le compte du service y ont accès |
+| Données | `C:\ProgramData\NetCarto` : réglages, base, sauvegardes, journal. Seuls le système, un administrateur et le compte du service y ont accès. Le service **lit** ses réglages et ses secrets ; il n'**écrit** que dans `donnees` et `journal` |
 | Service | tâche planifiée « NetCarto », lancée tout de suite et à chaque démarrage de Windows, sous le compte de service local, sans privilège |
 | Pare-feu | règle « NetCarto » : le port est ouvert aux réseaux de domaine et privés, pas aux réseaux publics |
 | Menu Démarrer | Raccourci « NetCarto », avec son icône : il ouvre l'adresse du service dans le navigateur, et suit le port après `netcarto.cmd redemarrer`. NetCarto est un service, sans fenêtre : sans ce raccourci, la recherche de Windows ne trouvait rien |
 | Désinstallation | NetCarto apparaît dans « Programmes et fonctionnalités », avec son icône |
 
-Options, dans une invite de commandes ouverte en tant qu'administrateur : `Installer.cmd -Port 9443` (un autre port), `Installer.cmd -SansPareFeu` (ne touche pas au pare-feu).
+Options, dans une invite de commandes ouverte en tant qu'administrateur : `Installer.cmd -Port 9443` (un autre port, à la première installation ; ensuite, c'est la ligne `port` des réglages qui compte, et l'installation le dit), `Installer.cmd -SansPareFeu` (ne touche pas au pare-feu).
 
 Pour changer de port plus tard : modifiez `port` dans `netcarto.toml`, puis `netcarto.cmd redemarrer`. La règle de pare-feu suit le nouveau port, et la commande le dit.
+
+### Sur un serveur qui héberge déjà autre chose (IIS et ses sites)
+
+NetCarto n'utilise pas IIS : il apporte son propre serveur web, sur son propre port. Les deux tournent côte à côte.
+
+| Question | Réponse | Vérifié par un essai |
+|---|---|---|
+| L'installation modifie-t-elle IIS ? | Non : ni sa configuration, ni ses sites, ni ses certificats, ni ses réservations d'adresses. Elle les **lit** seulement, pour savoir si le port est retenu | Oui : état d'IIS comparé avant et après, sites interrogés |
+| Ajoute-t-elle quelque chose à Windows ? | Non : ni composant, ni service, ni certificat dans le magasin de Windows, ni variable, ni compte ; aucun redémarrage demandé | Oui : état du serveur comparé avant et après |
+| Que laisse-t-elle après désinstallation complète ? | Rien : le serveur revient à son état de départ | Oui |
+| Et si le port est pris ? | Le port est contrôlé avant toute modification. L'installation s'arrête, le dit et n'a rien modifié si un programme y écoute (pour un site d'IIS, le programme affiché est « System »), si un site d'IIS y est lié **même arrêté**, si Windows y garde une réservation ou un certificat, ou s'il est réservé par Windows (Hyper-V, conteneurs) | Oui : site en marche, site arrêté, port réservé |
+| Et si un autre programme s'appelle déjà « NetCarto » ? | Une tâche planifiée ou une fiche de programme du même nom arrête l'installation ; une règle de pare-feu du même nom est laissée en place. Rien n'est écrasé, ni retiré à la désinstallation | Oui |
+| Et si le dossier `ProgramData\NetCarto` existe déjà ? | Il n'est adopté que s'il appartient au système ou à un administrateur, et s'il est celui de NetCarto ou vide. Tout compte peut créer un dossier dans `ProgramData` : sans ce contrôle, il pourrait y poser sa propre base | Oui |
+| La règle de pare-feu que j'ai restreinte, ou retirée ? | Gardée telle quelle par les mises à jour et les changements de port : seul le port suit. Une mise à jour ne recrée pas une règle retirée | Oui |
+| Que consomme NetCarto au repos ? | Mesuré sur Windows Server 2022 et 2025 : environ 80 Mo de mémoire, pas de processeur, 100 Mo de disque avant les données | Oui : mesure affichée par l'essai |
+
+Ces essais sont dans `installation/tests/windows-cohabitation.test.js` : un IIS réel, trois sites dont un sur le port 8443, sur les machines Windows Server de GitHub.
+
+**Donnez à NetCarto un nom à lui.** Ouvert par le nom du serveur (`https://serveur:8443`), NetCarto partage ce nom avec les autres sites de la machine. Deux conséquences, à connaître sur un serveur partagé :
+
+| Sujet | Ce qui se passe | Ce qu'il faut faire |
+|---|---|---|
+| `hsts` (rubrique `[https]` des réglages) | Allumé, il demande aux navigateurs de n'ouvrir ce **nom de machine** qu'en HTTPS, pendant un an, tous ports confondus. Avec un certificat reconnu, un autre site servi en HTTP sous le même nom deviendrait injoignable pour quiconque a ouvert NetCarto, même après désinstallation | Il est **éteint par défaut**. Ne l'allumez que si le nom ne sert qu'à NetCarto |
+| Session | Le navigateur présente le cookie de session de NetCarto aux autres sites HTTPS du même nom | Un nom dédié (`netcarto.exemple.interne`, inscrit dans le DNS et dans `noms`) règle les deux points |
+
+Pour savoir à l'avance si un programme écoute sur le port : `netstat -ano -p tcp | findstr LISTENING | findstr /c:":8443 "` (aucune ligne : aucun). Regardez aussi les liaisons de vos sites dans IIS : un site arrêté n'écoute pas.
+
+Ce que ces essais ne disent pas : le comportement sous forte charge du serveur, un antivirus d'entreprise, un Windows Server plus ancien que 2022, un redémarrage réel de la machine. Le compte du service (`S-1-5-19`, « Service local ») est un compte de Windows **partagé** : un autre service réglé sur ce même compte aurait les mêmes droits sur les données de NetCarto. Vérifiez ce qui tourne sous ce compte sur un serveur partagé.
 
 ### Commandes utiles
 

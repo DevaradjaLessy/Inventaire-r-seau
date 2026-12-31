@@ -9,6 +9,7 @@ param([switch]$Tout, [switch]$Oui, [switch]$Fenetre)
 . (Join-Path $PSScriptRoot 'commun.ps1')
 
 function Desinstaller {
+  Exiger-Windows
   # Le script peut être lancé depuis le dossier installé (« Programmes et fonctionnalités ») : on en sort avant de le supprimer
   Set-Location -LiteralPath $env:SystemRoot; [Environment]::CurrentDirectory = $env:SystemRoot
   if ($Tout -and -not $Oui) {
@@ -21,7 +22,7 @@ function Desinstaller {
   Etape "Service"
   if (Tache-EstLaNotre (Tache-NetCarto)) {
     Arreter-Service
-    Unregister-ScheduledTask -TaskName $NetCarto.Tache -Confirm:$false
+    Unregister-ScheduledTask -TaskName $NetCarto.Tache -TaskPath '\' -Confirm:$false
     Dire "Tâche planifiée arrêtée et retirée."
   } elseif (Tache-NetCarto) { Arreter-Service; Dire "Une tâche planifiée « $($NetCarto.Tache) » existe, mais elle ne vient pas de NetCarto : elle est laissée telle quelle." }
   else { Arreter-Service; Dire "Aucune tâche planifiée à retirer." }

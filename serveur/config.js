@@ -8,7 +8,10 @@ const { parse } = require('smol-toml');
 
 const DEFAUTS = {
   serveur: { hote: '127.0.0.1', port: 8443, proxyDeConfiance: false },   // proxyDeConfiance : true seulement si NetCarto est derrière votre propre proxy inverse
-  https: { actif: true, certificat: '', cle: '', noms: [] },   // sans fichiers fournis, un certificat auto-signé est créé dans le dossier de données
+  // Sans fichiers fournis, un certificat auto-signé est créé dans le dossier de données.
+  // hsts : demande aux navigateurs de n'ouvrir CE NOM DE MACHINE qu'en HTTPS, pendant un an, tous ports confondus. Sur une machine qui sert
+  // aussi d'autres sites en HTTP sous le même nom (un IIS, par exemple), cela les rendrait injoignables : éteint par défaut.
+  https: { actif: true, certificat: '', cle: '', noms: [], hsts: false },
   securite: { echecsMax: 5, verrouillageMinutes: 15, sessionHeures: 12, inactiviteMinutes: 120, tentativesParAdresse: 20, fenetreMinutes: 10, coutMotDePasse: 17 },
   donnees: { dossier: 'donnees-locales' },
   courriel: { hote: '', port: 587, securite: 'starttls', utilisateur: '', motDePasse: '', expediteur: '', adresse: '', autorite: '' },   // sans hôte : aucun courriel n'est envoyé

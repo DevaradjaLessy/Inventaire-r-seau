@@ -44,7 +44,8 @@ Ce que fait l'installation :
   - elle vérifie que l'archive est entière ;
   - programme dans  C:\Program Files\NetCarto
   - données dans    C:\ProgramData\NetCarto  (réglages, base, sauvegardes, journal) ; seuls le système,
-    un administrateur et le compte du service y ont accès ;
+    un administrateur et le compte du service y ont accès. Le service lit ses réglages et ses secrets
+    sans pouvoir les modifier : il n'écrit que dans « donnees » et « journal » ;
   - NetCarto démarre tout de suite, puis à chaque démarrage de Windows (tâche planifiée « NetCarto »),
     sous un compte sans privilège ;
   - le port 8443 est ouvert dans le pare-feu de Windows pour les réseaux de domaine et privés,
@@ -59,9 +60,29 @@ Créez tout de suite un deuxième compte administrateur, pour ne jamais rester b
 
 Un autre port :  ouvrez une invite de commandes en tant qu'administrateur, allez dans le dossier
 de l'archive, puis :  Installer.cmd -Port 9443
+(Cette option vaut pour une première installation. Si des réglages existent déjà, c'est leur ligne
+« port » qui compte : l'installation le dit.)
 Sans toucher au pare-feu :  Installer.cmd -SansPareFeu
 Changer de port plus tard :  modifiez la ligne « port » de C:\ProgramData\NetCarto\netcarto.toml,
 puis  netcarto.cmd redemarrer . La règle de pare-feu suit le nouveau port.
+
+Sur un serveur qui héberge déjà autre chose (IIS et ses sites, par exemple) :
+  - NetCarto n'utilise pas IIS et ne le modifie pas : il a son propre serveur web, sur son propre port.
+    Rien n'est ajouté à Windows (ni composant, ni service, ni certificat, ni variable), et aucun
+    redémarrage n'est demandé. Une désinstallation complète remet le serveur dans son état de départ.
+  - Avant toute modification, l'installation contrôle le port. Elle s'arrête, le dit, et n'a rien modifié si :
+      . un programme y écoute (pour un site d'IIS, le programme affiché est « System ») ;
+      . un site d'IIS y est lié, même arrêté, ou Windows y garde une réservation ;
+      . Windows le réserve pour lui (Hyper-V, conteneurs).
+    Pour le savoir à l'avance :  netstat -ano -p tcp | findstr LISTENING | findstr /c:":8443 "
+    (aucune ligne : aucun programme n'y écoute). Regardez aussi les liaisons de vos sites dans IIS.
+  - Elle n'écrase rien qui porte déjà le nom « NetCarto » sans venir d'elle (tâche planifiée, fiche
+    de programme, règle de pare-feu) : elle s'arrête ou le laisse en place.
+  - Si vous restreignez la règle de pare-feu « NetCarto » (adresses autorisées), ou si vous la retirez,
+    ce choix est gardé par les mises à jour.
+  - Donnez à NetCarto un nom à lui (par exemple netcarto.exemple.interne, à inscrire dans votre DNS et
+    à la ligne « noms » des réglages). Ouvert par le nom du serveur, NetCarto partage ce nom avec les
+    autres sites : c'est sans danger tant que la ligne  hsts  des réglages reste à  false .
 
 Vous préférez un seul fichier ?  La même installation existe en  NetCarto-windows-@VERSION@.exe :
 un double-clic, et il fait ce que fait Installer.cmd. Relancé plus tard, il met à jour.

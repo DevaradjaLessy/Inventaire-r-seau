@@ -14,6 +14,8 @@ actif = true            # sans fichiers ci-dessous, un certificat auto-signé es
 # noms = ["netcarto.exemple.interne", "192.0.2.10"]   # noms et adresses par lesquels vos collègues ouvrent NetCarto
 # certificat = "netcarto.crt"           # votre propre certificat (autorité interne, par exemple), posé à côté de ce fichier
 # cle = "netcarto.key"
+hsts = false            # true : les navigateurs n'ouvrent plus CE NOM DE MACHINE qu'en HTTPS, pendant un an, tous ports confondus.
+                        # À n'allumer que si ce nom ne sert qu'à NetCarto : un autre site servi en HTTP sous le même nom deviendrait injoignable.
 
 [securite]
 echecsMax = 5           # échecs de connexion avant verrouillage du compte
@@ -44,6 +46,8 @@ actif = true            # une sauvegarde automatique par jour
 heure = "02:30"         # heure locale du serveur
 conserver = 14          # nombre de sauvegardes automatiques gardées
 # dossier = "D:/Sauvegardes/NetCarto"   # par défaut : donnees/sauvegardes. Le compte du service doit pouvoir y écrire.
+                        # Hors du dossier de NetCarto, c'est à vous d'en régler les droits (une sauvegarde contient les comptes),
+                        # et la désinstallation complète ne le supprime pas. À côté de ce fichier, le service ne peut pas écrire.
 
 [web]
 dossier = "@PROGRAMME@"

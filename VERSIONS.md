@@ -26,8 +26,25 @@ Le matériel de réserve garde son numéro de série. Le stock reste un nombre p
 - Une pièce où un exemplaire est rangé se supprime : l'exemplaire reste, sans pièce, avec son repère. Un modèle se supprime avec son stock et ses exemplaires, et la confirmation le dit.
 - Le serveur applique les mêmes règles à ce qui écrit par l'API.
 
+**Installation sous Windows, sur un serveur qui héberge déjà autre chose**
+
+L'installation a été relue et essayée à côté d'un IIS réel et de ses sites, sur Windows Server 2022 et 2025 : l'état du serveur est comparé avant l'installation, après, puis après la désinstallation.
+
+- **Vérifié** : l'installation ne modifie ni IIS, ni ses sites, ni ses certificats. Elle n'ajoute à Windows ni composant, ni service, ni certificat, ni variable, ni compte, et ne demande aucun redémarrage. Une désinstallation complète remet le serveur dans son état de départ. Au repos, NetCarto prend environ 80 Mo de mémoire et pas de processeur.
+- **Le port est contrôlé pour de bon avant toute modification.** L'installation s'arrête si un programme y écoute, si un site d'IIS y est lié même arrêté, si Windows y garde une réservation, ou s'il est réservé par Windows (Hyper-V, conteneurs). Auparavant, seule une écoute en cours était vue.
+- **Rien de ce qui porte déjà le nom « NetCarto » n'est écrasé.** Une tâche planifiée ou une fiche de programme du même nom arrête l'installation. Une règle de pare-feu du même nom, posée pour un autre programme, est laissée en place : auparavant, la désinstallation la retirait.
+- **La règle de pare-feu est gardée telle quelle par les mises à jour.** Ce qu'un administrateur y a réglé (adresses autorisées) reste, et une règle retirée exprès n'est pas recréée. Auparavant, chaque mise à jour la refaisait.
+- **Le service n'écrit plus que là où il doit.** Il lit ses réglages et ses secrets sans pouvoir les modifier ; il n'écrit que dans `donnees` et `journal`.
+- **Un dossier `ProgramData\NetCarto` posé d'avance par un autre compte n'est jamais adopté.** Tout compte peut créer un dossier à cet endroit : il aurait pu y poser sa propre base.
+- **`hsts` devient un réglage, éteint par défaut** (rubrique `[https]`). Cet en-tête demande aux navigateurs de n'ouvrir un nom de machine qu'en HTTPS, pendant un an, tous ports confondus : avec un certificat reconnu, un autre site servi en HTTP sous le même nom serait devenu injoignable. À allumer quand le nom ne sert qu'à NetCarto.
+- **Mise à jour plus sûre** : un dossier dont la suppression est interrompue ne bloque plus les relances ; si la nouvelle version ne peut pas prendre sa place, l'ancienne est remise ; le message de retour arrière ne dit plus que les données sont intactes quand il ne le sait pas.
+- **Journal du service** : un journal tenu par un autre programme (antivirus, éditeur) n'efface plus les archives. Auparavant, chaque ligne écrite en effaçait une.
+- Aussi : les variables `NODE_OPTIONS`, `NODE_PATH` et `NODE_TLS_REJECT_UNAUTHORIZED` posées pour toute la machine ne sont plus transmises au serveur ; l'adresse affichée porte le nom complet de la machine ; les lanceurs `.cmd` prennent toujours le PowerShell 64 bits ; l'option `-Port` dit quand elle est ignorée.
+
 **À savoir**
 
+- Sur un serveur partagé, donnez à NetCarto un nom à lui (`netcarto.exemple.interne`) : ouvert par le nom du serveur, il partage ce nom, et son cookie de session, avec les autres sites.
+- Le compte du service est le compte « Service local » de Windows, partagé : un autre service réglé sur ce compte aurait les mêmes droits sur les données de NetCarto.
 - Les consommables (cordons, modules) restent un simple nombre : ils n'ont pas d'exemplaires identifiés.
 - Le glisser-déposer d'un modèle depuis la palette prend un exemplaire sans numéro s'il en reste ; si tous sont identifiés, il renvoie vers « Installer », où l'on choisit.
 - Les numéros de série de la réserve ne figurent pas dans le dossier pour une IA.

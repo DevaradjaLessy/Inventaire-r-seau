@@ -18,7 +18,7 @@ if (!REGLAGES || !JOURNAL) { console.error('Usage : node service.js --reglages <
 // Réglages internes, changés seulement par les essais
 const PROGRAMME = arg('programme', path.join(__dirname, '..', '..', 'serveur', 'netcarto.js'));
 const RELANCE_MS = +arg('relance-ms', '5000'), STABLE_MS = +arg('stable-ms', '30000'), TAILLE_MAX = +arg('taille-max', String(5 * 1048576));
-const ANCIENS = 5, CHUTES_MAX = 5, DELAI_ARRET_MS = 15000;
+const ANCIENS = 5, CHUTES_MAX = 5, DELAI_ARRET_MS = 15000, ATTENTE_ROTATION = +arg('attente-rotation-ms', '60000');
 
 /* --- Journal : un seul fichier ouvert, des lignes entières et datées, rotation à la taille --- */
 const FICHIER = path.join(JOURNAL, 'netcarto.log'), DEMANDE = path.join(JOURNAL, 'arret.demande');
@@ -26,13 +26,23 @@ fs.mkdirSync(JOURNAL, { recursive: true });
 let descripteur = fs.openSync(FICHIER, 'a'), taille = fs.fstatSync(descripteur).size;
 const deux = n => String(n).padStart(2, '0');
 const date = () => { const d = new Date(); return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())} ${deux(d.getHours())}:${deux(d.getMinutes())}:${deux(d.getSeconds())}`; };
+/* Rotation. Le journal courant est mis de côté EN PREMIER, sous un nom d'attente : s'il est tenu par un autre programme (antivirus, éditeur
+   ouvert dessus), rien d'autre n'est touché et l'on continue d'y écrire. Dans l'ordre inverse, chaque tentative décalait les archives sans
+   pouvoir renommer le courant : cinq tentatives effaçaient les cinq archives. Une tentative manquée n'est reprise qu'une minute plus tard. */
+const ATTENTE = path.join(JOURNAL, 'netcarto.rotation.log'), archive = i => path.join(JOURNAL, `netcarto.${i}.log`);
+let prochaineRotation = 0;
+/* Range le journal mis de côté parmi les archives. Chaque archive n'est remplacée qu'au moment où celle d'avant prend sa place :
+   une archive tenue par un autre programme arrête le décalage sans rien effacer. */
+function ranger() {
+  if (!fs.existsSync(ATTENTE)) return;
+  for (let i = ANCIENS - 1; i >= 1; i--) { if (!fs.existsSync(archive(i))) continue; fs.rmSync(archive(i + 1), { force: true }); fs.renameSync(archive(i), archive(i + 1)); }
+  fs.renameSync(ATTENTE, archive(1));
+}
 function tourner() {
+  if (Date.now() < prochaineRotation) return;
   fs.closeSync(descripteur);
-  try {
-    fs.rmSync(path.join(JOURNAL, `netcarto.${ANCIENS}.log`), { force: true });
-    for (let i = ANCIENS - 1; i >= 1; i--) { const de = path.join(JOURNAL, `netcarto.${i}.log`); if (fs.existsSync(de)) fs.renameSync(de, path.join(JOURNAL, `netcarto.${i + 1}.log`)); }
-    fs.renameSync(FICHIER, path.join(JOURNAL, 'netcarto.1.log'));
-  } catch { /* un fichier tenu par un autre programme (antivirus, éditeur) : on continue d'écrire dans le fichier courant */ }
+  try { ranger(); fs.renameSync(FICHIER, ATTENTE); ranger(); }
+  catch { prochaineRotation = Date.now() + ATTENTE_ROTATION; }
   descripteur = fs.openSync(FICHIER, 'a'); taille = fs.fstatSync(descripteur).size;
 }
 function ecrire(ligne) {
@@ -65,11 +75,16 @@ function lireSecrets() {
   return env;
 }
 
+/* L'environnement donné au serveur : celui du service, sans les variables qu'un autre produit a pu poser pour toute la machine à
+   l'intention de son propre Node.js (code chargé d'office dans tout Node.js, contrôle des certificats coupé). */
+const ECARTEES = ['NODE_OPTIONS', 'NODE_PATH', 'NODE_TLS_REJECT_UNAUTHORIZED'];
+const environnementPropre = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !ECARTEES.includes(k.toUpperCase())));
+
 /* --- Serveur : lancé, surveillé, relancé --- */
 let serveur = null, arretDemande = false, chutes = 0, minuterieArret = null;
 function lancer() {
   const depuis = Date.now();
-  serveur = fork(PROGRAMME, [], { silent: true, execArgv: ['--require', path.join(__dirname, 'arret-doux.js')], env: { ...process.env, ...lireSecrets(), NETCARTO_CONFIG: path.resolve(REGLAGES) }, windowsHide: true });
+  serveur = fork(PROGRAMME, [], { silent: true, execArgv: ['--require', path.join(__dirname, 'arret-doux.js')], env: { ...environnementPropre(), ...lireSecrets(), NETCARTO_CONFIG: path.resolve(REGLAGES) }, windowsHide: true });
   parLignes(serveur.stdout); parLignes(serveur.stderr);
   dire(`Serveur lancé (processus ${serveur.pid}).`);
   serveur.on('error', e => dire(`Lancement impossible : ${e.message}`));
@@ -100,4 +115,5 @@ fs.rmSync(DEMANDE, { force: true });
 const veille = setInterval(() => { if (fs.existsSync(DEMANDE)) { fs.rmSync(DEMANDE, { force: true }); arreter('commande'); } }, 300);
 process.on('SIGINT', () => arreter('interruption')); process.on('SIGTERM', () => arreter('signal'));
 dire(`Service NetCarto démarré — réglages : ${path.resolve(REGLAGES)}`);
+{ const vues = Object.keys(process.env).filter(k => ECARTEES.includes(k.toUpperCase())); if (vues.length) dire(`Variables de la machine écartées de l'environnement du serveur : ${vues.join(', ')}.`); }
 lancer();

@@ -28,7 +28,10 @@ test('HTTPS par défaut : certificat créé dans le dossier de données, réutil
   if (process.platform !== 'win32') assert.strictEqual(fs.statSync(key).mode & 0o077, 0, 'la clé privée n\'est lisible que par le compte du service');
   const ca = fs.readFileSync(crt), base = `https://127.0.0.1:${app.port}`;
   const page = await requete('GET', base + '/', undefined, {}, { ca });
-  assert.strictEqual(page.code, 200); assert.match(page.entetes['strict-transport-security'], /max-age=\d+/);
+  assert.strictEqual(page.code, 200);
+  // Par défaut, NetCarto n'impose rien aux autres sites de la même machine : pas d'en-tête HSTS (il vaut pour le nom, tous ports confondus)
+  assert.strictEqual(page.entetes['strict-transport-security'], undefined);
+  assert.strictEqual((await requete('GET', base + '/api/v1/sante', undefined, {}, { ca })).entetes['strict-transport-security'], undefined);
   await app.securite.creerUtilisateur({ identifiant: 'admin', nom: 'Admin', role: 'administrateur', motDePasse: MDP });
   const c = (await requete('POST', base + '/api/v1/session', { identifiant: 'admin', motDePasse: MDP }, {}, { ca })).entetes['set-cookie'][0];
   assert.match(c, /Secure/, 'en HTTPS, le cookie de session ne voyage jamais en clair');
@@ -37,6 +40,21 @@ test('HTTPS par défaut : certificat créé dans le dossier de données, réutil
   await app.arreter();
   const app2 = await lancer(); t.after(() => app2.arreter());
   assert.strictEqual(new crypto.X509Certificate(fs.readFileSync(crt)).fingerprint256, empreinte);
+});
+
+test('HSTS : éteint par défaut, allumé par le réglage https.hsts, sur les pages comme sur l\'API ; jamais sans HTTPS', async t => {
+  const lancer = async reglages => { const dossier = dossierTemporaire(t); const app = await demarrer({ serveur: { hote: '127.0.0.1', port: 0 }, donnees: { dossier }, web: { dossier: RACINE }, ...reglages }, { journal: () => {} }); t.after(() => app.arreter()); return { app, ca: app.protocole === 'https' ? fs.readFileSync(path.join(dossier, 'certificats', 'netcarto.crt')) : undefined, base: `${app.protocole}://127.0.0.1:${app.port}` }; };
+  const entete = async (s, chemin) => (await requete('GET', s.base + chemin, undefined, {}, s.ca ? { ca: s.ca } : {})).entetes['strict-transport-security'];
+  // Allumé : le nom par lequel on ouvre NetCarto ne sert qu'à lui
+  const avec = await lancer({ https: { hsts: true } });
+  assert.match(await entete(avec, '/'), /^max-age=31536000$/); assert.match(await entete(avec, '/api/v1/sante'), /^max-age=31536000$/); assert.match(await entete(avec, '/introuvable.txt'), /^max-age=31536000$/);
+  // Un second serveur dans le même processus, sans le réglage, ne l'hérite pas
+  const sans = await lancer({});
+  for (const chemin of ['/', '/api/v1/sante', '/introuvable.txt']) assert.strictEqual(await entete(sans, chemin), undefined, chemin);
+  // Sans HTTPS, l'en-tête n'est jamais envoyé, même demandé
+  const clair = await lancer({ https: { actif: false, hsts: true } });
+  assert.strictEqual(clair.app.protocole, 'http'); assert.strictEqual(await entete(clair, '/'), undefined);
+  await assert.rejects(demarrer({ serveur: { hote: '127.0.0.1', port: 0 }, donnees: { dossier: dossierTemporaire(t) }, web: { dossier: RACINE }, https: { hsts: 'oui' } }, { journal: () => {} }), /https\.hsts/);
 });
 
 test('certificat fourni par l\'administrateur, et erreurs expliquées', async t => {

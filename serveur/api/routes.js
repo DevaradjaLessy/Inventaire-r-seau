@@ -58,7 +58,7 @@ function lireJson(req, maxOctets) {
 const nomCookie = https => (https ? '__Host-' : '') + COOKIE;
 const jetonDe = (req, https) => (req.headers.cookie || '').split(';').map(x => x.trim().split('=')).find(([k]) => k === nomCookie(https))?.[1] || '';
 
-function creerApi({ depot, sauvegardes, releveur, securite, config, https, certificat = null, horloge = () => Date.now() }) {
+function creerApi({ depot, sauvegardes, releveur, securite, config, https, hsts = false, certificat = null, horloge = () => Date.now() }) {
   /* Contrôle de santé : une écriture réelle dans la base, refaite au plus toutes les dix secondes (la route est ouverte à tous).
      Renvoie '' si tout va bien, sinon la cause en clair. Un changement d'état est écrit au journal. */
   const CAUSES = [[/full/i, 'disque plein'], [/readonly|read-only/i, 'base ou disque en lecture seule'], [/locked|busy/i, 'base verrouillée par un autre programme'], [/I\/O|malformed|corrupt|not a database/i, 'disque ou fichier de base en défaut']];
@@ -182,7 +182,7 @@ function creerApi({ depot, sauvegardes, releveur, securite, config, https, certi
   }
   return async function api(req, res, chemin, recherche) {
     const repondre = (statut, corps, entetes = {}) => {
-      const tete = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin', ...(https ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...entetes };
+      const tete = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Resource-Policy': 'same-origin', ...(hsts ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}), ...entetes };
       const texte = JSON.stringify(corps);
       // Une réponse volumineuse (la base entière, par exemple) voyage compressée si le navigateur l'accepte
       if (texte.length < SEUIL_COMPRESSION || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) { res.writeHead(statut, tete); return res.end(texte); }

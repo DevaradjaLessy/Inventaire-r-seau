@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), zlib = require('zlib'), crypto
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 const DOSSIERS = ['css', 'js'], TEXTE = ['.html', '.css', '.js', '.svg'];
-const ENTETES = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
+const ENTETES_COMMUNS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()' };
 
 /* Politique de sécurité du contenu de la page : tout vient de NetCarto lui-même.
@@ -18,9 +18,10 @@ function politique(html) {
     "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'"].join('; ');
 }
 
-function creerStatique(racine, prefixeApi, { https = false } = {}) {
+function creerStatique(racine, prefixeApi, { hsts = false } = {}) {
   racine = path.resolve(racine);
-  if (https) ENTETES['Strict-Transport-Security'] = 'max-age=31536000';
+  // Les en-têtes de CE serveur : une copie, pour qu'un réglage ne passe pas d'un serveur à l'autre dans le même processus
+  const ENTETES = hsts ? { ...ENTETES_COMMUNS, 'Strict-Transport-Security': 'max-age=31536000' } : ENTETES_COMMUNS;
   const refus = (res, code) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', ...ENTETES }); res.end(code === 404 ? 'Introuvable' : 'Interdit'); };
   return function servir(chemin, res, accepte = '') {
     let rel;

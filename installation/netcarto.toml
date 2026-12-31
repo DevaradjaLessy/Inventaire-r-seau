@@ -13,6 +13,8 @@ actif = true            # sans fichiers ci-dessous, un certificat auto-signé es
 # noms = ["netcarto.exemple.interne", "192.0.2.10"]   # noms et adresses par lesquels vos collègues ouvrent NetCarto
 # certificat = "/etc/netcarto/netcarto.crt"           # votre propre certificat (autorité interne, par exemple)
 # cle = "/etc/netcarto/netcarto.key"
+hsts = false            # true : les navigateurs n'ouvrent plus CE NOM DE MACHINE qu'en HTTPS, pendant un an, tous ports confondus.
+                        # À n'allumer que si ce nom ne sert qu'à NetCarto : un autre site servi en HTTP sous le même nom deviendrait injoignable.
 
 [securite]
 echecsMax = 5           # échecs de connexion avant verrouillage du compte
