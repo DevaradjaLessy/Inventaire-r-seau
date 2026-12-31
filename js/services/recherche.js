@@ -5,6 +5,7 @@ import { Store } from '../store.js';
 import { byId, deviceIcon, labelOf, locLabel } from './requetes.js';
 import { stockOf } from './installation.js';
 import { rangementDe } from './rangement.js';
+import { rangementDeLExemplaire } from './exemplaires.js';
 
 /* --- Recherche globale : équipements, ports, prises, pièces, baies, modèles et leur stock --- */
 function search(q, limit = 6) {
@@ -21,6 +22,8 @@ function search(q, limit = 6) {
     ['Baies', d.racks.filter(x => hit(x.name, x.serial)).map(x => ({ id: x.id, icon: 'rack', label: x.name, sub: locLabel(x.roomId) }))],
     // Un modèle se trouve aussi par l'endroit où son stock est rangé : la pièce, l'armoire, l'étagère, la boîte
     ['Catalogue', d.catalog.filter(x => hit(x.brand, x.model, x.ref, rangementDe(x.id))).map(x => ({ id: x.id, icon: CATEGORIES[x.category].icon, label: `${x.brand} ${x.model}`, sub: [CATEGORIES[x.category].one, `${stockOf(x.id).available} en stock`, rangementDe(x.id)].filter(Boolean).join(' · ') }))],
+    // Un exemplaire de réserve se trouve par son numéro de série ; le résultat ouvre son modèle, dans l'onglet Matériel
+    ['Exemplaires en réserve', d.units.filter(u => hit(u.serial)).map(u => { const c = Store.idx.cat.get(u.catalogId); return c && { id: c.id, icon: 'box', label: u.serial, sub: [`${c.brand} ${c.model}`, rangementDeLExemplaire(u)].filter(Boolean).join(' · ') }; }).filter(Boolean)],
   ];
   return groups.filter(([, a]) => a.length).map(([name, a]) => ({ name, total: a.length, items: a.slice(0, limit) }));
 }

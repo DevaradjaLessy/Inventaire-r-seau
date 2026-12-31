@@ -164,7 +164,7 @@ a.btn{text-decoration:none}
 .adm-corps>h2{font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:14px}
 .adm-corps #audit-list,.adm-corps #sv-list{max-height:none}
 /* Compte en lecture seule : les boutons d'action ne sont pas proposés */
-.role-lecture :is([data-act=dev-edit],[data-act=dev-move],[data-act=dev-replace],[data-act=dev-remove],[data-act=dev-restock],[data-act=dev-rebut],[data-act=inv-ajouter],[data-act=stock-creer-piece],[data-act=model-grp-add],[data-act=rack-edit],[data-act=rack-del],[data-act=connect],[data-act=disconnect],[data-act=port-couper],[data-act=port-retablir],[data-act=outlet-del],[data-act=install],[data-act=palette],[data-act=plan-edit],[data-act=plan-draw],[data-act=plan-img],[data-act=csv-import],[data-act=etage-import],[data-act=piece-modele],[data-act=import],[data-act=reset],[data-act=undo],[data-act=st-add],[data-act=st-edit],[data-act=st-del],[data-act=hist-retour],[data-act=stock-adj],[data-act=model-del],[data-act=stock-out],[data-act=interv-new],[data-act=interv-edit],[data-act=interv-etat],[data-act=interv-del],[data-act=model-new],[data-act=model-edit]){display:none!important}
+.role-lecture :is([data-act=dev-edit],[data-act=dev-move],[data-act=dev-replace],[data-act=dev-remove],[data-act=dev-restock],[data-act=dev-rebut],[data-act=ex-ajouter],[data-act=ex-modifier],[data-act=ex-retirer],[data-act=inv-ajouter],[data-act=stock-creer-piece],[data-act=model-grp-add],[data-act=rack-edit],[data-act=rack-del],[data-act=connect],[data-act=disconnect],[data-act=port-couper],[data-act=port-retablir],[data-act=outlet-del],[data-act=install],[data-act=palette],[data-act=plan-edit],[data-act=plan-draw],[data-act=plan-img],[data-act=csv-import],[data-act=etage-import],[data-act=piece-modele],[data-act=import],[data-act=reset],[data-act=undo],[data-act=st-add],[data-act=st-edit],[data-act=st-del],[data-act=hist-retour],[data-act=stock-adj],[data-act=model-del],[data-act=stock-out],[data-act=interv-new],[data-act=interv-edit],[data-act=interv-etat],[data-act=interv-del],[data-act=model-new],[data-act=model-edit]){display:none!important}
 .cp-row{display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .sv-row{display:grid;grid-template-columns:130px minmax(0,1fr) 80px auto;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
 .sv-row .nom{font-family:var(--mono);font-size:12px;color:var(--txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -528,6 +528,14 @@ table.it td.c-acts{padding:3px 8px 3px 0;overflow:visible}
 .inv-vide{display:flex;flex-direction:column;align-items:center;gap:8px;padding:38px 16px}
 .inv-vide b{font-size:15px;color:var(--txt)}
 .champ-couleur{width:100%;height:30px;padding:2px;background:var(--input);border:1px solid var(--line2);border-radius:var(--r)}
+/* Exemplaires identifiés d'un modèle (fiche de l'onglet Matériel) : numéro de série, rangement, note */
+.exemplaire{border:1px solid var(--line);border-radius:var(--r);padding:7px 9px;margin-bottom:6px;font-size:12.5px}
+.exemplaire .ex-id{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.exemplaire .ex-id b{font-size:12.5px;overflow-wrap:anywhere}
+.exemplaire .ex-id .acts{display:flex;gap:2px;flex:none}
+.exemplaire .ex-ou{display:flex;align-items:center;gap:6px;color:var(--txt2);min-width:0}
+.exemplaire .ex-ou .ico{width:13px;height:13px;flex:none}
+.exemplaire .ex-note{color:var(--txt2);font-style:italic;margin-top:2px;overflow-wrap:anywhere}
 .mcard .rangement{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--txt2);min-width:0}
 .mcard .rangement .ico{width:13px;height:13px;flex:none}
 .mcard .rangement span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

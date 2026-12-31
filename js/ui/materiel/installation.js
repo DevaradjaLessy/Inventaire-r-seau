@@ -4,6 +4,7 @@ import { $, esc, plural } from '../../utils.js';
 import { Store } from '../../store.js';
 import { byId, cablesOf, catOf, locOf, portsOf, rackUsage } from '../../services/requetes.js';
 import { isPassiveNode, otherEnd, outletInfo, STATE_LABEL } from '../../services/cablage.js';
+import { exemplairesDe, rangementDeLExemplaire, sansNumero } from '../../services/exemplaires.js';
 import { cablesOfDevice, freeSlots, installFromStock, moveDevice, removeDevice, removeRack, seDessine, stockOf, suggestName } from '../../services/installation.js';
 import { Actions, Changes, Inputs, Modal, showTab, toast, UI, undoAction } from '../socle.js';
 import { Carto, select } from '../carto/carto.js';
@@ -38,7 +39,7 @@ function openInstall(o, memo = null) {
   const ou = o.roomId ? 'piece' : dev?.rackId ? 'baie' : dev?.roomId ? 'piece' : modeParDefaut(cat);
   Inst = { o, cat, dev, ajout: !!o.ajout, ou, precis: dev ? dev.x != null && !dev.rackId : ou === 'piece' && cat.mount !== 'rack',
     bld: start.building?.id || Store.db.buildings[0]?.id || '', floor: start.floor?.id || '', room: (ou === 'baie' ? start.rack && start.room?.id : start.room?.id) || '', rack: start.rack?.id || '', u: o.u || '', x: o.x ?? '', y: o.y ?? '',
-    outlet: '', name: dev ? dev.hostname : '', ip: dev ? dev.ip : '', serial: '', usage: 'data', duStock: false, auto: !dev, debrancher: false, debTouche: false };
+    outlet: '', name: dev ? dev.hostname : '', ip: dev ? dev.ip : '', serial: '', unit: '', usage: 'data', duStock: false, auto: !dev, debrancher: false, debTouche: false };
   if (memo) Object.assign(Inst, { name: memo.name, ip: memo.ip, serial: memo.serial, usage: memo.usage, duStock: memo.duStock, auto: memo.auto, precis: memo.precis });
   if (seDessine(cat)) Inst.precis = true;
   Modal.open({
@@ -53,7 +54,11 @@ function openInstall(o, memo = null) {
         toast((I.ou === 'aucun' ? 'Emplacement retiré' : 'Équipement déplacé') + (n ? `, ${plural(n, 'câble')} débranché${n > 1 ? 's' : ''}` : ''), 'ok', undoAction); select(dev.id); return true;
       }
       const horsStock = I.ajout && !I.duStock;
-      const id = installFromStock(c.id, { ...place, name: I.name, ip: I.ip, serial: I.serial, outletId: I.ou === 'piece' ? I.outlet || null : null, usage: I.usage, horsStock });
+      // Depuis le stock, quand des exemplaires sont identifiés : on dit lequel part (ou « sans numéro », s'il en reste)
+      const identifies = !horsStock && !seDessine(c) ? exemplairesDe(c.id) : [];
+      if (identifies.length && !I.unit) throw new Error('Choisissez l\'exemplaire installé : son numéro de série le suivra dans l\'Inventaire.');
+      const unitId = identifies.length && I.unit !== 'sans' ? I.unit : null;
+      const id = installFromStock(c.id, { ...place, name: I.name, ip: I.ip, serial: unitId ? '' : I.serial, unitId, outletId: I.ou === 'piece' ? I.outlet || null : null, usage: I.usage, horsStock });
       if (I.ajout) { toast(`${labelDe(id)} ajouté à l'inventaire${I.ou === 'aucun' ? ', sans emplacement' : ''}${horsStock ? '' : ' : le stock a été décrémenté'}`, 'ok', undoAction); return true; }   // on reste dans l'Inventaire
       toast('Équipement installé : le stock a été décrémenté', 'ok', undoAction);
       select(id);
@@ -83,6 +88,8 @@ function instBody() {
   const outs = enPiece && cat.mount !== 'rack' && !isRack && !isOutlet && room ? (X.outByRoom.get(room.id) || []).filter(o => !cablesOf(o.id).some(c => !isPassiveNode(otherEnd(c, o.id)))) : [];
   const s = (name, label, options, full) => `<label class="f ${full ? 'full' : ''}"><span>${label}</span><select data-chg="inst" name="${name}">${options}</select></label>`;
   const hU = cat.heightU || 1, stock = stockOf(cat.id).available;
+  // L'équipement sort-il du stock ? Toujours depuis l'onglet Matériel ; depuis l'Inventaire, si la case est cochée
+  const duStock = !I.dev && (!I.ajout || (I.duStock && stock > 0)), identifies = duStock && !seDessine(cat) ? exemplairesDe(cat.id) : [];
   // Depuis l'Inventaire : le modèle se choisit ici, rangé par catégorie
   const parCategorie = Object.keys(CATEGORIES).map(k => [k, modelesAjoutables().filter(c => c.category === k).sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, 'fr'))]).filter(([, l]) => l.length);
   const modele = I.ajout ? s('modele', 'Modèle', parCategorie.map(([k, l]) => `<optgroup label="${esc(CATEGORIES[k].label)}">${l.map(c => opt(c.id, `${c.brand} ${c.model}`, cat.id)).join('')}</optgroup>`).join(''), true) : '';
@@ -105,7 +112,8 @@ function instBody() {
     ${modele}${choixLieu}${lieu}
     ${I.dev ? '' : `<label class="f"><span>${isOutlet ? 'Repère de la prise' : isRack ? 'Nom de la baie' : 'Nom d\'hôte'}</span><input type="text" data-inp="inst" name="name" value="${esc(I.name)}"></label>
       ${isOutlet ? s('usage', 'Usage', Object.entries(OUTLET_USAGE).map(([k, v]) => opt(k, v, I.usage)).join('')) : isRack ? '<span></span>' : `<label class="f"><span>Adresse IP (facultatif)</span><input type="text" class="mono" data-inp="inst" name="ip" value="${esc(I.ip)}" placeholder="10.10.x.x"></label>`}
-      ${I.ajout && !isOutlet && !isRack ? `<label class="f full"><span>N° de série (facultatif)</span><input type="text" class="mono" data-inp="inst" name="serial" value="${esc(I.serial)}"></label>` : ''}
+      ${duStock && identifies.length ? s('unit', 'Exemplaire installé', `<option value="">— Choisir l'exemplaire installé —</option>` + identifies.map(u => opt(u.id, `${u.serial} — ${rangementDeLExemplaire(u) || 'non rangé'}`, I.unit)).join('') + (sansNumero(cat.id) ? opt('sans', `Un exemplaire sans numéro (${sansNumero(cat.id)} en stock)`, I.unit) : ''), true) : ''}
+      ${I.ajout && !isOutlet && !isRack && !(duStock && identifies.length && I.unit && I.unit !== 'sans') ? `<label class="f full"><span>N° de série (facultatif)</span><input type="text" class="mono" data-inp="inst" name="serial" value="${esc(I.serial)}"></label>` : ''}
       ${outs.length ? s('outlet', 'Brancher sur la prise', `<option value="">Ne pas brancher</option>` + outs.map(o => opt(o.id, `Prise ${o.label} — ${STATE_LABEL[outletInfo(o.id).status]}`, I.outlet)).join(''), true) : ''}`}
     </div>${I.dev ? brassage : I.ajout
       ? `<label class="row" style="margin:12px 0 0"><input type="checkbox" data-chg="inst" name="duStock" ${I.duStock && stock > 0 ? 'checked' : ''} ${stock > 0 ? '' : 'disabled'}> <span>Cet équipement sort du stock <span class="muted">— stock de ce modèle : ${stock}. Décoché : il est déjà en place, le stock ne bouge pas.</span></span></label>`
@@ -123,10 +131,10 @@ function instCables() {
 }
 Changes.inst = el => {
   if (el.name === 'debrancher') { Inst.debrancher = el.checked; Inst.debTouche = true; return; }
-  if (el.name === 'duStock') { Inst.duStock = el.checked; return; }
+  if (el.name === 'duStock') { Inst.duStock = el.checked; Inst.unit = ''; redessiner(); return; }   // le choix de l'exemplaire apparaît quand l'équipement sort du stock
   if (el.name === 'precis') { Inst.precis = el.checked; redessiner(); return; }
   // Un autre modèle : l'emplacement et le nom proposés repartent de ce que ce modèle appelle
-  if (el.name === 'modele') { const c = Store.idx.cat.get(el.value); if (!c) return; Object.assign(Inst, { cat: c, ou: modeParDefaut(c), precis: seDessine(c) || c.mount !== 'rack', duStock: false, x: '', y: '', outlet: '' }); redessiner(); return; }
+  if (el.name === 'modele') { const c = Store.idx.cat.get(el.value); if (!c) return; Object.assign(Inst, { cat: c, ou: modeParDefaut(c), precis: seDessine(c) || c.mount !== 'rack', duStock: false, unit: '', x: '', y: '', outlet: '' }); redessiner(); return; }
   if (el.name === 'ou') { Inst.ou = el.value; Inst.precis = seDessine(Inst.cat) || (el.value === 'piece' && Inst.cat.mount !== 'rack'); Inst.x = Inst.y = ''; Inst.outlet = ''; redessiner(); return; }
   Inst[el.name] = el.value; if (el.name === 'room' || el.name === 'floor' || el.name === 'bld') { Inst.x = Inst.y = ''; Inst.outlet = ''; } redessiner(); };
 /* Avertissement « sans emplacement », premier choix : revenir au choix d'un lieu */

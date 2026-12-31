@@ -88,8 +88,8 @@ function deleteStructure(id) {
   if (t === 'room') { const c = (I.racksByRoom.get(id) || []).length + (I.devByRoom.get(id) || []).length + (I.outByRoom.get(id) || []).length; if (c) throw new Error(`Suppression impossible : la pièce contient encore ${c} élément(s) (baies, équipements ou prises).`); }
   const key = { site: 'sites', building: 'buildings', floor: 'floors', room: 'rooms' }[t];
   // Le stock rangé dans la pièce n'est pas supprimé avec elle : il redevient « non rangé » et garde son repère
-  const range = t === 'room' ? Store.db.stock.filter(s => s.roomId === id).length : 0;
-  Store.commit('remove', `Suppression de ${labelOf(id)}${range ? ` (${range} ligne${range > 1 ? 's' : ''} de stock à ranger ailleurs)` : ''}`, db => { for (const s of db.stock) if (t === 'room' && s.roomId === id) s.roomId = null; retirer(db[key], e); });
+  const range = t === 'room' ? Store.db.stock.filter(s => s.roomId === id).length + Store.db.units.filter(u => u.roomId === id).length : 0;
+  Store.commit('remove', `Suppression de ${labelOf(id)}${range ? ` (${range} rangement${range > 1 ? 's' : ''} de stock à refaire ailleurs)` : ''}`, db => { if (t === 'room') for (const s of [...db.stock, ...db.units]) if (s.roomId === id) s.roomId = null; retirer(db[key], e); });
 }
 /* --- VLAN --- */
 const vlanUse = id => Store.db.ports.filter(p => p.vlan === id).length;

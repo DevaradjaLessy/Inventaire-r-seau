@@ -8,6 +8,7 @@ import { impactOf } from '../services/impact.js';
 import { planRemplacement, replaceDevice } from '../services/remplacement.js';
 import { stockOf } from '../services/installation.js';
 import { rangementDe } from '../services/rangement.js';
+import { exemplairesDe, rangementDeLExemplaire, sansNumero } from '../services/exemplaires.js';
 import { Actions, Changes, Modal, toast, undoAction } from './socle.js';
 import { select } from './carto/carto.js';
 
@@ -47,17 +48,26 @@ Actions['dev-replace'] = el => {
   if (!modeles.length) throw new Error(`Aucun ${CATEGORIES[c.category].one.toLowerCase()} en stock pour le remplacement : faites d'abord une entrée en stock.`);
   Modal.open({ title: `Remplacer ${esc(d.hostname)}`, ok: 'Remplacer',
     body: `<label class="f"><span>Nouveau matériel (stock)</span><select name="cat" data-chg="rempl" data-id="${d.id}" autofocus>${modeles.map(m => `<option value="${m.id}">${esc(m.brand)} ${esc(m.model)}${m.id === c.id ? ' — même modèle' : ''} — ${stockOf(m.id).available} en stock${rangementDe(m.id) ? ` (${esc(rangementDe(m.id))})` : ''}</option>`).join('')}</select></label>
+      <div id="rempl-exemplaire">${choixExemplaire(modeles[0].id)}</div>
       <div id="rempl-bilan">${bilanRemplacement(d.id, modeles[0].id)}</div>
-      <p class="muted" style="margin:12px 0 6px">Le nouveau reprend le nom <b>${esc(d.hostname)}</b>, l'adresse ${d.ip ? `<b>${esc(d.ip)}</b>` : 'IP'} et l'emplacement. Son adresse MAC et son numéro de série sont à saisir ensuite.</p>
+      <p class="muted" style="margin:12px 0 6px">Le nouveau reprend le nom <b>${esc(d.hostname)}</b>, l'adresse ${d.ip ? `<b>${esc(d.ip)}</b>` : 'IP'} et l'emplacement. Son adresse MAC est à saisir ensuite ; son numéro de série aussi, sauf si l'exemplaire choisi a déjà le sien.</p>
       <label class="row" style="margin-bottom:6px"><input type="radio" name="sort" value="retire" checked> <span><b>Ancien matériel hors service</b> — il reste à l'inventaire (retour SAV, mise au rebut)</span></label>
       <label class="row"><input type="radio" name="sort" value="stock"> <span><b>Ancien matériel remis en stock</b> — il est sain, simple échange</span></label>`,
     onOk() {
-      const id = replaceDevice(d.id, $('#modal-root [name=cat]').value, $('#modal-root [name=sort]:checked').value);
-      toast(`${byId(id).hostname} remplacé : pensez à saisir l'adresse MAC et le numéro de série`, 'ok', undoAction); select(id);
+      const modele = $('#modal-root [name=cat]').value, choix = $('#modal-root [name=unit]')?.value ?? null;
+      if (choix === '') throw new Error('Choisissez l\'exemplaire installé : son numéro de série le suivra dans l\'Inventaire.');
+      const id = replaceDevice(d.id, modele, $('#modal-root [name=sort]:checked').value, choix && choix !== 'sans' ? choix : null);
+      toast(`${byId(id).hostname} remplacé : pensez à saisir l'adresse MAC${byId(id).serial ? '' : ' et le numéro de série'}`, 'ok', undoAction); select(id);
       return true;
     } });
 };
-Changes.rempl = el => { $('#rempl-bilan').innerHTML = bilanRemplacement(el.dataset.id, el.value); };
+/* Le matériel neuf sort du stock : si des exemplaires de ce modèle sont identifiés, on dit lequel part */
+function choixExemplaire(catId) {
+  const liste = exemplairesDe(catId), reste = sansNumero(catId);
+  if (!liste.length) return '';
+  return `<label class="f" style="margin-top:10px"><span>Exemplaire installé</span><select name="unit"><option value="">— Choisir l'exemplaire installé —</option>${liste.map(u => `<option value="${u.id}">${esc(u.serial)} — ${esc(rangementDeLExemplaire(u) || 'non rangé')}</option>`).join('')}${reste ? `<option value="sans">Un exemplaire sans numéro (${reste} en stock)</option>` : ''}</select></label>`;
+}
+Changes.rempl = el => { $('#rempl-bilan').innerHTML = bilanRemplacement(el.dataset.id, el.value); $('#rempl-exemplaire').innerHTML = choixExemplaire(el.value); };
 
 /* --- Couper ou rétablir un port --- */
 Actions['port-couper'] = el => {

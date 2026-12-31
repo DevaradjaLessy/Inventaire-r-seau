@@ -5,7 +5,8 @@ import { ico } from '../../icones.js';
 import { Store } from '../../store.js';
 import { locLabel } from '../../services/requetes.js';
 import { installedCount, stockMove, stockOf } from '../../services/installation.js';
-import { bilanRangement, nonRange, pieceDe, piecesDeRangement, ranger, rangementDe, reperesDe } from '../../services/rangement.js';
+import { bilanRangement, nonRange, pieceDe, piecesDeRangement, rangeDans, ranger, rangementDe, reperesDe } from '../../services/rangement.js';
+import { ajouterExemplaire, exemplairesDe, modifierExemplaire, rangementDeLExemplaire, retirerExemplaire, sansNumero } from '../../services/exemplaires.js';
 import { openAdd } from '../carto/structure.js';
 import { placeLibre } from '../../services/structure.js';
 import { Viewer3D } from '../../3d/viewer.js';
@@ -60,8 +61,8 @@ const carte = c => { const cc = CATEGORIES[c.category], inst = installedCount(c.
 /* Les modèles affichés : catégorie, filtre de gauche et recherche. La feuille de stock exporte cette même liste. */
 function listeAffichee() {
   const q = norm(Mat.q);
-  return Store.db.catalog.filter(c => (!Mat.cat || c.category === Mat.cat) && (!Mat.rang || (Mat.rang === 'aucun' ? nonRange(c.id) : Mat.rang === 'bas' ? stockBas(c.id) : stockOf(c.id).roomId === Mat.rang))
-    && (!q || norm(`${c.brand} ${c.model} ${c.ref} ${CATEGORIES[c.category].label} ${rangementDe(c.id)}`).includes(q)));
+  return Store.db.catalog.filter(c => (!Mat.cat || c.category === Mat.cat) && (!Mat.rang || (Mat.rang === 'aucun' ? nonRange(c.id) : Mat.rang === 'bas' ? stockBas(c.id) : rangeDans(c.id, Mat.rang)))
+    && (!q || norm(`${c.brand} ${c.model} ${c.ref} ${CATEGORIES[c.category].label} ${rangementDe(c.id)} ${exemplairesDe(c.id).map(u => `${u.serial} ${rangementDeLExemplaire(u)}`).join(' ')}`).includes(q)));
 }
 function renderMatGrid() {
   const list = listeAffichee();
@@ -73,6 +74,47 @@ function renderMatGrid() {
   $('#mat-grid').innerHTML = (parRepere.length ? parRepere.map(([k, l]) => `<div class="mat-groupe">${ico('box')}<b>${esc(k || 'Sans repère')}</b><small>${plural(l.length, 'modèle')}</small></div>${l.map(carte).join('')}`).join('') : list.map(carte).join(''))
     || `<div class="empty">${Mat.rang === 'aucun' ? 'Tout le stock est rangé.' : 'Aucun modèle'}</div>`;
 }
+/* Exemplaires identifiés d'un modèle : sous le compteur du stock, ceux dont on connaît le numéro de série.
+   Chacun a son rangement et sa note ; il n'y en a jamais plus que le stock. Les consommables n'en ont pas. */
+function exemplaires(c, s) {
+  const liste = exemplairesDe(c.id), reste = sansNumero(c.id);
+  const ligne = u => `<div class="exemplaire"><div class="ex-id"><b class="mono">${esc(u.serial)}</b>
+      <span class="acts"><button class="btn sm icon ghost" data-act="ex-modifier" data-id="${u.id}" data-tip="Modifier|Numéro de série, rangement et note de cet exemplaire">${ico('edit')}</button><button class="btn sm icon ghost" data-act="ex-retirer" data-id="${u.id}" data-tip="Retirer|Cet exemplaire sort du stock, ou seul son numéro est retiré">${ico('x')}</button></span></div>
+      <div class="ex-ou">${rangementDeLExemplaire(u) ? `${ico('room')}<span>${esc(rangementDeLExemplaire(u))}</span>` : '<span class="a-completer">Non rangé</span>'}</div>${u.note ? `<div class="ex-note">${esc(u.note)}</div>` : ''}</div>`;
+  return sec(`Exemplaires identifiés (${liste.length} sur ${s.available})`, `<p class="muted" style="margin:0 0 8px">${liste.length
+      ? `${s.available} en stock, dont ${liste.length} identifié${liste.length > 1 ? 's' : ''} par ${liste.length > 1 ? 'leur' : 'son'} numéro de série${reste ? ` et ${reste} sans numéro` : ''}.`
+      : 'Aucun numéro de série noté. Un exemplaire identifié garde son numéro quand il est installé, et quand il revient en stock.'}</p>
+    ${liste.map(ligne).join('')}
+    <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="ex-ajouter" data-id="${c.id}" data-tip="Ajouter un exemplaire|Noter le numéro de série d'un exemplaire de réserve, et où il est rangé">${ico('plus')}Ajouter un exemplaire</button></div>`);
+}
+/* Fenêtre d'un exemplaire : son numéro de série, son rangement, sa note */
+function fenetreExemplaire(c, u) {
+  const s = stockOf(c.id), p = piecesDeRangement(), reste = sansNumero(c.id), piece = u ? u.roomId : s.roomId, opt = x => `<option value="${x.id}" ${piece === x.id ? 'selected' : ''}>${esc(x.chemin)}</option>`;
+  Modal.open({ title: u ? `Exemplaire ${esc(u.serial)}` : `Ajouter un exemplaire — ${esc(c.model)}`, ok: u ? 'Enregistrer' : 'Ajouter',
+    body: `<div class="form-grid">
+      <label class="f full"><span>N° de série</span><input type="text" class="mono" name="serial" maxlength="64" value="${esc(u?.serial || '')}" autofocus></label>
+      <label class="f full"><span>Rangé dans</span><select name="roomId"><option value="">— Non rangé —</option>${p.stockage.length ? `<optgroup label="Pièces de stockage">${p.stockage.map(opt).join('')}</optgroup>` : ''}${p.autres.length ? `<optgroup label="Autres pièces">${p.autres.map(opt).join('')}</optgroup>` : ''}</select></label>
+      <label class="f full"><span>Repère</span><input type="text" name="location" maxlength="120" list="reperes-exemplaire" value="${esc(u ? u.location : s.location)}" placeholder="Armoire 1 › Étagère 2"><datalist id="reperes-exemplaire">${reperesDe(piece).map(r => `<option value="${esc(r)}"></option>`).join('')}</datalist></label>
+      <label class="f full"><span>Note (facultatif)</span><input type="text" name="note" maxlength="300" value="${esc(u?.note || '')}" placeholder="Garantie, provenance, état…"></label></div>
+      ${u ? '' : `<div style="margin-top:12px"><label class="row" style="margin-bottom:8px"><input type="radio" name="mode" value="nouveau" ${reste ? '' : 'checked'}> <span><b>C'est un nouvel exemplaire</b> — le stock passe de ${s.available} à ${s.available + 1}</span></label>
+        <label class="row"><input type="radio" name="mode" value="deja" ${reste ? 'checked' : 'disabled'}> <span><b>Il est déjà compté dans le stock</b> — ${reste ? `${reste} exemplaire${reste > 1 ? 's' : ''} sans numéro : le stock reste à ${s.available}` : 'tous les exemplaires en stock ont déjà leur numéro'}</span></label></div>`}`,
+    onOk(v) {
+      const champs = { serial: v.serial, roomId: v.roomId || null, location: v.location, note: v.note };
+      if (u) { modifierExemplaire(u.id, champs); toast('Exemplaire mis à jour', 'ok', undoAction); return true; }
+      const nouveau = $('#modal-root input[name=mode]:checked')?.value !== 'deja';
+      ajouterExemplaire(c.id, champs, nouveau); toast(nouveau ? 'Exemplaire ajouté au stock' : 'Exemplaire identifié', 'ok', undoAction); return true;
+    } });
+}
+Actions['ex-ajouter'] = el => fenetreExemplaire(Store.idx.cat.get(el.dataset.id), null);
+Actions['ex-modifier'] = el => { const u = Store.db.units.find(x => x.id === el.dataset.id); if (u) fenetreExemplaire(Store.idx.cat.get(u.catalogId), u); };
+Actions['ex-retirer'] = el => {
+  const u = Store.db.units.find(x => x.id === el.dataset.id); if (!u) return;
+  Modal.open({ title: `Retirer l'exemplaire ${esc(u.serial)}`, ok: 'Retirer', okClass: 'danger',
+    body: `<label class="row" style="margin-bottom:8px"><input type="radio" name="mode" value="sortir" checked> <span><b>Il sort du stock</b> — vendu, rendu, perdu : le stock baisse de 1</span></label>
+      <label class="row"><input type="radio" name="mode" value="oublier"> <span><b>Retirer seulement son numéro</b> — il reste en stock, sans numéro de série</span></label>
+      <p class="muted" style="margin:12px 0 0">Dans les deux cas, le journal garde son numéro de série. Pour l'installer, utilisez « Installer ».</p>`,
+    onOk() { const mode = $('#modal-root input[name=mode]:checked').value; retirerExemplaire(u.id, mode); toast(mode === 'sortir' ? 'Exemplaire sorti du stock' : 'Numéro de série retiré', 'ok', undoAction); return true; } });
+};
 /* Champs « Rangé dans » et « Repère » de la fiche d'un modèle */
 function champsRangement(c, s) {
   const p = piecesDeRangement(), piece = pieceDe(s), opt = x => `<option value="${x.id}" ${piece?.id === x.id ? 'selected' : ''}>${esc(x.chemin)}</option>`;
@@ -96,6 +138,7 @@ function renderMatInfo() {
       <label>Installé</label><div class="ro"><b>${installedCount(c.id)}</b></div>
       <label>Seuil d'alerte</label><input type="number" min="0" data-chg="stock-f" data-id="${c.id}" data-f="threshold" value="${s.threshold}" ${lectureSeule() ? 'disabled' : ''}>
       ${champsRangement(c, s)}</div>`) +
+    (consumable ? '' : exemplaires(c, s)) +
     sec('Fiche technique', kv([c.ports?.length ? ['Ports', esc(portSummary(c))] : null, c.poeBudgetW ? ['Budget PoE', `${c.poeBudgetW} W`] : null, c.poeDrawW ? ['Consommation PoE', `${c.poeDrawW} W`] : null,
       c.heightU ? ['Hauteur', `${c.heightU} U`] : null, c.powerW ? ['Puissance', `${c.powerW} W`] : null, c.firmware ? ['Firmware', esc(c.firmware)] : null, ['Montage', MONTAGES[c.mount] || esc(c.mount)],
       ...Object.entries(c.specs || {}).map(([k, v]) => [esc(k), esc(v)])]) + (c.description ? `<p class="muted" style="margin:10px 0 0">${esc(c.description)}</p>` : '')) +
@@ -107,8 +150,8 @@ Actions['mat-cat'] = el => { Mat.cat = el.dataset.c; Views.mat.render(); };
 /* Feuille de stock : une ligne par modèle affiché. Chaque valeur passe par csvCell (un tableur ne doit pas l'exécuter comme une formule). */
 Actions['mat-csv'] = () => {
   const lignes = listeAffichee().map(c => { const s = stockOf(c.id), p = pieceDe(s);
-    return [CATEGORIES[c.category].one, c.brand, c.model, c.ref, s.available, c.mount === 'none' ? '' : installedCount(c.id), s.threshold, p ? locLabel(p.id) : '', s.location]; });
-  download(`netcarto-stock-${today()}.csv`, '\uFEFF' + ['categorie;marque;modele;reference;en_stock;installes;seuil;piece;repere', ...lignes.map(l => l.map(csvCell).join(';'))].join('\r\n'), 'text/csv');
+    return [CATEGORIES[c.category].one, c.brand, c.model, c.ref, s.available, c.mount === 'none' ? '' : installedCount(c.id), s.threshold, p ? locLabel(p.id) : '', s.location, exemplairesDe(c.id).map(u => u.serial).join(', ')]; });
+  download(`netcarto-stock-${today()}.csv`, '\uFEFF' + ['categorie;marque;modele;reference;en_stock;installes;seuil;piece;repere;numeros_de_serie', ...lignes.map(l => l.map(csvCell).join(';'))].join('\r\n'), 'text/csv');
   toast(`${plural(lignes.length, 'modèle')} exporté(s) en CSV`);
 };
 Actions['mat-rang'] = el => { Mat.rang = Mat.rang === el.dataset.r ? '' : el.dataset.r; Views.mat.render(); };

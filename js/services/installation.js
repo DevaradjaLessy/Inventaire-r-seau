@@ -7,6 +7,7 @@ import { byId, cablesOf, catOf, locLabel, locOf, portsOf, rackMap } from './requ
 import { farEnd, outletInfo } from './cablage.js';
 import { canAccept } from './connexion.js';
 import { ipValide, verifierUnicite } from './doublons.js';
+import { enReserve, exemplaireASortir, exemplaireRendu, exemplairesDe } from './exemplaires.js';
 
 /* --- Installation, déplacement et retrait --- */
 const HOST_PREFIX = { switch: 'SW', router: 'RTR', firewall: 'FW', ap: 'AP', ups: 'OND', server: 'SRV', phone: 'TEL', camera: 'CAM', printer: 'IMP', rack: 'BAIE' }, PREFIXE_PASSIF = { patch: 'PP', fiber: 'FO', cablemgr: 'PC' };
@@ -70,11 +71,16 @@ function installFromStock(catId, o) {
   const ip = (o.ip || '').trim();
   if (ip && !ipValide(ip)) throw new Error('Adresse IP invalide.');
   verifierUnicite(cat.category === 'rack' ? { rackName: name } : cat.template === 'outlet' ? { label: name } : { hostname: name, ip });
-  return Store.commit('add', `${o.horsStock ? 'Ajout à l\'inventaire' : 'Installation'} de ${name} — ${cat.brand} ${cat.model} (${place.clair})`, db => {
+  // Depuis le stock : l'exemplaire identifié qui part, s'il y en a (o.unitId). Son numéro de série le suit dans l'Inventaire.
+  const exemplaire = o.horsStock || cat.template === 'outlet' ? null : exemplaireASortir(catId, o.unitId);
+  const serial = exemplaire ? exemplaire.serial : (o.serial || '').trim();
+  if (!exemplaire && enReserve(serial)) throw new Error(`Le numéro de série ${serial} est celui d'un exemplaire en réserve : installez cet exemplaire depuis le stock, il gardera son numéro.`);
+  return Store.commit('add', `${o.horsStock ? 'Ajout à l\'inventaire' : 'Installation'} de ${name} — ${cat.brand} ${cat.model} (${place.clair})${exemplaire ? `, n° de série ${serial}` : ''}`, db => {
     if (!o.horsStock) db.stock.find(s => s.catalogId === catId).available--;
-    if (cat.category === 'rack') { const r = { id: nextId(db, 'rack'), roomId: o.roomId, catalogId: catId, name, heightU: cat.heightU, x: o.x, y: o.y, serial: '', installDate: today(), status: 'active' }; db.racks.push(r); return r.id; }
+    if (exemplaire) retirer(db.units, exemplaire);
+    if (cat.category === 'rack') { const r = { id: nextId(db, 'rack'), roomId: o.roomId, catalogId: catId, name, heightU: cat.heightU, x: o.x, y: o.y, serial: exemplaire ? serial : '', installDate: today(), status: 'active' }; db.racks.push(r); return r.id; }
     if (cat.template === 'outlet') { const ot = { id: nextId(db, 'o'), roomId: o.roomId, label: name, x: o.x, y: o.y, usage: o.usage || 'data' }; db.outlets.push(ot); return ot.id; }
-    const { dev, ports } = mkDevice(db, cat, { hostname: name, ip, serial: (o.serial || '').trim(), ...place.champs });
+    const { dev, ports } = mkDevice(db, cat, { hostname: name, ip, serial, ...place.champs });
     if (o.outletId && place.champs.roomId && ports[0] && canAccept(o.outletId, ports[0].id)) {
       db.cables.push({ id: nextId(db, 'cab'), a: ports[0].id, b: o.outletId, type: 'patch', length: 2, color: '#8b9bb0', label: '' });
       const net = outletInfo(o.outletId).net;
@@ -127,7 +133,7 @@ function removeDevice(id, mode) {
     if (mode === 'stock' || mode === 'rebut') {
       db.ports = db.ports.filter(p => !pids.has(p.id));
       retirer(db.devices, dev);
-      if (mode === 'stock') rendreAuStock(db, cat.id);
+      if (mode === 'stock') rendreAuStock(db, cat.id, dev.serial, nom);
     } else {
       let libre = `${nom}-ANCIEN`; for (let i = 2; db.devices.some(d => d.hostname === libre); i++) libre = `${nom}-ANCIEN-${i}`;
       const avant = [`Ancien nom : ${nom}`, dev.ip ? `ancienne adresse : ${dev.ip}` : '', dev.rackId || dev.roomId ? `ancien emplacement : ${was}` : ''].filter(Boolean).join(' ; ');
@@ -136,21 +142,28 @@ function removeDevice(id, mode) {
     }
   });
 }
-/* Rend une unité au stock d'un modèle ; la ligne de stock est créée si elle n'existe pas */
-function rendreAuStock(db, catId) { const s = db.stock.find(x => x.catalogId === catId); if (s) s.available++; else db.stock.push({ catalogId: catId, available: 1, threshold: 0, location: '', roomId: null }); }
+/* Rend une unité au stock d'un modèle ; la ligne de stock est créée si elle n'existe pas.
+   Avec un numéro de série, l'unité redevient un exemplaire identifié de la réserve (services/exemplaires.js). */
+function rendreAuStock(db, catId, serial = '', origine = '') {
+  const s = db.stock.find(x => x.catalogId === catId); if (s) s.available++; else db.stock.push({ catalogId: catId, available: 1, threshold: 0, location: '', roomId: null });
+  if (serial) exemplaireRendu(db, catId, serial, origine);
+}
 function removeRack(id) {
   const rack = byId(id);
   if ((Store.idx.devByRack.get(id) || []).length) throw new Error('La baie contient encore des équipements : retirez-les d\'abord.');
-  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { retirer(db.racks, rack); rendreAuStock(db, rack.catalogId); });
+  Store.commit('remove', `Retrait de la baie ${rack.name} (retour en stock)`, db => { retirer(db.racks, rack); rendreAuStock(db, rack.catalogId, rack.serial, rack.name); });
 }
 /* Mouvement de stock : entrée (qty > 0) ou sortie (qty < 0) */
 function stockMove(catId, qty, reason = '') {
   const cat = Store.idx.cat.get(catId), st = stockOf(catId);
   if (st.available + qty < 0) throw new Error(`Stock insuffisant : ${st.available} disponible(s).`);
+  // Le stock ne descend pas sous le nombre d'exemplaires identifiés : il faut dire lequel sort
+  const identifies = exemplairesDe(catId).length;
+  if (qty < 0 && st.available + qty < identifies) throw new Error(`Les ${identifies} exemplaires qui restent sont identifiés par leur numéro de série : dites lequel sort, dans la liste des exemplaires.`);
   Store.commit('stock', `${qty > 0 ? 'Entrée en' : 'Sortie de'} stock : ${Math.abs(qty)} × ${cat.brand} ${cat.model}${reason ? ` (${reason})` : ''}`, db => {
     let s = db.stock.find(x => x.catalogId === catId); if (!s) { s = { catalogId: catId, available: 0, threshold: 0, location: '', roomId: null }; db.stock.push(s); }
     s.available += qty;
   }, catId);
 }
 
-export { cablesOfDevice, freeSlots, installedCount, installFromStock, moveDevice, removeDevice, removeRack, seDessine, stockMove, stockOf, suggestName };
+export { cablesOfDevice, freeSlots, installedCount, installFromStock, moveDevice, removeDevice, removeRack, seDessine, stockMove, stockOf, suggestName, rendreAuStock };

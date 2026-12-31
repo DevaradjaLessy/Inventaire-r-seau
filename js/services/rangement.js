@@ -3,10 +3,8 @@
 import { Store } from '../store.js';
 import { stockOf } from './installation.js';
 import { labelOf, locLabel } from './requetes.js';
+import { exemplairesDe, repereNet } from './exemplaires.js';
 
-const SEP = ' › ';
-/* Met un repère au propre : « armoire 1>étagère 2 » devient « armoire 1 › étagère 2 ». Les niveaux se séparent par « > » ou « › ». */
-const repereNet = t => String(t ?? '').split(/\s*[>›]\s*/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean).join(SEP).slice(0, 120);
 /* Ordre des repères : « Étagère 2 » avant « Étagère 10 » ; sans repère en dernier */
 const ordre = (a, b) => (!a) - (!b) || a.localeCompare(b, 'fr', { numeric: true, sensitivity: 'base' });
 
@@ -14,13 +12,20 @@ const ordre = (a, b) => (!a) - (!b) || a.localeCompare(b, 'fr', { numeric: true,
 const pieceDe = s => (s.roomId && Store.db.rooms.find(r => r.id === s.roomId)) || null;
 /* Libellé court du rangement d'un modèle : « Local stock IT · Armoire 1 › Étagère 2 », ou chaîne vide s'il n'est pas rangé */
 function rangementDe(catId) { const s = stockOf(catId), p = pieceDe(s); return [p?.name, s.location].filter(Boolean).join(' · '); }
-/* Lignes de stock rangées dans une pièce, regroupées par repère : [[repère, [modèle…]], …] */
+/* Ce qui est rangé dans une pièce, regroupé par repère : [[repère, [{ c: modèle, serie: numéro de série ou '' }…]], …].
+   Un modèle y figure par sa ligne de stock (sans numéro), et par chacun de ses exemplaires identifiés rangés là. */
 function stockDeLaPiece(roomId) {
-  const groupes = new Map();
-  for (const s of Store.db.stock) { if (s.roomId !== roomId) continue; const c = Store.idx.cat.get(s.catalogId); if (!c) continue; const k = s.location || ''; if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(c); }
-  for (const l of groupes.values()) l.sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, 'fr'));
+  const groupes = new Map(), poser = (k, v) => { if (!groupes.has(k)) groupes.set(k, []); groupes.get(k).push(v); };
+  for (const s of Store.db.stock) { const c = Store.idx.cat.get(s.catalogId); if (!c) continue;
+    const ici = exemplairesDe(c.id).filter(u => u.roomId === roomId);
+    for (const u of ici) poser(u.location || '', { c, serie: u.serial });
+    // La ligne du modèle : seulement s'il reste ici des exemplaires sans numéro
+    if (s.roomId === roomId && s.available > exemplairesDe(c.id).length) poser(s.location || '', { c, serie: '' }); }
+  for (const l of groupes.values()) l.sort((a, b) => `${a.c.brand} ${a.c.model} ${a.serie}`.localeCompare(`${b.c.brand} ${b.c.model} ${b.serie}`, 'fr', { numeric: true }));
   return [...groupes].sort((a, b) => ordre(a[0], b[0]));
 }
+/* Le stock d'un modèle est-il, en tout ou en partie, rangé dans cette pièce ? */
+const rangeDans = (catId, roomId) => stockOf(catId).roomId === roomId || exemplairesDe(catId).some(u => u.roomId === roomId);
 /* Repères déjà utilisés dans une pièce (dans toute la base si aucune pièce n'est choisie) : ils sont proposés à la saisie */
 const reperesDe = roomId => [...new Set(Store.db.stock.filter(s => s.location && (!roomId || s.roomId === roomId)).map(s => s.location))].sort(ordre);
 /* Pièces où l'on peut ranger : les pièces de stockage d'abord, puis les autres, chacune avec son emplacement */
@@ -32,11 +37,15 @@ function piecesDeRangement() {
 /* Pièces qui contiennent du stock, avec le nombre de modèles rangés ; et le nombre de modèles en stock qui ne sont rangés nulle part */
 function bilanRangement() {
   const parPiece = new Map(); let aRanger = 0;
-  for (const s of Store.db.stock) { if (!Store.idx.cat.has(s.catalogId)) continue; const p = pieceDe(s); if (p) parPiece.set(p.id, (parPiece.get(p.id) || 0) + 1); else if (s.available > 0) aRanger++; }
+  const pieces = new Set(Store.db.rooms.map(r => r.id));
+  for (const s of Store.db.stock) { if (!Store.idx.cat.has(s.catalogId)) continue;
+    const ou = new Set([pieceDe(s)?.id, ...exemplairesDe(s.catalogId).map(u => u.roomId)].filter(x => x && pieces.has(x)));
+    for (const id of ou) parPiece.set(id, (parPiece.get(id) || 0) + 1);
+    if (!ou.size && s.available > 0) aRanger++; }
   return { pieces: [...parPiece].map(([id, n]) => ({ id, nom: labelOf(id), n })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true })), nonRange: aRanger };
 }
 /* Un modèle est « non rangé » quand il a du stock et aucune pièce */
-const nonRange = catId => { const s = stockOf(catId); return s.available > 0 && !pieceDe(s); };
+const nonRange = catId => { const s = stockOf(catId); return s.available > 0 && !pieceDe(s) && !exemplairesDe(catId).some(u => u.roomId); };
 
 /* Enregistre la pièce ou le repère d'une ligne de stock. `v` : { roomId } ou { location }. */
 function ranger(catId, v) {
@@ -51,4 +60,4 @@ function ranger(catId, v) {
     if (repere !== undefined) s.location = repere;
   }, catId);
 }
-export { bilanRangement, nonRange, pieceDe, piecesDeRangement, ranger, rangementDe, repereNet, reperesDe, stockDeLaPiece };
+export { bilanRangement, nonRange, pieceDe, piecesDeRangement, rangeDans, rangementDe, ranger, repereNet, reperesDe, stockDeLaPiece };

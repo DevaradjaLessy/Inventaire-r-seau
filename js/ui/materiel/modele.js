@@ -103,8 +103,9 @@ Actions['model-del'] = el => {
   // Les fiches hors service ne comptent pas parmi les « installés », mais elles portent un numéro de série et des notes : elles ne partent pas en silence
   const horsService = Store.db.devices.filter(x => x.catalogId === c.id).length;
   if (horsService) throw new Error(`${plural(horsService, 'fiche')} hors service ${horsService > 1 ? 'sont' : 'est'} encore de ce modèle : remettez-${horsService > 1 ? 'les' : 'la'} en stock ou supprimez-${horsService > 1 ? 'les' : 'la'} de l'inventaire d'abord (Inventaire, statut « Hors service »).`);
-  Modal.confirm('Supprimer le modèle', `Supprimer <b>${esc(c.brand)} ${esc(c.model)}</b> du catalogue, ainsi que son stock ?`, () => {
-    Store.commit('catalog', `Suppression du modèle ${c.brand} ${c.model}`, db => { retirer(db.catalog, c); db.stock = db.stock.filter(s => s.catalogId !== c.id); const gone = new Set(db.devices.filter(x => x.catalogId === c.id).map(x => x.id)); db.devices = db.devices.filter(x => !gone.has(x.id)); db.ports = db.ports.filter(x => !gone.has(x.deviceId)); });
+  const ex = Store.db.units.filter(u => u.catalogId === c.id).length;
+  Modal.confirm('Supprimer le modèle', `Supprimer <b>${esc(c.brand)} ${esc(c.model)}</b> du catalogue, ainsi que son stock${ex ? ` et ${plural(ex, 'exemplaire')} identifié${ex > 1 ? 's' : ''} par ${ex > 1 ? 'leur' : 'son'} numéro de série` : ''} ?`, () => {
+    Store.commit('catalog', `Suppression du modèle ${c.brand} ${c.model}`, db => { retirer(db.catalog, c); db.stock = db.stock.filter(s => s.catalogId !== c.id); db.units = db.units.filter(u => u.catalogId !== c.id); const gone = new Set(db.devices.filter(x => x.catalogId === c.id).map(x => x.id)); db.devices = db.devices.filter(x => !gone.has(x.id)); db.ports = db.ports.filter(x => !gone.has(x.deviceId)); });
     toast('Modèle supprimé', 'ok', undoAction); return true;
   }, 'Supprimer', 'danger');
 };
